@@ -30,6 +30,9 @@
 		| (CommonRailProps & {
 				kind: 'artist';
 				items: readonly CatalogArtist[];
+				isArtistFollowing?: (artistId: number) => boolean;
+				isArtistFollowPending?: (artistId: number) => boolean;
+				onFollowToggle?: (artist: CatalogArtist, nextFollowing: boolean) => void;
 				onSelectArtist: (payload: ArtistSelectPayload) => void;
 		  })
 		| (CommonRailProps & {
@@ -45,6 +48,9 @@
 		| (CommonRailProps & {
 				kind: 'goods';
 				items: readonly CatalogGoods[];
+				isGoodsCartLoading?: (goodsId: number) => boolean;
+				isGoodsCartCompleted?: (goodsId: number) => boolean;
+				onQuickAddToCart?: (goods: CatalogGoods) => void;
 				onSelectGoods: (payload: GoodsSelectPayload) => void;
 		  });
 
@@ -72,6 +78,9 @@
 	<div class="related-rail-section">
 		{#if props.kind === 'artist'}
 			{@const handleSelect = props.onSelectArtist}
+			{@const isFollowing = props.isArtistFollowing}
+			{@const isFollowPending = props.isArtistFollowPending}
+			{@const handleFollowToggle = props.onFollowToggle}
 			<HorizontalItemRail
 				title={props.title}
 				headerAction={showMoreButton ? moreAction : undefined}
@@ -80,12 +89,27 @@
 				itemWidth={props.mobile ? '138px' : '176px'}
 				gap={props.mobile ? '0.85rem' : '1.35rem'}
 				safePadY="26px"
+				safePadX={props.mobile ? '12px' : '22px'}
 			>
 				{#snippet item(artist)}
 					{#if props.mobile}
-						<MbArtistItem {artist} interactive={true} onSelect={handleSelect} />
+						<MbArtistItem
+							{artist}
+							following={isFollowing?.(artist.id) ?? false}
+							followLoading={isFollowPending?.(artist.id) ?? false}
+							interactive={true}
+							onFollowToggle={handleFollowToggle}
+							onSelect={handleSelect}
+						/>
 					{:else}
-						<PcArtistItem {artist} interactive={true} onSelect={handleSelect} />
+						<PcArtistItem
+							{artist}
+							following={isFollowing?.(artist.id) ?? false}
+							followLoading={isFollowPending?.(artist.id) ?? false}
+							interactive={true}
+							onFollowToggle={handleFollowToggle}
+							onSelect={handleSelect}
+						/>
 					{/if}
 				{/snippet}
 			</HorizontalItemRail>
@@ -97,8 +121,9 @@
 				items={props.items}
 				getKey={(it) => it.id}
 				itemWidth={props.mobile ? '156px' : '206px'}
-				gap={props.mobile ? '0.85rem' : '1.25rem'}
-				safePadY="24px"
+				gap={props.mobile ? '0.85rem' : '1.45rem'}
+				safePadY="26px"
+				safePadX={props.mobile ? '12px' : '30px'}
 			>
 				{#snippet item(concert)}
 					{#if props.mobile}
@@ -116,12 +141,13 @@
 				items={props.items}
 				getKey={(it) => it.key}
 				itemWidth={props.mobile ? '150px' : '188px'}
-				gap={props.mobile ? '0.95rem' : '1.6rem'}
-				safePadY="34px"
+				gap={props.mobile ? '0.95rem' : '1.85rem'}
+				safePadY={props.mobile ? '28px' : '48px'}
+				safePadX={props.mobile ? '12px' : '36px'}
 			>
 				{#snippet item(group)}
 					{#if props.mobile}
-						<MbAlbumItem {group} interactive={true} onSelect={handleSelect} />
+						<MbAlbumItem {group} vertical={true} interactive={true} onSelect={handleSelect} />
 					{:else}
 						<PcAlbumItem {group} interactive={true} onSelect={handleSelect} />
 					{/if}
@@ -129,6 +155,9 @@
 			</HorizontalItemRail>
 		{:else if props.kind === 'goods'}
 			{@const handleSelect = props.onSelectGoods}
+			{@const isCartLoading = props.isGoodsCartLoading}
+			{@const isCartCompleted = props.isGoodsCartCompleted}
+			{@const handleQuickCart = props.onQuickAddToCart}
 			<HorizontalItemRail
 				title={props.title}
 				headerAction={showMoreButton ? moreAction : undefined}
@@ -137,12 +166,27 @@
 				itemWidth={props.mobile ? '148px' : '186px'}
 				gap={props.mobile ? '0.85rem' : '1.25rem'}
 				safePadY="24px"
+				safePadX={props.mobile ? '12px' : '20px'}
 			>
 				{#snippet item(goods)}
 					{#if props.mobile}
-						<MbGoodsItem {goods} interactive={true} onSelect={handleSelect} />
+						<MbGoodsItem
+							{goods}
+							interactive={true}
+							cartLoading={isCartLoading?.(goods.id) ?? false}
+							cartCompleted={isCartCompleted?.(goods.id) ?? false}
+							onSelect={handleSelect}
+							onQuickAddToCart={handleQuickCart}
+						/>
 					{:else}
-						<PcGoodsItem {goods} interactive={true} onSelect={handleSelect} />
+						<PcGoodsItem
+							{goods}
+							interactive={true}
+							cartLoading={isCartLoading?.(goods.id) ?? false}
+							cartCompleted={isCartCompleted?.(goods.id) ?? false}
+							onSelect={handleSelect}
+							onQuickAddToCart={handleQuickCart}
+						/>
 					{/if}
 				{/snippet}
 			</HorizontalItemRail>

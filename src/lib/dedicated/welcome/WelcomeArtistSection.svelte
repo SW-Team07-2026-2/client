@@ -284,11 +284,11 @@
 
 			<FdButton
 				class="next-step-btn"
-				color={hasSelection ? '#ffffff' : '#18181d'}
-				hoverColor={hasSelection ? '#f4f4f6' : '#18181d'}
-				pressColor={hasSelection ? '#d4d4d8' : '#18181d'}
-				waveColor={hasSelection ? '#ffffff' : '#2e2e36'}
-				textColor={hasSelection ? '#070709' : '#63636e'}
+				color={hasSelection ? 'var(--white)' : 'var(--surface)'}
+				hoverColor={hasSelection ? 'var(--white-2)' : 'var(--surface)'}
+				pressColor={hasSelection ? 'var(--white-3)' : 'var(--surface)'}
+				waveColor={hasSelection ? 'var(--white)' : 'var(--surface-2)'}
+				textColor={hasSelection ? 'var(--bg)' : 'var(--muted)'}
 				disabled={!hasSelection || isSubmitting}
 				onclick={handleNextClick}
 			>
@@ -355,8 +355,8 @@
 	.welcome-page {
 		height: 100dvh;
 		max-height: 100dvh;
-		background-color: #070709;
-		color: #ffffff;
+		background-color: var(--bg);
+		color: var(--white);
 		display: flex;
 		flex-direction: column;
 		box-sizing: border-box;

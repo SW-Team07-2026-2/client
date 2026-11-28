@@ -54,4 +54,7 @@
 	onGoToCart={controller.goToCart}
 	onShareLink={controller.shareLink}
 	onSelectSimilarGoods={controller.selectSimilarGoods}
+	isSimilarGoodsCartLoading={controller.relatedGoodsCart.isAdding}
+	isSimilarGoodsCartCompleted={controller.relatedGoodsCart.isAdded}
+	onQuickAddSimilarGoods={controller.relatedGoodsCart.quickAddToCart}
 />

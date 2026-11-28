@@ -1,7 +1,11 @@
 <script lang="ts">
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
 	import type { DetailPhase } from '#lib/common/logic/detailOverlayState.svelte';
-	import { detailSlideMotion } from '../logic/detailTransition';
+	import {
+		detailSlideMotion,
+		launchDetailExitSnapshot,
+		type DetailMotionSession
+	} from '../logic/detailTransition';
 
 	interface Props {
 		itemId: number | null;
@@ -35,6 +39,37 @@
 	const isParked = $derived(phase === 'closed' || itemId === null);
 	const isShown = $derived(!isParked && (active || sliding));
 	let restoringScroll = false;
+	let lastShownItemId: number | null = null;
+	let exitSnapshot: DetailMotionSession | null = null;
+
+	// 같은 카테고리 상세 전환(A -> B) 직전 DOM 업데이트 전에 A의 스냅샷을 복제해 아래로 내리고 스크롤을 0으로 초기화
+	$effect.pre(() => {
+		const nextId = itemId;
+		const nextPhase = phase;
+		if (nextPhase === 'closed' || nextId === null) {
+			lastShownItemId = null;
+			return;
+		}
+		if (
+			lastShownItemId !== null &&
+			lastShownItemId !== nextId &&
+			nextPhase === 'expanding' &&
+			scrollBodyEl
+		) {
+			exitSnapshot?.cancel();
+			exitSnapshot = launchDetailExitSnapshot({
+				sourceEl: scrollBodyEl,
+				mobile: true,
+				scrollY: scrollBodyEl.scrollTop
+			});
+			scrollBodyEl.scrollTop = 0;
+		}
+		lastShownItemId = nextId;
+	});
+
+	onDestroy(() => {
+		exitSnapshot?.cancel();
+	});
 
 	// Keep-Alive 파킹(display: none) 해제, 아이템 전환, 또는 슬라이드 종료(absolute -> fixed 레이어 전환) 시
 	// 브라우저가 scrollTop을 0으로 리셋하는 현상을 막고 아이템별 독립 스크롤 위치를 복원합니다.
@@ -85,7 +120,7 @@
 
 <!-- 모바일 전용 상세 프레임: 뷰포트 최상단(0)부터 채워 상단 MbHeader(60px) 뒤로 블러·콘텐츠가 자연스럽게 비치도록 구성 -->
 <div
-	use:detailSlideMotion={{ phase, onExpandFinish, onCloseFinish }}
+	use:detailSlideMotion={{ phase, itemId, onExpandFinish, onCloseFinish }}
 	class="mb-detail-frame"
 	class:is-sliding={sliding}
 	class:is-transitioning={phase === 'expanding' || phase === 'closing'}

@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth';
 import { toast } from '#lib/common/logic/toast.svelte';
+import { MEMBER_API } from '#lib/config/endpoints';
 
 export type AlertTargetType =
 	| 'ALBUM'
@@ -73,7 +74,7 @@ export class AlertController {
 		this.isLoading = true;
 		this.errorMessage = null;
 		try {
-			const res = await api<AlertCursorResponse>('/api/members/notifications?size=20');
+			const res = await api<AlertCursorResponse>(`${MEMBER_API.notifications}?size=20`);
 			this.items = Array.isArray(res?.items) ? res.items : [];
 			this.nextCursor = res?.nextCursor ?? null;
 			this.hasNext = Boolean(res?.hasNext && this.nextCursor);
@@ -93,7 +94,7 @@ export class AlertController {
 		this.isLoadingMore = true;
 		try {
 			const qs = new URLSearchParams({ cursor: this.nextCursor, size: '20' });
-			const res = await api<AlertCursorResponse>(`/api/members/notifications?${qs.toString()}`);
+			const res = await api<AlertCursorResponse>(`${MEMBER_API.notifications}?${qs.toString()}`);
 			const nextItems = Array.isArray(res?.items) ? res.items : [];
 			const seen = new Set(this.items.map((item) => item.id));
 			this.items = [...this.items, ...nextItems.filter((item) => !seen.has(item.id))];
@@ -111,7 +112,7 @@ export class AlertController {
 		if (!item.isRead) {
 			this.items = this.items.map((it) => (it.id === item.id ? { ...it, isRead: true } : it));
 			try {
-				await api(`/api/members/notifications/${item.id}/read`, { method: 'POST' });
+				await api(`${MEMBER_API.notifications}/${item.id}/read`, { method: 'POST' });
 			} catch (err) {
 				const status = (err as { status?: number })?.status;
 				if (status === 404) {
@@ -134,7 +135,7 @@ export class AlertController {
 		const prev = this.items;
 		this.items = this.items.map((it) => ({ ...it, isRead: true }));
 		try {
-			await api('/api/members/notifications/read', { method: 'POST' });
+			await api(MEMBER_API.notificationsRead, { method: 'POST' });
 		} catch (err) {
 			console.error('Failed to mark all notifications read:', err);
 			this.items = prev;

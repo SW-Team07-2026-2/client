@@ -10,6 +10,7 @@ import { cartState } from '#lib/common/logic';
 import { navigateDetailToDetail } from '#lib/common/logic/detailNavigation';
 import { addOptionToCart, goToCart } from '../../_shared/logic/productCart';
 import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
+import { RelatedGoodsCartController } from '../../_shared/logic/relatedItemActions.svelte';
 import { fetchSimilarGoods, openRelatedGoods } from '../../_shared/logic/relatedItems';
 import { shareCurrentPage } from '../../_shared/logic/shareLink';
 import { goodsDetailState } from './goodsDetailState.svelte';
@@ -58,6 +59,8 @@ export class GoodsDetailController {
 	description = $state('');
 	detailImageUrls = $state<string[]>([]);
 	accentColor = $state<string>('');
+
+	readonly relatedGoodsCart = new RelatedGoodsCartController();
 
 	options = $state<GoodsOptionItem[]>([]);
 	selectedOptionId = $state<number | null>(null);
@@ -197,6 +200,16 @@ export class GoodsDetailController {
 				`/api/catalog/products/${goodsId}`
 			);
 			if (token !== this.loadToken || !dto) return;
+
+			// 같은 /api/catalog/products/{id} 공간을 쓰는 피지컬 음반 상품이 /goods/{id}로 잘못 진입한 경우 차단
+			const normalizedType = dto.productType?.trim().toUpperCase() ?? '';
+			if (normalizedType && normalizedType !== 'GOODS') {
+				this.name = '';
+				this.options = [];
+				this.selectedOptionId = null;
+				this.errorMessage = '굿즈 정보를 불러오지 못했습니다.';
+				return;
+			}
 
 			const rawCategory = dto.category?.trim() ?? '';
 			this.name = dto.name?.trim() || this.name;

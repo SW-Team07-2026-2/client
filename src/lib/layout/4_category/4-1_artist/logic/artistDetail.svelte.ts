@@ -1,4 +1,5 @@
 import { api, auth } from '#lib/auth/auth.svelte';
+import { CATALOG_API, MEMBER_API } from '#lib/config/endpoints';
 import {
 	mapArtistDetail,
 	type ArtistDetailDto,
@@ -9,6 +10,10 @@ import type { CatalogGoods } from '#lib/common/catalog/goods';
 import { toast } from '#lib/common/logic';
 import type { AlbumCardGroup } from '../../4-3_album/logic/albumCategory.svelte';
 import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
+import {
+	RelatedArtistFollowController,
+	RelatedGoodsCartController
+} from '../../_shared/logic/relatedItemActions.svelte';
 import {
 	RELATED_RAIL_LIMIT,
 	fetchArtistAlbums,
@@ -44,6 +49,9 @@ export class ArtistDetailController {
 	artistGoods = $state<CatalogGoods[]>([]);
 	hasMoreGoods = $state(false);
 	similarArtists = $state<CatalogArtist[]>([]);
+
+	readonly relatedGoodsCart = new RelatedGoodsCartController();
+	readonly relatedArtistFollow = new RelatedArtistFollowController();
 
 	private currentId: number | null = null;
 	private loadToken = 0;
@@ -123,33 +131,33 @@ export class ArtistDetailController {
 
 		try {
 			if (next) {
-				await api<{ artistId: number; following: boolean }>(`/api/members/follows/${targetId}`, {
-					method: 'POST'
-				});
-			} else {
-				await api<void>(`/api/members/follows/${targetId}`, {
-					method: 'DELETE'
-				});
-			}
+					await api<{ artistId: number; following: boolean }>(MEMBER_API.follow(targetId), {
+						method: 'POST'
+					});
+				} else {
+						await api<void>(MEMBER_API.follow(targetId), {
+							method: 'DELETE'
+						});
+					}
 		} catch (err) {
-			console.error('Artist detail follow toggle failed:', err);
-			this.following = prev;
-			artistDetailState.setFollowing(targetId, prev);
-			toast.error('팔로우 상태를 변경하지 못했습니다. 잠시 후 다시 시도해 주세요.');
-		} finally {
-			this.followLoading = false;
-		}
-	};
+					console.error('Artist detail follow toggle failed:', err);
+					this.following = prev;
+					artistDetailState.setFollowing(targetId, prev);
+					toast.error('팔로우 상태를 변경하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+				} finally {
+					this.followLoading = false;
+				}
+			};
 
-	/** 현재 아티스트 페이지 OS 공유 시트 호출 (미지원 환경은 클립보드 복사 폴백) */
-	shareLink = async (): Promise<void> => {
-		const name = this.artist?.name?.trim();
-		await shareCurrentPage({
-			title: name ? `${name} · INDIG` : 'INDIG 아티스트',
-			text: name ? `${name} 아티스트 페이지를 확인해 보세요.` : undefined,
-			fallbackSuccessMessage: '아티스트 링크가 복사되었습니다.'
-		});
-	};
+			/** 현재 아티스트 페이지 OS 공유 시트 호출 (미지원 환경은 클립보드 복사 폴백) */
+			shareLink = async (): Promise<void> => {
+				const name = this.artist?.name?.trim();
+				await shareCurrentPage({
+					title: name ? `${name} · INDIG` : 'INDIG 아티스트',
+					text: name ? `${name} 아티스트 페이지를 확인해 보세요.` : undefined,
+					fallbackSuccessMessage: '아티스트 링크가 복사되었습니다.'
+				});
+			};
 
 	private async fetchRelatedRails(artistId: number, token: number): Promise<void> {
 		const cachedPhysicals = this.artist?.physicalAlbums;
@@ -188,9 +196,7 @@ export class ArtistDetailController {
 		}
 
 		try {
-			const dto = await fetchDetailWithPrefetch<ArtistDetailDto>(
-				`/api/catalog/artists/${artistId}`
-			);
+			const dto = await fetchDetailWithPrefetch<ArtistDetailDto>(CATALOG_API.artist(artistId));
 			if (token !== this.loadToken || !dto) return;
 			const mapped = mapArtistDetail(dto);
 			this.artist = mapped;
@@ -218,7 +224,7 @@ export class ArtistDetailController {
 
 	private async fetchFollowStatus(artistId: number, token: number): Promise<void> {
 		try {
-			const res = await api<{ following: boolean }>(`/api/members/follows/${artistId}`);
+			const res = await api<{ following: boolean }>(MEMBER_API.follow(artistId));
 			if (token !== this.loadToken || typeof res?.following !== 'boolean') return;
 			this.following = res.following;
 			artistDetailState.setFollowing(artistId, res.following);

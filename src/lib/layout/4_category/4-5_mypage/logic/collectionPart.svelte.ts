@@ -1,5 +1,6 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
+import { CATALOG_API, MEMBER_API } from '#lib/config/endpoints';
 import {
 	mapPhysicalItem,
 	resolveAlbumCoverUrl,
@@ -11,6 +12,7 @@ import type {
 	AlbumFormatPrice,
 	AlbumSelectPayload
 } from '../../4-3_album/logic/albumCategory.svelte';
+import { prefetchDetailApi, prefetchDetailImage } from '../../_shared/logic/detailPrefetch';
 import { albumDetailState, type AlbumMediaItem } from '../../4-3_album/logic/albumDetailState.svelte';
 
 export interface CollectionItemDto {
@@ -223,6 +225,15 @@ export class CollectionPartController {
 		return result;
 	}
 
+	/** 음반 상세 호버/포커스 시 API·커버 이미지 프리페치 */
+	prefetchAlbum = (group: AlbumCardGroup): void => {
+		prefetchDetailApi(CATALOG_API.product(group.primaryItem.id));
+		if (typeof group.albumId === 'number') {
+			prefetchDetailApi(CATALOG_API.album(group.albumId));
+		}
+		prefetchDetailImage(group.frontCoverUrl);
+	};
+
 	private async fetchMissingProducts(ids: number[]): Promise<void> {
 		const missing = Array.from(
 			new Set(ids.filter((id) => Number.isFinite(id) && !this.productsById[id]))
@@ -236,7 +247,7 @@ export class CollectionPartController {
 		for (let i = 0; i < missing.length; i += 50) {
 			const chunk = missing.slice(i, i + 50);
 			const res = await api<ProductListResponse>(
-				`/api/catalog/products?ids=${chunk.join(',')}`
+					`${CATALOG_API.products}?ids=${chunk.join(',')}`
 			);
 			const items = Array.isArray(res?.items) ? res.items : [];
 			for (const prod of items) {
@@ -262,7 +273,7 @@ export class CollectionPartController {
 		this.isLoading = true;
 		this.errorMessage = null;
 		try {
-			const res = await api<CollectionCursorResponse>('/api/members/collections?size=20');
+			const res = await api<CollectionCursorResponse>(`${MEMBER_API.collections}?size=20`);
 			const items = Array.isArray(res?.items) ? res.items : [];
 			await this.fetchMissingProducts(items.map((it) => it.physicalAlbumId));
 			this.collections = items;

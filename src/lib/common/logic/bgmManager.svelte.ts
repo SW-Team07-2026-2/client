@@ -4,16 +4,8 @@
  * - 여러 페이지의 FdBgmPlayer 버튼들이 모두 동일한 재생 상태를 실시간 공유합니다.
  */
 
-const STORAGE_KEY_BGM = 'indig_bgm_state';
-
-interface PersistedBgmState {
-	isPlaying: boolean;
-	currentTime: number;
-	src: string;
-	volume: number;
-	loop: boolean;
-	updatedAt: number;
-}
+const STORAGE_KEY_BGM_ENABLED = 'indig_bgm_enabled';
+const LEGACY_STORAGE_KEY_BGM = 'indig_bgm_state';
 
 class BgmManager {
 	/** 현재 재생 중 여부 (모든 버튼이 반응형으로 감지, 기본값: 재생) */
@@ -37,14 +29,8 @@ class BgmManager {
 	/** 리다이렉트 직후 브라우저 자동재생 정책으로 대기 중인지 여부 */
 	private pendingAutoplayResume = false;
 
-	/** 복원할 재생 위치 (초) */
-	private pendingCurrentTime: number | null = null;
-
 	/** 사용자 인터랙션 시 재생 재개 리스너 해제 함수 */
 	private removeResumeListeners: (() => void) | null = null;
-
-	/** timeupdate 중 localStorage 쓰기 과다 방지용 마지막 저장 시각 */
-	private lastTimeSaveAt = 0;
 
 	constructor() {
 		if (typeof window !== 'undefined') {
@@ -72,22 +58,7 @@ class BgmManager {
 	private saveState() {
 		if (typeof window === 'undefined') return;
 		try {
-			const currentTime =
-				this.audio && Number.isFinite(this.audio.currentTime) && this.audio.currentTime > 0
-					? this.audio.currentTime
-					: (this.pendingCurrentTime ?? 0);
-
-			const now = Date.now();
-			const state: PersistedBgmState = {
-				isPlaying: this.isPlaying,
-				currentTime,
-				src: this.src,
-				volume: this.volume,
-				loop: this.loop,
-				updatedAt: now
-			};
-			localStorage.setItem(STORAGE_KEY_BGM, JSON.stringify(state));
-			this.lastTimeSaveAt = now;
+			localStorage.setItem(STORAGE_KEY_BGM_ENABLED, this.isPlaying ? '1' : '0');
 		} catch {
 			// localStorage 접근 불가 환경 무시
 		}
@@ -96,48 +67,43 @@ class BgmManager {
 	private restoreState() {
 		if (typeof window === 'undefined') return;
 		try {
-			const raw =
-				localStorage.getItem(STORAGE_KEY_BGM) ?? sessionStorage.getItem(STORAGE_KEY_BGM);
-			if (!raw) {
-				// 첫 진입 시에도 기본값(재생)으로 시작
-				this.isPlaying = true;
-				this.resumeFromSavedState();
-				return;
-			}
+				const enabled = localStorage.getItem(STORAGE_KEY_BGM_ENABLED);
+				if (enabled === '0') {
+					this.isPlaying = false;
+					return;
+				}
+				if (enabled === '1') {
+					this.isPlaying = true;
+					this.resumeFromSavedState();
+					return;
+				}
 
-			const saved = JSON.parse(raw) as Partial<PersistedBgmState>;
-			if (typeof saved.src === 'string' && saved.src) {
-				this.src = saved.src;
-			}
-			if (typeof saved.volume === 'number' && Number.isFinite(saved.volume)) {
-				this.volume = Math.max(0, Math.min(1, saved.volume));
-			}
-			if (typeof saved.loop === 'boolean') {
-				this.loop = saved.loop;
-			}
-			if (typeof saved.currentTime === 'number' && Number.isFinite(saved.currentTime) && saved.currentTime > 0) {
-				this.pendingCurrentTime = saved.currentTime;
-			}
+					// 구버전 JSON 저장 키가 남아있다면 isPlaying만 1회 마이그레이션
+					const legacyRaw =
+						localStorage.getItem(LEGACY_STORAGE_KEY_BGM) ??
+						sessionStorage.getItem(LEGACY_STORAGE_KEY_BGM);
+					if (legacyRaw) {
+						const parsed = JSON.parse(legacyRaw) as { isPlaying?: boolean };
+						localStorage.removeItem(LEGACY_STORAGE_KEY_BGM);
+						sessionStorage.removeItem(LEGACY_STORAGE_KEY_BGM);
+						if (parsed.isPlaying === false) {
+							this.isPlaying = false;
+							this.saveState();
+							return;
+						}
+					}
 
-			if (saved.isPlaying === false) {
-				this.isPlaying = false;
-			} else {
-				// 컴포넌트 마운트 시점부터 BGM 버튼이 활성(재생 중) 상태를 유지하도록 즉시 반영
-				this.isPlaying = true;
-				this.resumeFromSavedState();
+					this.isPlaying = true;
+					this.resumeFromSavedState();
+				} catch {
+					this.isPlaying = true;
+					this.resumeFromSavedState();
+				}
 			}
-		} catch {
-			// 파싱 실패 시에도 기본값(재생) 유지
-			this.isPlaying = true;
-			this.resumeFromSavedState();
-		}
-	}
 
 	private resumeFromSavedState() {
 		const a = this.getAudio();
 		if (!a) return;
-
-		this.applyPendingCurrentTime(a);
 
 		const promise = a.play();
 		if (promise !== undefined) {
@@ -149,36 +115,10 @@ class BgmManager {
 					this.saveState();
 				})
 				.catch(() => {
-					// OAuth 리다이렉트 직후 브라우저 자동재생 정책에 의해 보류된 경우:
-					// 버튼 UI 상태(isPlaying = true)는 그대로 유지하고 첫 상호작용 시 즉시 이어서 재생
 					this.pendingAutoplayResume = true;
 					this.isPlaying = true;
 					this.attachResumeListeners();
 				});
-		}
-	}
-
-	private applyPendingCurrentTime(a: HTMLAudioElement) {
-		if (this.pendingCurrentTime === null || this.pendingCurrentTime <= 0) return;
-		const targetTime = this.pendingCurrentTime;
-
-		const setTime = () => {
-			try {
-				if (a.duration && Number.isFinite(a.duration)) {
-					a.currentTime = targetTime % a.duration;
-				} else {
-					a.currentTime = targetTime;
-				}
-				this.pendingCurrentTime = null;
-			} catch {
-				// 메타데이터 로드 전이면 loadedmetadata에서 재시도
-			}
-		};
-
-		if (a.readyState >= 1) {
-			setTime();
-		} else {
-			a.addEventListener('loadedmetadata', setTime, { once: true });
 		}
 	}
 
@@ -200,7 +140,6 @@ class BgmManager {
 
 			const a = this.getAudio();
 			if (a && a.paused && this.isPlaying) {
-				this.applyPendingCurrentTime(a);
 				const promise = a.play();
 				if (promise !== undefined) {
 					promise
@@ -293,11 +232,8 @@ class BgmManager {
 				if (this.loop && this.audio && this.audio.duration > 0) {
 					if (this.audio.currentTime >= this.audio.duration - 0.08 && this.audio.paused && this.isPlaying) {
 						this.audio.currentTime = 0;
-						this.audio.play().catch(() => {});
+						this.audio.play().catch(() => { });
 					}
-				}
-				if (this.isPlaying && !this.isUnloading && Date.now() - this.lastTimeSaveAt >= 1000) {
-					this.saveState();
 				}
 			});
 
@@ -325,7 +261,6 @@ class BgmManager {
 
 		// 재생 시 루프 설정 재확인 및 상태 즉시 반영
 		a.loop = this.loop;
-		this.applyPendingCurrentTime(a);
 		this.isPlaying = true;
 		this.saveState();
 
@@ -383,7 +318,6 @@ class BgmManager {
 	setSrc(newSrc: string) {
 		if (this.src === newSrc) return;
 		this.src = newSrc;
-		this.pendingCurrentTime = 0;
 
 		if (this.audio) {
 			const wasPlaying = this.isPlaying;

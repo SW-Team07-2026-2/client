@@ -81,7 +81,12 @@ export class DetailStageController {
 			delete this.scrollPositions[prev];
 			detailOverlay.beginClose(this.category, prev, { animate });
 		} else if (prev !== null && detailId !== null && prev !== detailId) {
-			detailOverlay.beginExpand(this.category, detailId, { animate: false });
+			// 같은 카테고리 상세 전환(A -> B): 새 아이템 스크롤을 0으로 초기화하고 스냅샷 하강 + 새 상세 상승 동시 전환
+			delete this.scrollPositions[detailId];
+			detailOverlay.beginExpand(this.category, detailId, { animate });
+			if (!animate && typeof window !== 'undefined' && !this.scrollLocked) {
+				window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+			}
 		}
 
 		// 모바일만 고정 프레임 내부 스크롤을 사용하므로 배경 스크롤 잠금 (PC는 기본 window 스크롤 사용)

@@ -43,6 +43,12 @@
 		onSelectAlbum?: (payload: AlbumSelectPayload) => void;
 		onSelectGoods?: (payload: GoodsSelectPayload) => void;
 		onSelectArtist?: (payload: ArtistSelectPayload) => void;
+		isGoodsCartLoading?: (goodsId: number) => boolean;
+		isGoodsCartCompleted?: (goodsId: number) => boolean;
+		onQuickAddGoodsToCart?: (goods: CatalogGoods) => void;
+		isSimilarArtistFollowing?: (artistId: number) => boolean;
+		isSimilarArtistFollowPending?: (artistId: number) => boolean;
+		onToggleSimilarArtistFollow?: (artist: CatalogArtist, nextFollowing: boolean) => void;
 		onMoreConcerts?: () => void;
 		onMoreAlbums?: () => void;
 		onMoreGoods?: () => void;
@@ -73,6 +79,12 @@
 		onSelectAlbum,
 		onSelectGoods,
 		onSelectArtist,
+		isGoodsCartLoading,
+		isGoodsCartCompleted,
+		onQuickAddGoodsToCart,
+		isSimilarArtistFollowing,
+		isSimilarArtistFollowPending,
+		onToggleSimilarArtistFollow,
 		onMoreConcerts,
 		onMoreAlbums,
 		onMoreGoods
@@ -205,6 +217,9 @@
 				items={artistGoods}
 				hasMore={hasMoreGoods}
 				onMore={onMoreGoods}
+				{isGoodsCartLoading}
+				{isGoodsCartCompleted}
+				onQuickAddToCart={onQuickAddGoodsToCart}
 				onSelectGoods={onSelectGoods}
 			/>
 		{/if}
@@ -214,6 +229,9 @@
 				title="비슷한 아티스트"
 				{mobile}
 				items={similarArtists}
+				isArtistFollowing={isSimilarArtistFollowing}
+				isArtistFollowPending={isSimilarArtistFollowPending}
+				onFollowToggle={onToggleSimilarArtistFollow}
 				onSelectArtist={onSelectArtist}
 			/>
 		{/if}

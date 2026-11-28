@@ -12,8 +12,110 @@ export interface DetailMotionSession {
 
 export interface DetailSlideMotionParams {
 	phase: DetailPhase;
+	itemId?: number | null;
 	onExpandFinish: () => void;
 	onCloseFinish: () => void;
+}
+
+/**
+ * 같은 카테고리 내 상세 전환(A -> B) 직전, 현재 화면에 보이는 A의 DOM과 캔버스 픽셀을
+ * 읽기 전용 스냅샷 커튼(z-index: 47)으로 복제해 아래로 슬라이드 다운시킵니다.
+ */
+export function launchDetailExitSnapshot(opts: {
+	sourceEl: HTMLElement | null;
+	mobile: boolean;
+	scrollY: number;
+}): DetailMotionSession {
+	if (
+		prefersReducedMotion() ||
+		typeof window === 'undefined' ||
+		typeof document === 'undefined' ||
+		!opts.sourceEl
+	) {
+		return { cancel: () => {} };
+	}
+
+	const curtain = document.createElement('div');
+	curtain.setAttribute('aria-hidden', 'true');
+	curtain.setAttribute('inert', '');
+	curtain.style.position = 'fixed';
+	curtain.style.left = '0';
+	curtain.style.right = '0';
+	curtain.style.bottom = '0';
+	curtain.style.top = opts.mobile ? '0px' : 'var(--pc-header-height, 70px)';
+	curtain.style.zIndex = '47';
+	curtain.style.overflow = 'hidden';
+	curtain.style.pointerEvents = 'none';
+	curtain.style.background = 'var(--bg)';
+	curtain.style.boxSizing = 'border-box';
+	curtain.style.willChange = 'transform, opacity';
+	if (!opts.mobile) {
+		curtain.style.borderRadius =
+			'var(--detail-frame-radius, 22px) var(--detail-frame-radius, 22px) 0 0';
+		curtain.style.borderTop = 'var(--detail-frame-border)';
+	}
+
+	const clone = opts.sourceEl.cloneNode(true) as HTMLElement;
+	clone.style.margin = '0';
+	clone.style.pointerEvents = 'none';
+	if (opts.scrollY > 0) {
+		clone.style.transform = `translate3d(0, -${Math.round(opts.scrollY)}px, 0)`;
+	}
+
+	// FdImage 등 원본 Canvas 픽셀을 스냅샷에 1회 복사
+	const srcCanvases = opts.sourceEl.querySelectorAll('canvas');
+	const dstCanvases = clone.querySelectorAll('canvas');
+	const count = Math.min(srcCanvases.length, dstCanvases.length);
+	for (let i = 0; i < count; i++) {
+		const src = srcCanvases[i];
+		const dst = dstCanvases[i];
+		if (!src.width || !src.height) continue;
+		dst.width = src.width;
+		dst.height = src.height;
+		try {
+			const ctx = dst.getContext('2d');
+			ctx?.drawImage(src, 0, 0);
+		} catch {
+			// CORS 오염 캔버스는 무시
+		}
+	}
+
+	curtain.appendChild(clone);
+	document.body.appendChild(curtain);
+
+	let cleaned = false;
+	let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+	const cleanup = () => {
+		if (cleaned) return;
+		cleaned = true;
+		if (fallbackTimer !== undefined) {
+			clearTimeout(fallbackTimer);
+			fallbackTimer = undefined;
+		}
+		curtain.remove();
+	};
+
+	const anim = curtain.animate(
+		[
+			{ transform: 'translate3d(0, 0, 0)', opacity: 1 },
+			{ transform: 'translate3d(0, 100%, 0)', opacity: 0.25 }
+		],
+		{
+			duration: DETAIL_SLIDE_DOWN_MS,
+			easing: DETAIL_SLIDE_DOWN_EASING,
+			fill: 'forwards'
+		}
+	);
+
+	anim.onfinish = cleanup;
+	fallbackTimer = setTimeout(cleanup, DETAIL_SLIDE_DOWN_MS + 140);
+
+	return {
+		cancel: () => {
+			anim.cancel();
+			cleanup();
+		}
+	};
 }
 
 /**
@@ -33,6 +135,10 @@ export function syncDetailListFade(
 	}
 
 	if (phase === 'expanding') {
+		// 이미 상세 -> 상세 교체 중이라 뒤쪽 목록이 숨겨져 있다면 다시 1 -> 0으로 깜빡이지 않음
+		if (el.style.opacity === '0') {
+			return null;
+		}
 		return el.animate([{ opacity: 1 }, { opacity: 0 }], {
 			duration: Math.round(DETAIL_SLIDE_UP_MS * 0.8),
 			easing: DETAIL_SLIDE_UP_EASING,
@@ -121,6 +227,7 @@ export function runDetailSlideDown(el: HTMLElement, onFinish: () => void): Detai
 export function detailSlideMotion(node: HTMLElement, initialParams: DetailSlideMotionParams) {
 	let activeSession: DetailMotionSession | null = null;
 	let lastPhase: DetailPhase | null = null;
+	let lastItemId: number | null | undefined = undefined;
 
 	function cancel() {
 		activeSession?.cancel();
@@ -132,8 +239,13 @@ export function detailSlideMotion(node: HTMLElement, initialParams: DetailSlideM
 	}
 
 	function apply(params: DetailSlideMotionParams) {
-		if (params.phase === lastPhase) return;
+		const phaseChanged = params.phase !== lastPhase;
+		const itemChangedWhileExpanding =
+			params.phase === 'expanding' && params.itemId !== lastItemId;
+		if (!phaseChanged && !itemChangedWhileExpanding) return;
+
 		lastPhase = params.phase;
+		lastItemId = params.itemId;
 
 		if (params.phase === 'expanding') {
 			cancel();

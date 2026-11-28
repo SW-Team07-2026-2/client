@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import FdDiv from '#lib/common/design/fluid/FdDiv.svelte';
 	import {
 		BellIcon,
@@ -13,9 +11,12 @@
 	import { ALERT_ROUTE_PATH, CART_ROUTE_PATH } from '#lib/config/routes';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import { prefersReducedMotion } from '#lib/common/type/spring';
-	import { auth } from '#lib/auth';
 
 	interface Props {
+		/** 로그인 사용자 닉네임 (미지정 시 '로그인' 표시) */
+		nickname?: string | null;
+		/** 현재 경로 (마이페이지 활성 판별용) */
+		currentPath?: string;
 		/** 마이페이지 이동 경로 (기본값: '/mypage') */
 		href?: string;
 		/** 기본(접힌 상태) 버튼 높이 (px 단위, 기본값: 38) */
@@ -34,11 +35,13 @@
 		style?: string;
 		/** 상단 프로필 영역 클릭 이벤트 핸들러 */
 		onclick?: (e: MouseEvent) => void;
-		/** 로그아웃 완료 후 추가 콜백 */
-		onlogout?: () => void;
+		/** 로그아웃 클릭 콜백 */
+		onlogout?: () => void | Promise<void>;
 	}
 
 	let {
+		nickname = null,
+		currentPath = '/',
 		href = '/mypage',
 		height = 38,
 		expandedMinWidth = 152,
@@ -70,7 +73,7 @@
 	const expanded = $derived(isHovered || isPinned);
 	const isOnMyPage = $derived.by(() => {
 		const target = href.replace(/\/+$/, '') || '/';
-		const current = page.url.pathname.replace(/\/+$/, '') || '/';
+		const current = currentPath.replace(/\/+$/, '') || '/';
 		return current === target || current.startsWith(`${target}/`);
 	});
 
@@ -107,7 +110,7 @@
 
 	// 닉네임/아바타 영역의 실제 접힌 가로 폭 및 하단 메뉴 높이를 추적하여 픽셀 단위 부드러운 트랜지션 보장
 	$effect(() => {
-		void auth.user?.nickname;
+		void nickname;
 		void showNickname;
 		void isOnMyPage;
 		if (!measureEl) return;
@@ -427,9 +430,7 @@
 		e.stopPropagation();
 		isPinned = false;
 		isHovered = false;
-		await auth.logout();
-		onlogout?.();
-		await goto('/', { replaceState: true });
+		await onlogout?.();
 	}
 </script>
 
@@ -475,7 +476,7 @@
 					<DotGridMenuIcon size={14} {expanded} class="profile-dot-icon" />
 					{#if showNickname}
 						<span class="profile-nickname">
-							{auth.user?.nickname ? `${auth.user.nickname}님` : '로그인'}
+							{nickname ? `${nickname}님` : '로그인'}
 						</span>
 					{/if}
 				</span>

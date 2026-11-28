@@ -1,5 +1,6 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
+import { CATALOG_API, CONCERT_API } from '#lib/config/endpoints';
 import {
 	mapPhysicalItem,
 	resolveAlbumCoverUrl,
@@ -141,7 +142,7 @@ export async function buildAlbumCardGroups(
 
 		result.push({
 			key,
-			routeId: albumId ?? primary.id,
+			routeId: primary.id,
 			albumId,
 			title: primary.albumTitle?.trim() || primary.title,
 			artistName: primary.artistName,
@@ -166,7 +167,7 @@ export async function fetchArtistConcerts(
 ): Promise<RelatedRailResult<CatalogConcert>> {
 	try {
 		const res = await api<PageItemsResponse<ConcertSummaryDto>>(
-			`/api/concerts?artistId=${artistId}&size=${size + 1}`
+			`${CONCERT_API.list}?artistId=${artistId}&size=${size + 1}`
 		);
 		const items = Array.isArray(res?.items) ? res.items : [];
 		const owned = items
@@ -214,7 +215,7 @@ export async function fetchArtistGoods(
 ): Promise<RelatedRailResult<CatalogGoods>> {
 	try {
 		const res = await api<PageItemsResponse<GoodsItemDto>>(
-			`/api/catalog/goods?artistId=${artistId}&size=${size + 1}`
+			`${CATALOG_API.goods}?artistId=${artistId}&size=${size + 1}`
 		);
 		const items = Array.isArray(res?.items) ? res.items : [];
 		const list = items.length > 0 ? items.map(mapGoodsItem) : [...(fallbackGoods ?? [])];

@@ -115,9 +115,9 @@
 		box-sizing: border-box;
 		background: radial-gradient(
 			circle at center,
-			rgba(7, 7, 9, 0.64) 0%,
-			rgba(7, 7, 9, 0.42) 65%,
-			rgba(7, 7, 9, 0.28) 100%
+			color-mix(in srgb, var(--bg) 64%, transparent) 0%,
+			color-mix(in srgb, var(--bg) 42%, transparent) 65%,
+			color-mix(in srgb, var(--bg) 28%, transparent) 100%
 		);
 		transition: background 0.25s ease;
 	}
@@ -125,33 +125,33 @@
 	.welcome-artist-btn:hover:not(:disabled) .artist-center-overlay {
 		background: radial-gradient(
 			circle at center,
-			rgba(7, 7, 9, 0.54) 0%,
-			rgba(7, 7, 9, 0.32) 70%,
-			rgba(7, 7, 9, 0.2) 100%
+			color-mix(in srgb, var(--bg) 54%, transparent) 0%,
+			color-mix(in srgb, var(--bg) 32%, transparent) 70%,
+			color-mix(in srgb, var(--bg) 20%, transparent) 100%
 		);
 	}
 
 	.artist-center-overlay.is-selected {
 		background: radial-gradient(
 			circle at center,
-			rgba(7, 7, 9, 0.48) 0%,
-			rgba(7, 7, 9, 0.26) 70%,
-			rgba(7, 7, 9, 0.14) 100%
+			color-mix(in srgb, var(--bg) 48%, transparent) 0%,
+			color-mix(in srgb, var(--bg) 26%, transparent) 70%,
+			color-mix(in srgb, var(--bg) 14%, transparent) 100%
 		);
 	}
 
 	.artist-name {
-		color: #ffffff;
+		color: var(--white);
 		font-size: 0.92rem;
-		font-weight: 700;
+		font-weight: var(--fw-bold);
 		line-height: 1.25;
 		letter-spacing: -0.02em;
 		text-align: center;
 		word-break: keep-all;
 		overflow-wrap: break-word;
 		text-shadow:
-			0 2px 10px rgba(0, 0, 0, 0.9),
-			0 1px 3px rgba(0, 0, 0, 0.85);
+			0 2px 10px color-mix(in srgb, var(--bg) 90%, transparent),
+			0 1px 3px color-mix(in srgb, var(--bg) 85%, transparent);
 		transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 

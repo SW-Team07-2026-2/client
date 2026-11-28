@@ -60,42 +60,42 @@
 
 	:global(.bot-md-content .md-h4) {
 		font-size: 0.95rem;
-		font-weight: 600;
-		color: #f0f0f0;
+		font-weight: var(--fw-semibold);
+		color: var(--fg);
 		margin: 0.65rem 0 0.35rem 0;
 	}
 
 	:global(.bot-md-content .md-h5) {
 		font-size: 0.88rem;
-		font-weight: 600;
-		color: #e4e4e7;
+		font-weight: var(--fw-semibold);
+		color: var(--white-2);
 		margin: 0.55rem 0 0.3rem 0;
 	}
 
 	:global(.bot-md-content .md-del) {
 		text-decoration: line-through;
-		color: rgba(255, 255, 255, 0.45);
+		color: color-mix(in srgb, var(--white) 45%, transparent);
 	}
 
 	/* 마크다운 링크 */
 	:global(.bot-md-content .md-link) {
-		color: #3b82f6;
+		color: var(--toast-info-wave);
 		text-decoration: underline;
 		text-underline-offset: 3px;
-		font-weight: 500;
+		font-weight: var(--fw-medium);
 		transition:
 			color 0.15s ease,
 			text-shadow 0.15s ease;
 	}
 
 	:global(.bot-md-content .md-link:hover) {
-		color: #60a5fa;
-		text-shadow: 0 0 8px rgba(96, 165, 250, 0.45);
+		color: var(--toast-info-fg);
+		text-shadow: 0 0 8px color-mix(in srgb, var(--toast-info-wave) 45%, transparent);
 	}
 
 	:global(.bot-md-content .md-hr) {
 		border: none;
-		border-top: 1px solid rgba(255, 255, 255, 0.14);
+		border-top: 1px solid color-mix(in srgb, var(--white) 14%, transparent);
 		margin: 1.2rem 0;
 	}
 
@@ -126,12 +126,12 @@
 	}
 
 	:global(.bot-md-content .md-list li::marker) {
-		color: #e4e4e4;
+		color: var(--white-3);
 	}
 
 	:global(.bot-md-content .md-ol li::marker) {
-		color: #e4e4e4;
-		font-weight: 600;
+		color: var(--white-3);
+		font-weight: var(--fw-semibold);
 	}
 
 	/* 태스크 체크박스 리스트 */
@@ -155,28 +155,28 @@
 		width: 15px;
 		height: 15px;
 		border-radius: 4px;
-		border: 1.5px solid rgba(255, 255, 255, 0.35);
+		border: 1.5px solid color-mix(in srgb, var(--white) 35%, transparent);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		font-size: 10px;
-		color: #ffffff;
+		color: var(--white);
 		flex-shrink: 0;
 	}
 
 	:global(.bot-md-content .md-checkbox.checked) {
-		background: #333333;
-		border-color: #a5a5a5;
+		background: var(--surface-4);
+		border-color: var(--muted);
 	}
 
 	/* 인용구 (블록쿼트) */
 	:global(.bot-md-content .md-quote) {
 		margin: 0.75rem 0;
 		padding: 0.6rem 1rem;
-		border-left: 3px solid #c5c5c5;
-		background: rgba(238, 238, 238, 0.08);
+		border-left: 3px solid var(--white-3);
+		background: color-mix(in srgb, var(--white) 8%, transparent);
 		border-radius: 0 10px 10px 0;
-		color: #dddddd;
+		color: var(--fg);
 		font-size: 0.875rem;
 		line-height: 1.65;
 		font-style: normal;
@@ -188,9 +188,9 @@
 		overflow-x: auto;
 		margin: 0.85rem 0;
 		border-radius: 12px;
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		background: rgba(20, 22, 32, 0.72);
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+		border: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+		background: color-mix(in srgb, var(--surface-dim-2) 85%, transparent);
+		box-shadow: 0 4px 16px color-mix(in srgb, var(--bg) 45%, transparent);
 	}
 
 	:global(.bot-md-content .md-table) {
@@ -201,18 +201,18 @@
 	}
 
 	:global(.bot-md-content .md-table th) {
-		background: rgba(255, 255, 255, 0.08);
-		color: #ffffff;
-		font-weight: 600;
+		background: color-mix(in srgb, var(--white) 8%, transparent);
+		color: var(--white);
+		font-weight: var(--fw-semibold);
 		padding: 0.65rem 0.95rem;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+		border-bottom: 1px solid color-mix(in srgb, var(--white) 14%, transparent);
 		white-space: nowrap;
 	}
 
 	:global(.bot-md-content .md-table td) {
 		padding: 0.6rem 0.95rem;
-		color: #e0e0e0;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+		color: var(--fg);
+		border-bottom: 1px solid color-mix(in srgb, var(--white) 6%, transparent);
 	}
 
 	:global(.bot-md-content .md-table tr:last-child td) {
@@ -220,27 +220,27 @@
 	}
 
 	:global(.bot-md-content .md-table tr:hover td) {
-		background: rgba(255, 255, 255, 0.04);
+		background: color-mix(in srgb, var(--white) 4%, transparent);
 	}
 
 	:global(.bot-md-content .md-inline-code) {
-		background: rgba(255, 255, 255, 0.09);
-		color: rgb(245, 245, 247);
+		background: color-mix(in srgb, var(--white) 9%, transparent);
+		color: var(--white-2);
 		padding: 2px 5px;
 		border-radius: 4px;
-		font-family: ui-monospace, SFMono-Regular, monospace;
+		font-family: var(--font-mono);
 		font-size: 0.85em;
 	}
 
 	:global(.bot-md-content .md-code-block) {
 		margin: 0.75rem 0;
 		padding: 0.85rem 1.1rem;
-		background: rgba(0, 0, 0, 0.55);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: color-mix(in srgb, var(--bg) 65%, transparent);
+		border: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
 		border-radius: 12px;
 		overflow-x: auto;
-		color: #e2e8f0;
-		font-family: ui-monospace, SFMono-Regular, monospace;
+		color: var(--fg);
+		font-family: var(--font-mono);
 		font-size: 0.8125rem;
 		line-height: 1.55;
 	}
@@ -258,13 +258,13 @@
 
 	:global(.bot-md-content .md-code-block::-webkit-scrollbar-thumb),
 	:global(.bot-md-content .md-table-wrap::-webkit-scrollbar-thumb) {
-		background: rgba(255, 255, 255, 0.12);
+		background: color-mix(in srgb, var(--white) 12%, transparent);
 		border-radius: 4px;
 	}
 
 	:global(.bot-md-content .md-code-block::-webkit-scrollbar-thumb:hover),
 	:global(.bot-md-content .md-table-wrap::-webkit-scrollbar-thumb:hover) {
-		background: rgba(255, 255, 255, 0.25);
+		background: color-mix(in srgb, var(--white) 25%, transparent);
 	}
 
 	/* LaTeX 수식 렌더링 스타일 */

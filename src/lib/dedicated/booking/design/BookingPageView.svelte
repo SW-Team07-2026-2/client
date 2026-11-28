@@ -20,6 +20,8 @@
 		SeatNodeDto,
 		SelectedSeatItem
 	} from '../logic/types';
+	import BookingPaymentStep from './part/BookingPaymentStep.svelte';
+	import BookingQueueStep from './part/BookingQueueStep.svelte';
 
 	interface Props {
 		mobile: boolean;
@@ -154,16 +156,6 @@
 				)
 			}));
 	}
-
-	function formatEta(etaSeconds?: number | null): string {
-		if (typeof etaSeconds !== 'number' || !Number.isFinite(etaSeconds) || etaSeconds <= 0) {
-			return '잠시 후 입장 예정';
-		}
-		if (etaSeconds < 60) return `약 ${Math.ceil(etaSeconds)}초`;
-		const min = Math.floor(etaSeconds / 60);
-		const sec = Math.floor(etaSeconds % 60);
-		return sec > 0 ? `약 ${min}분 ${sec}초` : `약 ${min}분`;
-	}
 </script>
 
 <!-- 콘서트 예매 전용 뷰 (대기열 · 좌석 선택 · 토스 결제, 순수 렌더링) -->
@@ -230,43 +222,7 @@
 			<button type="button" class="soft-btn" onclick={onGoBack}>공연으로 돌아가기</button>
 		</div>
 	{:else if phase === 'queue'}
-		<section class="center-card queue-card" aria-label="예매 대기열">
-			{#if queueStatus?.state === 'SOLD_OUT'}
-				<p class="center-title">모든 좌석이 매진되었습니다</p>
-				<p class="center-desc">취소 · 환불 좌석이 발생하면 다시 예매할 수 있습니다.</p>
-				<button type="button" class="soft-btn" onclick={onGoBack}>공연으로 돌아가기</button>
-			{:else if queueStatus?.state === 'EXPIRED'}
-				<p class="center-title">대기열 순번이 만료되었습니다</p>
-				<p class="center-desc">다시 예매 버튼을 눌러 대기열에 입장해 주세요.</p>
-				<button type="button" class="soft-btn" onclick={onGoBack}>공연으로 돌아가기</button>
-			{:else}
-				<p class="queue-eyebrow">예매 대기 중</p>
-				<p class="queue-rank">
-					{#if typeof queueStatus?.rank === 'number'}
-						{queueStatus.rank.toLocaleString('ko-KR')}번
-					{:else}
-						순번 확인 중...
-					{/if}
-				</p>
-
-				{#if typeof queueStatus?.rank === 'number' && typeof queueStatus?.total === 'number' && queueStatus.total > 0}
-					{@const progress = Math.max(
-						4,
-						Math.min(100, Math.round(((queueStatus.total - queueStatus.rank + 1) / queueStatus.total) * 100))
-					)}
-					<div class="queue-progress-track" aria-hidden="true">
-						<div class="queue-progress-fill" style:width="{progress}%"></div>
-					</div>
-					<p class="queue-meta">
-						전체 대기 {queueStatus.total.toLocaleString('ko-KR')}명 · 예상 대기 {formatEta(queueStatus.etaSeconds)}
-					</p>
-				{/if}
-
-				<div class="queue-warning" role="note">
-					화면을 나가거나 앱을 백그라운드로 전환하면 대기 순번이 사라집니다.
-				</div>
-			{/if}
-		</section>
+		<BookingQueueStep {queueStatus} {onGoBack} />
 	{:else if phase === 'seats'}
 		<div class="seats-layout">
 			<div class="seats-stage-col">
@@ -451,78 +407,21 @@
 			</aside>
 		</div>
 	{:else if phase === 'payment'}
-		<div class="payment-layout">
-			<section class="payment-widget-col" aria-label="결제 수단 선택">
-				<div class="payment-col-head">
-					<h2 class="summary-heading">결제 수단</h2>
-					<button
-						type="button"
-						class="soft-btn is-sm"
-						disabled={isCancellingHold}
-						onclick={onReturnToSeats}
-					>
-						{isCancellingHold ? '선점 해제 중...' : '좌석 다시 선택'}
-					</button>
-				</div>
-
-				{#if widgetError}
-					<div class="widget-error-box" role="alert">
-						<p>{widgetError}</p>
-						<button type="button" class="soft-btn is-sm" onclick={onRetryWidget}>
-							위젯 다시 불러오기
-						</button>
-					</div>
-				{:else}
-					{#if isMountingWidget}
-						<p class="widget-loading">토스 결제 위젯을 불러오는 중입니다...</p>
-					{/if}
-					<div class="toss-widget-surface">
-						<div id="ticket-toss-methods"></div>
-						<div id="ticket-toss-agreement"></div>
-					</div>
-				{/if}
-			</section>
-
-			<aside class="summary-panel" aria-label="예매 결제 요약">
-				<div class="summary-head">
-					<h2 class="summary-heading">예매 요약</h2>
-					<span class="summary-quota">{selectedSeats.length}매</span>
-				</div>
-
-				<ul class="picked-list">
-					{#each selectedSeats as seat (seat.id)}
-						<li class="picked-item">
-							<span class="picked-label">{formatSelectedSeatLabel(seat)}</span>
-							<span class="picked-price">{formatBookingPrice(seat.price)}</span>
-						</li>
-					{/each}
-				</ul>
-
-				<div class="summary-total-row">
-					<span>최종 결제 금액</span>
-					<strong class="summary-total-val">{formatBookingPrice(totalPrice)}</strong>
-				</div>
-
-				<p class="policy-caption">
-					취소 · 환불은 예매한 회차 시작 24시간 전까지 가능합니다.
-				</p>
-
-				<FdButton
-					type="button"
-					fullWidth
-					setting={canSubmitPayment ? PRIMARY_BTN_SETTING : DISABLED_BTN_SETTING}
-					disabled={!canSubmitPayment}
-					class="booking-primary-fd-btn"
-					onclick={onRequestPayment}
-				>
-					{#if isRequestingPayment}
-						결제창 여는 중...
-					{:else}
-						{formatBookingPrice(totalPrice)} 결제하기
-					{/if}
-				</FdButton>
-			</aside>
-		</div>
+		<BookingPaymentStep
+			{mobile}
+			{selectedSeats}
+			{totalPrice}
+			{isCancellingHold}
+			{isMountingWidget}
+			{widgetError}
+			{isRequestingPayment}
+			{canSubmitPayment}
+			primaryBtnSetting={PRIMARY_BTN_SETTING}
+			disabledBtnSetting={DISABLED_BTN_SETTING}
+			{onReturnToSeats}
+			{onRetryWidget}
+			{onRequestPayment}
+		/>
 	{/if}
 </div>
 
@@ -716,73 +615,19 @@
 		color: var(--white);
 	}
 
-	.center-desc {
-		margin: 0;
-		font-size: 0.85rem;
-		color: var(--muted);
-	}
-
-	.queue-eyebrow {
-		margin: 0;
-		font-size: 0.84rem;
-		color: var(--muted);
-	}
-
-	.queue-rank {
-		margin: 0;
-		font-size: 2.2rem;
-		font-weight: var(--fw-bold);
-		color: var(--white);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.queue-progress-track {
-		width: min(320px, 100%);
-		height: 8px;
-		border-radius: 999px;
-		background: var(--surface-2);
-		overflow: hidden;
-	}
-
-	.queue-progress-fill {
-		height: 100%;
-		border-radius: 999px;
-		background: var(--white);
-		transition: width 0.35s ease;
-	}
-
-	.queue-meta {
-		margin: 0;
-		font-size: 0.84rem;
-		color: var(--fg);
-	}
-
-	.queue-warning {
-		margin-top: 0.5rem;
-		padding: 0.65rem 1rem;
-		border-radius: 10px;
-		background: color-mix(in srgb, var(--toast-error-bg) 60%, transparent);
-		color: var(--toast-error-fg);
-		font-size: 0.8rem;
-		font-weight: var(--fw-medium);
-	}
-
 	/* ── 좌석 선택 레이아웃 ── */
-	.seats-layout,
-	.payment-layout {
+	.seats-layout {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 320px;
 		gap: 1.5rem;
 		align-items: start;
 	}
 
-	.booking-page.is-mobile .seats-layout,
-	.booking-page.is-mobile .payment-layout {
+	.booking-page.is-mobile .seats-layout {
 		grid-template-columns: 1fr;
 	}
 
-	.seats-stage-col,
-	.payment-widget-col {
+	.seats-stage-col {
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
@@ -1163,54 +1008,10 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.policy-caption {
-		margin: 0;
-		font-size: 0.76rem;
-		color: var(--muted);
-		line-height: 1.45;
-	}
-
 	.booking-page :global(.fd-btn.booking-primary-fd-btn) {
 		height: 44px;
 		font-size: 0.9rem;
 		font-weight: var(--fw-bold);
-	}
-
-	/* ── 토스 결제 위젯 ── */
-	.payment-col-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.toss-widget-surface {
-		border-radius: 16px;
-		overflow: hidden;
-		background: var(--white);
-		padding: 0.5rem;
-	}
-
-	.widget-loading {
-		margin: 0;
-		font-size: 0.84rem;
-		color: var(--muted);
-	}
-
-	.widget-error-box {
-		padding: 1.5rem;
-		border-radius: 14px;
-		background: var(--surface);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.75rem;
-		text-align: center;
-		font-size: 0.86rem;
-		color: var(--toast-error-fg);
-	}
-
-	.widget-error-box p {
-		margin: 0;
 	}
 
 	.soft-btn {
@@ -1224,12 +1025,6 @@
 		font-size: 0.84rem;
 		font-weight: var(--fw-semibold);
 		cursor: pointer;
-	}
-
-	.soft-btn.is-sm {
-		height: 32px;
-		padding: 0 0.75rem;
-		font-size: 0.78rem;
 	}
 
 	.soft-btn:hover:not(:disabled) {

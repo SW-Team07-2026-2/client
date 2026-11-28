@@ -1,4 +1,5 @@
 import { api } from '#lib/auth/auth.svelte';
+import { CATALOG_API, CONCERT_API } from '#lib/config/endpoints';
 import {
 	DEFAULT_FOLLOW_SORT,
 	DEFAULT_PRICE_MAX,
@@ -34,20 +35,20 @@ export const CATALOG_ENDPOINTS: Record<
 	{ search: string; following: string }
 > = {
 	artist: {
-		search: '/api/catalog/search/artists',
-		following: '/api/catalog/following/artists'
+		search: CATALOG_API.artistSearch,
+		following: CATALOG_API.artistFollowing
 	},
 	concert: {
-		search: '/api/concerts/search',
-		following: '/api/concerts/following'
+		search: CONCERT_API.search,
+		following: CONCERT_API.following
 	},
 	album: {
-		search: '/api/catalog/search/physical-albums',
-		following: '/api/catalog/following/physical-albums'
+		search: CATALOG_API.physicalAlbumSearch,
+		following: CATALOG_API.physicalAlbumFollowing
 	},
 	goods: {
-		search: '/api/catalog/search/goods',
-		following: '/api/catalog/following/goods'
+		search: CATALOG_API.goodsSearch,
+		following: CATALOG_API.goodsFollowing
 	}
 };
 
@@ -238,22 +239,22 @@ export async function fetchCatalogPage<T, R = T>(opts: {
 
 	const params = opts.category
 		? buildCatalogQueryParams({
-				category: opts.category,
-				feedMode: opts.feedMode,
-				page: opts.page,
-				pageSize: safeSize,
-				query: opts.query,
-				genre: opts.genre,
-				filterState: opts.filterState
-			})
+			category: opts.category,
+			feedMode: opts.feedMode,
+			page: opts.page,
+			pageSize: safeSize,
+			query: opts.query,
+			genre: opts.genre,
+			filterState: opts.filterState
+		})
 		: (() => {
-				const p = new URLSearchParams();
-				p.set('page', String(Math.max(0, opts.page)));
-				p.set('size', String(safeSize));
-				if (opts.query?.trim()) p.set('q', opts.query.trim());
-				if (opts.genre?.trim()) p.set('genre', opts.genre.trim());
-				return p;
-			})();
+			const p = new URLSearchParams();
+			p.set('page', String(Math.max(0, opts.page)));
+			p.set('size', String(safeSize));
+			if (opts.query?.trim()) p.set('q', opts.query.trim());
+			if (opts.genre?.trim()) p.set('genre', opts.genre.trim());
+			return p;
+		})();
 
 	const res = await api<{
 		items?: R[];

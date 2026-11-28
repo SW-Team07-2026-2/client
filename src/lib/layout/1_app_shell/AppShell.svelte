@@ -209,8 +209,11 @@
 			navItems={ctrl.pcNavItems}
 			isScrolled={ctrl.isPcHeaderScrolled}
 			logoHiddenForSplash={isLogoHiddenForSplash}
+			nickname={ctrl.userNickname}
+			currentPath={ctrl.currentPathname}
 			bind:logoWrapEl={pcLogoWrapEl}
 			onNavClick={ctrl.handlePcNavClick}
+			onLogout={ctrl.handleLogout}
 		/>
 
 		<main class="app-shell-body">

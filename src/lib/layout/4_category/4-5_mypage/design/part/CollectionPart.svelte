@@ -2,7 +2,6 @@
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import { BookmarkIcon } from '#lib/common/design/icon';
-	import { prefetchDetailApi, prefetchDetailImage } from '../../../_shared/logic/detailPrefetch';
 	import type {
 		AlbumCardGroup,
 		AlbumSelectPayload
@@ -21,6 +20,7 @@
 		hasNext: boolean;
 		errorMessage: string | null;
 		onSelectAlbum: (payload: AlbumSelectPayload) => void;
+		onPrefetchAlbum?: (group: AlbumCardGroup) => void;
 		onLoadMore: () => void;
 		onRetry: () => void;
 		onBrowseAlbums: () => void;
@@ -35,6 +35,7 @@
 		hasNext,
 		errorMessage,
 		onSelectAlbum,
+		onPrefetchAlbum,
 		onLoadMore,
 		onRetry,
 		onBrowseAlbums
@@ -65,11 +66,7 @@
 	});
 
 	function prefetchAlbum(group: AlbumCardGroup) {
-		prefetchDetailApi(`/api/catalog/products/${group.primaryItem.id}`);
-		if (typeof group.albumId === 'number') {
-			prefetchDetailApi(`/api/catalog/albums/${group.albumId}`);
-		}
-		prefetchDetailImage(group.frontCoverUrl);
+		onPrefetchAlbum?.(group);
 	}
 </script>
 

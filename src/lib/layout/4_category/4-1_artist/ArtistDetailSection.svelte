@@ -74,6 +74,12 @@
 	onSelectAlbum={controller.selectRelatedAlbum}
 	onSelectGoods={controller.selectRelatedGoods}
 	onSelectArtist={controller.selectRelatedArtist}
+	isGoodsCartLoading={controller.relatedGoodsCart.isAdding}
+	isGoodsCartCompleted={controller.relatedGoodsCart.isAdded}
+	onQuickAddGoodsToCart={controller.relatedGoodsCart.quickAddToCart}
+	isSimilarArtistFollowing={controller.relatedArtistFollow.isFollowing}
+	isSimilarArtistFollowPending={controller.relatedArtistFollow.isFollowPending}
+	onToggleSimilarArtistFollow={controller.relatedArtistFollow.toggleFollow}
 	onMoreConcerts={handleMoreConcerts}
 	onMoreAlbums={handleMoreAlbums}
 	onMoreGoods={handleMoreGoods}

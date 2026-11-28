@@ -74,6 +74,19 @@ export class AppShellController {
 
 	/* ── PC 헤더 파생 상태 ── */
 
+	get currentPathname(): string {
+		return page.url.pathname;
+	}
+
+	get userNickname(): string | null {
+		return auth.user?.nickname ?? null;
+	}
+
+	handleLogout = async (): Promise<void> => {
+		await auth.logout();
+		await goto('/', { replaceState: true });
+	};
+
 	get pcNavItems(): AppShellPcNavItem[] {
 		const currentPath = this.pathname;
 		return PC_NAV_DEFS.map((item) => ({

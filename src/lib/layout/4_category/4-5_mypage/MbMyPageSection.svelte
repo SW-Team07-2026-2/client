@@ -57,6 +57,7 @@
 			hasNext={ctrl.collectionCtrl.hasNext}
 			errorMessage={ctrl.collectionCtrl.errorMessage}
 			onSelectAlbum={ctrl.collectionCtrl.selectAlbum}
+			onPrefetchAlbum={ctrl.collectionCtrl.prefetchAlbum}
 			onLoadMore={() => void ctrl.collectionCtrl.loadMore()}
 			onRetry={() => void ctrl.collectionCtrl.load(true)}
 			onBrowseAlbums={ctrl.collectionCtrl.browseAlbums}

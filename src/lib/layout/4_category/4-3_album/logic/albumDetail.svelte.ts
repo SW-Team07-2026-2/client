@@ -336,6 +336,16 @@ export class AlbumDetailController {
 			);
 			if (token !== this.loadToken || !product) return;
 
+			// 같은 /api/catalog/products/{id} 공간을 쓰는 굿즈 상품이 /album/{id}로 잘못 진입한 경우 차단
+			const normalizedType = product.productType?.trim().toUpperCase() ?? '';
+			if (normalizedType === 'GOODS') {
+				this.albumTitle = '';
+				this.editions = [];
+				this.selectedOptionId = null;
+				this.errorMessage = '앨범 정보를 불러오지 못했습니다.';
+				return;
+			}
+
 			const opts = Array.isArray(product.options) ? product.options : [];
 			this.optionsByEdition = { ...this.optionsByEdition, [product.id]: opts };
 			this.storeEditionMeta(product);

@@ -47,6 +47,9 @@
 		onGoToCart: () => void;
 		onShareLink: () => void;
 		onSelectSimilarGoods?: (payload: GoodsSelectPayload) => void;
+		isSimilarGoodsCartLoading?: (goodsId: number) => boolean;
+		isSimilarGoodsCartCompleted?: (goodsId: number) => boolean;
+		onQuickAddSimilarGoods?: (goods: CatalogGoods) => void;
 	}
 
 	let {
@@ -79,7 +82,10 @@
 		onAddToCart,
 		onGoToCart,
 		onShareLink,
-		onSelectSimilarGoods
+		onSelectSimilarGoods,
+		isSimilarGoodsCartLoading,
+		isSimilarGoodsCartCompleted,
+		onQuickAddSimilarGoods
 	}: Props = $props();
 
 	const HERO_RADIUS = 24;
@@ -229,6 +235,9 @@
 				title="비슷한 굿즈"
 				{mobile}
 				items={similarGoods}
+				isGoodsCartLoading={isSimilarGoodsCartLoading}
+				isGoodsCartCompleted={isSimilarGoodsCartCompleted}
+				onQuickAddToCart={onQuickAddSimilarGoods}
 				onSelectGoods={onSelectSimilarGoods}
 			/>
 		{/if}

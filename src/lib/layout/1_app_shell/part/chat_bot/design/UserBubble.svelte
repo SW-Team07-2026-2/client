@@ -113,11 +113,11 @@
 	}
 
 	.user-bubble {
-		background: #e5e5e5;
-		color: #171717;
+		background: var(--fg);
+		color: var(--surface-dim);
 		padding: 0.7rem 1rem;
 		border-radius: 18px;
-		box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+		box-shadow: 0 2px 10px color-mix(in srgb, var(--bg) 25%, transparent);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -126,9 +126,9 @@
 	.user-text {
 		margin: 0;
 		font-size: 0.9375rem;
-		font-weight: 500;
+		font-weight: var(--fw-medium);
 		line-height: 1.45;
-		color: #111827;
+		color: var(--bg);
 		word-break: break-word;
 		white-space: pre-wrap;
 	}
@@ -147,8 +147,8 @@
 		overflow: hidden;
 		max-width: 220px;
 		max-height: 220px;
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+		border: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+		box-shadow: 0 4px 14px color-mix(in srgb, var(--bg) 35%, transparent);
 	}
 
 	.user-attached-img {
@@ -164,14 +164,14 @@
 		flex-direction: column;
 		gap: 6px;
 		padding: 0.65rem 0.85rem;
-		background: rgba(28, 28, 36, 0.95);
-		border: 1px solid rgba(255, 255, 255, 0.15);
+		background: var(--surface);
+		border: 1px solid color-mix(in srgb, var(--white) 15%, transparent);
 		border-radius: 14px;
-		color: #f1f5f9;
+		color: var(--fg);
 		width: 100%;
 		min-width: 230px;
 		max-width: 280px;
-		box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+		box-shadow: 0 4px 14px color-mix(in srgb, var(--bg) 35%, transparent);
 	}
 
 	.audio-card-top {
@@ -183,7 +183,7 @@
 	.audio-card-top .audio-icon {
 		width: 18px;
 		height: 18px;
-		color: #c084fc;
+		color: var(--toast-info-fg);
 		flex-shrink: 0;
 	}
 
@@ -194,7 +194,7 @@
 	}
 
 	.file-name {
-		font-weight: 500;
+		font-weight: var(--fw-medium);
 		font-size: 0.8125rem;
 		max-width: 150px;
 		overflow: hidden;
@@ -204,7 +204,7 @@
 
 	.file-size {
 		font-size: 0.7rem;
-		color: rgba(255, 255, 255, 0.5);
+		color: var(--muted);
 	}
 
 	.user-inline-audio {
@@ -219,9 +219,9 @@
 		border-radius: 14px;
 		overflow: hidden;
 		max-width: 260px;
-		border: 1px solid rgba(255, 255, 255, 0.15);
-		background: #000;
-		box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+		border: 1px solid color-mix(in srgb, var(--white) 15%, transparent);
+		background: var(--bg);
+		box-shadow: 0 4px 14px color-mix(in srgb, var(--bg) 40%, transparent);
 	}
 
 	.user-inline-video {
@@ -229,7 +229,7 @@
 		width: 100%;
 		max-height: 180px;
 		object-fit: contain;
-		background: #000;
+		background: var(--bg);
 	}
 
 	.video-meta {
@@ -238,8 +238,8 @@
 		align-items: center;
 		padding: 5px 8px;
 		font-size: 0.72rem;
-		color: rgba(255, 255, 255, 0.7);
-		background: rgba(20, 20, 25, 0.9);
+		color: var(--fg);
+		background: var(--surface-dim-2);
 	}
 
 	.video-meta .file-name {
@@ -248,7 +248,7 @@
 	}
 
 	.video-meta .file-size {
-		color: rgba(255, 255, 255, 0.45);
+		color: var(--muted);
 	}
 
 	/* 일반 문서/코드 첨부 카드 */
@@ -257,21 +257,21 @@
 		align-items: center;
 		gap: 8px;
 		padding: 0.5rem 0.85rem;
-		background: rgba(255, 255, 255, 0.1);
-		border: 1px solid rgba(255, 255, 255, 0.12);
+		background: color-mix(in srgb, var(--white) 10%, transparent);
+		border: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
 		border-radius: 12px;
-		color: #f1f5f9;
+		color: var(--fg);
 		font-size: 0.8125rem;
 	}
 
 	.file-ext-badge {
 		font-size: 0.65rem;
-		font-weight: 700;
+		font-weight: var(--fw-bold);
 		padding: 2px 6px;
 		border-radius: 4px;
-		background: rgba(129, 140, 248, 0.2);
-		border: 1px solid rgba(129, 140, 248, 0.4);
-		color: #c7d2fe;
+		background: color-mix(in srgb, var(--toast-info-wave) 20%, transparent);
+		border: 1px solid color-mix(in srgb, var(--toast-info-wave) 40%, transparent);
+		color: var(--toast-info-fg);
 		letter-spacing: 0.03em;
 		flex-shrink: 0;
 	}

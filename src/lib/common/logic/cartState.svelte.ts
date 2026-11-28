@@ -1,4 +1,5 @@
 import { api, auth } from '#lib/auth/auth.svelte';
+import { CART_API } from '#lib/config/endpoints';
 
 export interface CartItemDto {
 	optionId: number;
@@ -40,7 +41,7 @@ class CartStateStore {
 
 		this.inflight = (async () => {
 			try {
-				const res = await api<CartViewDto>('/api/cart');
+				const res = await api<CartViewDto>(CART_API.root);
 				this.syncFromCartView(res);
 				this.loaded = true;
 			} catch {
@@ -51,6 +52,22 @@ class CartStateStore {
 		})();
 
 		return this.inflight;
+	};
+
+	/** 장바구니를 강제로 다시 조회해 전역 상태와 동기화 */
+	refresh = async (): Promise<CartViewDto | null> => {
+		if (!auth.isLoggedIn) {
+			this.reset();
+			return null;
+		}
+		try {
+			const res = await api<CartViewDto>(CART_API.root);
+			this.syncFromCartView(res);
+			this.loaded = true;
+			return res;
+		} catch {
+			return null;
+		}
 	};
 
 	/** `GET /api/cart` 또는 `PUT /api/cart/items/{optionId}` 응답의 CartView로 동기화 */

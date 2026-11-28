@@ -21,6 +21,8 @@
 		gap?: string;
 		/** 호버 리프트·그림자·LP 디스크 돌출 등이 잘리지 않도록 확보하는 상하 안전 여백 (기본 '24px') */
 		safePadY?: string;
+		/** 좌우 물결(공연)·부채꼴 펼침(앨범) 등이 첫/마지막 카드 끝에서 잘리지 않도록 확보하는 좌우 안전 여백 (기본 '16px') */
+		safePadX?: string;
 		/** 좌우 페이드 마스크 및 PC 좌우 이동 버튼 표시 여부 (기본 true) */
 		showControls?: boolean;
 		/** 좌우 가장자리 등장 애니메이션 활성화 여부 (기본 true) */
@@ -41,6 +43,7 @@
 		itemWidth,
 		gap = '1rem',
 		safePadY = '24px',
+		safePadX = '16px',
 		showControls = true,
 		animateItems = true,
 		ariaLabel,
@@ -104,6 +107,7 @@
 		class="h-rail-viewport"
 		style:--rail-gap={gap}
 		style:--rail-pad-y={safePadY}
+		style:--rail-pad-x={safePadX}
 		style:--rail-item-width={itemWidth || 'auto'}
 	>
 		<!-- 좌우 부드러운 페이드 스크림 (스크롤 가능 여부에 따라 opacity 자연 전환) -->
@@ -195,7 +199,7 @@
 		position: absolute;
 		top: 0;
 		bottom: 0;
-		width: 44px;
+		width: calc(44px + var(--rail-pad-x, 16px));
 		z-index: 4;
 		pointer-events: none;
 		opacity: 0;
@@ -207,16 +211,16 @@
 	}
 
 	.h-rail-fade.is-left {
-		left: -2px;
-		background: linear-gradient(to right, var(--bg) 12%, transparent 100%);
+		left: calc(var(--rail-pad-x, 16px) * -1 - 2px);
+		background: linear-gradient(to right, var(--bg) 28%, transparent 100%);
 	}
 
 	.h-rail-fade.is-right {
-		right: -2px;
-		background: linear-gradient(to left, var(--bg) 12%, transparent 100%);
+		right: calc(var(--rail-pad-x, 16px) * -1 - 2px);
+		background: linear-gradient(to left, var(--bg) 28%, transparent 100%);
 	}
 
-	/* 상하 안전 여백 + 음수 마진으로 호버 돌출·그림자 클리핑 없이 자연스러운 세로 크기 유지 */
+	/* 상하·좌우 안전 여백 + 음수 마진으로 호버 돌출·물결·부채꼴 펼침 클리핑 없이 자연스러운 정렬 유지 */
 	.h-rail-scroller {
 		display: flex;
 		align-items: stretch;
@@ -227,7 +231,8 @@
 		padding-bottom: var(--rail-pad-y, 24px);
 		margin-top: calc(var(--rail-pad-y, 24px) * -1);
 		margin-bottom: calc(var(--rail-pad-y, 24px) * -1);
-		padding-inline: 2px;
+		padding-inline: var(--rail-pad-x, 16px);
+		margin-inline: calc(var(--rail-pad-x, 16px) * -1);
 		box-sizing: border-box;
 		touch-action: pan-x pan-y;
 		overscroll-behavior-x: contain;

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { FdBgmPlayer, FdButton, FdTitle } from '#lib/common/design/fluid';
-	import FirstBackground from './FirstBackground.svelte';
 
 	interface Props {
 		skipIntro?: boolean;
@@ -12,6 +11,7 @@
 		titleWrapEl?: HTMLDivElement | undefined;
 		onContinue?: () => void;
 		onKakaoLogin?: () => void;
+		background?: Snippet;
 		children?: Snippet;
 	}
 
@@ -24,6 +24,7 @@
 		titleWrapEl = $bindable(undefined),
 		onContinue,
 		onKakaoLogin,
+		background,
 		children
 	}: Props = $props();
 </script>
@@ -45,10 +46,10 @@
 	<div class="actions">
 		{#if isLoggedIn}
 			<FdButton
-				color="#ffffff"
-				hoverColor="#f4f4f5"
-				pressColor="#e4e4e7"
-				textColor="#191919"
+				color="var(--white)"
+				hoverColor="var(--white-2)"
+				pressColor="var(--white-3)"
+				textColor="var(--surface-dim)"
 				onclick={() => onContinue?.()}
 			>
 				<div class="btn-content">
@@ -85,31 +86,11 @@
 	{@render children()}
 {/if}
 
-<!-- 배경화면 -->
+<!-- 배경화면 (PC: 동적 임포트된 WebGL2 FirstBackground / 모바일: 경량 그라디언트 폴백) -->
 <div class="vinyl-bg">
-	<FirstBackground
-		color="#ddd"
-		lineCount={17}
-		lineWidth={0.7}
-		elevation={0.35}
-		foreground={0.15}
-		tilt={24}
-		speed={0.35}
-		direction="forward"
-		glow={0.85}
-		depthOfField={0}
-		fog={0.06}
-		hoverEffect="light"
-		clickEffect="pulse"
-		scale={0.85}
-		detail={1}
-		morph={0.35}
-		brightness={1.5}
-		opacity={0.87}
-		mouseStrength={0.35}
-		trail={0.16}
-		parallax={1}
-	/>
+	{#if background}
+		{@render background()}
+	{/if}
 </div>
 
 <style>
@@ -117,6 +98,11 @@
 		position: fixed;
 		inset: 0;
 		z-index: -1;
+		background: radial-gradient(
+			ellipse 80% 60% at 50% 65%,
+			color-mix(in srgb, var(--surface-2) 45%, var(--bg)) 0%,
+			var(--bg) 75%
+		);
 	}
 
 	main {

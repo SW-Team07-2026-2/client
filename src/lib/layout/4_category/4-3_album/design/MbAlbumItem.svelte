@@ -9,11 +9,13 @@
 
 	interface Props {
 		group: AlbumCardGroup;
+		/** true면 가로 레일용 세로 카드 레이아웃 (이미지 좌상단 품절 · 우하단 제목/아티스트 · 하단 형태/가격) */
+		vertical?: boolean;
 		interactive?: boolean;
 		onSelect?: (payload: AlbumSelectPayload) => void;
 	}
 
-	let { group, interactive = true, onSelect }: Props = $props();
+	let { group, vertical = false, interactive = true, onSelect }: Props = $props();
 
 	let pressed = $state(false);
 	let useCorsFallback = $state(false);
@@ -48,10 +50,11 @@
 	}
 </script>
 
-<!-- 모바일 전용 가로 풀폭 앨범 행 카드 (좌측 커버 · 우측 상단 제목/아티스트 · 우측 하단 형태/가격 + 공용 스크롤 모션) -->
+<!-- 모바일 전용 앨범 카드 (기본: 가로 행 / vertical: 세로 레일 카드 · 이미지 좌상단 품절 · 우하단 제목/아티스트 · 하단 형태/가격, 순수 렌더링) -->
 <article
 	use:scrollReveal
 	class="mb-album-item mb-scroll-reveal"
+	class:is-vertical={vertical}
 	class:is-pressed={interactive && pressed}
 	class:is-sold-out={isSoldOut}
 >
@@ -73,7 +76,7 @@
 		}}
 		onclick={handleSelect}
 	>
-		<!-- 좌측 1:1 앨범 커버 -->
+		<!-- 1:1 앨범 커버 -->
 		<div class="album-thumb">
 			{#if coverUrl}
 				{#key imgRenderKey}
@@ -90,34 +93,63 @@
 			{:else}
 				<div class="album-cover-fallback" aria-hidden="true"></div>
 			{/if}
-		</div>
 
-		<!-- 우측: 상단 앨범명·아티스트명(+우상단 품절 뱃지) / 하단 형태·가격 -->
-		<div class="album-body">
-			<div class="album-head">
-				<div class="album-head-top">
-					<h3 class="album-title">{group.title}</h3>
-					{#if isSoldOut}
-						<span class="album-soldout-badge">품절</span>
+			{#if vertical}
+				{#if isSoldOut}
+					<span class="album-thumb-soldout-badge">품절</span>
+				{/if}
+				<div class="album-thumb-overlay">
+					<h3 class="album-overlay-title">{group.title}</h3>
+					{#if group.artistName}
+						<p class="album-overlay-artist">{group.artistName}</p>
 					{/if}
 				</div>
-				{#if group.artistName}
-					<p class="album-artist">{group.artistName}</p>
-				{/if}
-			</div>
+			{/if}
+		</div>
 
-			<div class="album-meta-list">
-				{#each group.formatPrices as row (row.format)}
-					{@const rowPrice = formatAlbumPriceRange(row.minPrice, row.maxPrice)}
-					<div class="album-meta-row" class:is-row-soldout={row.soldOut}>
-						<span class="album-format">{row.format}</span>
-						{#if rowPrice}
-							<span class="album-price">{rowPrice}</span>
+		{#if vertical}
+			<!-- 세로 모드 하단: 형태 정보 · 가격 -->
+			{#if group.formatPrices.length > 0}
+				<div class="album-meta-list">
+					{#each group.formatPrices as row (row.format)}
+						{@const rowPrice = formatAlbumPriceRange(row.minPrice, row.maxPrice)}
+						<div class="album-meta-row" class:is-row-soldout={row.soldOut}>
+							<span class="album-format">{row.format}</span>
+							{#if rowPrice}
+								<span class="album-price">{rowPrice}</span>
+							{/if}
+						</div>
+					{/each}
+				</div>
+			{/if}
+		{:else}
+			<!-- 가로 모드 우측: 상단 앨범명·아티스트명(+우상단 품절 뱃지) / 하단 형태·가격 -->
+			<div class="album-body">
+				<div class="album-head">
+					<div class="album-head-top">
+						<h3 class="album-title">{group.title}</h3>
+						{#if isSoldOut}
+							<span class="album-soldout-badge">품절</span>
 						{/if}
 					</div>
-				{/each}
+					{#if group.artistName}
+						<p class="album-artist">{group.artistName}</p>
+					{/if}
+				</div>
+
+				<div class="album-meta-list">
+					{#each group.formatPrices as row (row.format)}
+						{@const rowPrice = formatAlbumPriceRange(row.minPrice, row.maxPrice)}
+						<div class="album-meta-row" class:is-row-soldout={row.soldOut}>
+							<span class="album-format">{row.format}</span>
+							{#if rowPrice}
+								<span class="album-price">{rowPrice}</span>
+							{/if}
+						</div>
+					{/each}
+				</div>
 			</div>
-		</div>
+		{/if}
 	</button>
 </article>
 
@@ -283,6 +315,117 @@
 		font-weight: var(--fw-semibold);
 		color: var(--fg);
 		letter-spacing: -0.01em;
+	}
+
+	/* ── 세로 모드 (가로 스크롤 레일 전용) ── */
+	.mb-album-item.is-vertical .album-row-btn {
+		flex-direction: column;
+		gap: 0.55rem;
+		padding: 0;
+		border-bottom: none;
+	}
+
+	.mb-album-item.is-vertical.is-pressed .album-row-btn {
+		background: transparent;
+		border-radius: 0;
+	}
+
+	.mb-album-item.is-vertical .album-thumb {
+		width: 100%;
+		height: auto;
+		aspect-ratio: 1 / 1;
+		border-radius: 14px;
+	}
+
+	.album-thumb-soldout-badge {
+		position: absolute;
+		top: 0.5rem;
+		left: 0.5rem;
+		z-index: 2;
+		padding: 0.18rem 0.5rem;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--bg) 78%, transparent);
+		-webkit-backdrop-filter: blur(8px);
+		backdrop-filter: blur(8px);
+		color: var(--muted);
+		font-size: 0.68rem;
+		font-weight: var(--fw-bold);
+		line-height: 1.25;
+		letter-spacing: 0.02em;
+	}
+
+	.album-thumb-overlay {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 2;
+		padding: 1.6rem 0.6rem 0.55rem;
+		background: linear-gradient(
+			to top,
+			color-mix(in srgb, var(--bg) 90%, transparent) 0%,
+			color-mix(in srgb, var(--bg) 48%, transparent) 58%,
+			transparent 100%
+		);
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		text-align: left;
+		gap: 0.12rem;
+		pointer-events: none;
+	}
+
+	.album-overlay-title {
+		margin: 0;
+		max-width: 100%;
+		font-size: 0.88rem;
+		font-weight: var(--fw-bold);
+		line-height: 1.26;
+		letter-spacing: -0.02em;
+		color: var(--white);
+		display: -webkit-box;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		word-break: keep-all;
+		text-shadow: 0 1px 6px color-mix(in srgb, var(--bg) 85%, transparent);
+	}
+
+	.album-overlay-artist {
+		margin: 0;
+		max-width: 100%;
+		font-size: 0.74rem;
+		font-weight: var(--fw-medium);
+		line-height: 1.25;
+		color: var(--white-3);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		text-shadow: 0 1px 4px color-mix(in srgb, var(--bg) 85%, transparent);
+	}
+
+	.mb-album-item.is-vertical .album-meta-list {
+		gap: 0.24rem;
+		padding: 0 0.1rem;
+	}
+
+	.mb-album-item.is-vertical .album-meta-row {
+		gap: 0.36rem;
+		min-width: 0;
+	}
+
+	.mb-album-item.is-vertical .album-format {
+		padding: 0.1rem 0.42rem;
+		font-size: 0.7rem;
+		flex-shrink: 0;
+	}
+
+	.mb-album-item.is-vertical .album-price {
+		font-size: 0.8rem;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

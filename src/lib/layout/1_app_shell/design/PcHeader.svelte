@@ -8,16 +8,22 @@
 		navItems: readonly AppShellPcNavItem[];
 		isScrolled?: boolean;
 		logoHiddenForSplash?: boolean;
+		nickname?: string | null;
+		currentPath?: string;
 		logoWrapEl?: HTMLDivElement | undefined;
 		onNavClick?: (e: MouseEvent, href: string) => void;
+		onLogout?: () => void | Promise<void>;
 	}
 
 	let {
 		navItems,
 		isScrolled = false,
 		logoHiddenForSplash = false,
+		nickname = null,
+		currentPath = '/',
 		logoWrapEl = $bindable<HTMLDivElement | undefined>(undefined),
-		onNavClick
+		onNavClick,
+		onLogout
 	}: Props = $props();
 </script>
 
@@ -61,7 +67,7 @@
 		</div>
 
 		<div class="profile-slot">
-			<FdProfileButton />
+			<FdProfileButton {nickname} {currentPath} onlogout={onLogout} />
 		</div>
 	</div>
 </header>

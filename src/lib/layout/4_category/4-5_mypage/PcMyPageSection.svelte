@@ -71,6 +71,7 @@
 			hasNext={ctrl.collectionCtrl.hasNext}
 			errorMessage={ctrl.collectionCtrl.errorMessage}
 			onSelectAlbum={ctrl.collectionCtrl.selectAlbum}
+			onPrefetchAlbum={ctrl.collectionCtrl.prefetchAlbum}
 			onLoadMore={() => void ctrl.collectionCtrl.loadMore()}
 			onRetry={() => void ctrl.collectionCtrl.load(true)}
 			onBrowseAlbums={ctrl.collectionCtrl.browseAlbums}
@@ -207,9 +208,5 @@
 		min-width: 0;
 		min-height: 380px;
 		padding: 0.25rem 0.25rem 1.5rem;
-	}
-
-	.pc-mypage-part-frame {
-		width: 100%;
 	}
 </style>
