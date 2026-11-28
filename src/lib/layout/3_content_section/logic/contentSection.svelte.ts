@@ -1,4 +1,5 @@
 import { getContext, setContext } from 'svelte';
+import type { CatalogFeedMode } from '#lib/common/catalog/catalogFeed';
 import {
 	ALBUM_FORM_OPTIONS,
 	ARTIST_GENDER_OPTIONS,
@@ -41,6 +42,34 @@ export const FEED_MERGE_OPTION: SegmentOption = {
 	value: 'all',
 	label: '전체'
 };
+
+export const LIST_QUERY_PARAM = 'q';
+export const LIST_MODE_PARAM = 'mode';
+
+const VALID_FEED_MODES = new Set<CatalogFeedMode>(['recommend', 'popular', 'follow', 'all']);
+
+export function parseFeedModeParam(raw: string | null): CatalogFeedMode | null {
+	if (!raw) return null;
+	const normalized = raw.trim().toLowerCase() as CatalogFeedMode;
+	return VALID_FEED_MODES.has(normalized) ? normalized : null;
+}
+
+export function buildCategoryListUrl(
+	basePath: string,
+	params: { q?: string | null; mode?: CatalogFeedMode | string | null }
+): string {
+	const search = new URLSearchParams();
+	const q = (params.q ?? '').trim().slice(0, SEARCH_QUERY_MAX_LENGTH);
+	if (q) {
+		search.set(LIST_QUERY_PARAM, q);
+	}
+	const parsedMode = parseFeedModeParam(params.mode ?? null);
+	if (parsedMode && parsedMode !== 'recommend') {
+		search.set(LIST_MODE_PARAM, parsedMode);
+	}
+	const qs = search.toString();
+	return qs ? `${basePath}?${qs}` : basePath;
+}
 
 export const FILTER_STORAGE_KEY_MAP: Record<
 	FilterableCategoryKey,
@@ -86,6 +115,9 @@ export class ContentSectionController {
 	feedMode = $state<string>(catalogFeed.feedMode);
 	filterOpen = $state(false);
 	refreshTick = $state(0);
+
+	private lastStandardFeedMode: 'recommend' | 'popular' =
+		catalogFeed.feedMode === 'popular' ? 'popular' : 'recommend';
 
 	private filters = $state<Record<FilterableCategoryKey, ContentFilterState>>({
 		artist: loadInitialFilter('artist', catalogFeed.filterState.sort),
@@ -138,16 +170,37 @@ export class ContentSectionController {
 		this.searchQuery = clamped;
 		catalogFeed.searchQuery = clamped;
 		catalogFeed.syncSearchQuery(clamped);
+
+		if (clamped.trim().length > 0) {
+			if (this.feedMode === 'recommend' || this.feedMode === 'popular') {
+				this.lastStandardFeedMode = this.feedMode;
+				this.setFeedMode(FEED_MERGE_OPTION.value);
+			}
+		} else if (this.feedMode === 'all') {
+			this.setFeedMode(this.lastStandardFeedMode);
+		}
 	};
 
 	submitSearch = (value: string | number): void => {
 		const text = String(value ?? '').slice(0, SEARCH_QUERY_MAX_LENGTH);
 		this.searchQuery = text;
 		catalogFeed.searchQuery = text;
-		catalogFeed.debouncedQuery = text.trim();
+		catalogFeed.commitSearch(text);
+
+		if (text.trim().length > 0) {
+			if (this.feedMode === 'recommend' || this.feedMode === 'popular') {
+				this.lastStandardFeedMode = this.feedMode;
+				this.setFeedMode(FEED_MERGE_OPTION.value);
+			}
+		} else if (this.feedMode === 'all') {
+			this.setFeedMode(this.lastStandardFeedMode);
+		}
 	};
 
 	setFeedMode = (nextMode: string): void => {
+		if (nextMode === 'recommend' || nextMode === 'popular') {
+			this.lastStandardFeedMode = nextMode;
+		}
 		this.feedMode = nextMode;
 		catalogFeed.feedMode = nextMode;
 
@@ -164,48 +217,93 @@ export class ContentSectionController {
 		catalogFeed.filterState = { ...catalogFeed.filterState, sort: nextSort };
 	};
 
-	updateCategoryFilter = (key: MainSectionKey | null, next: ContentFilterState): void => {
-		if (!isFilterableCategory(key)) return;
-		const cloned = cloneContentFilterState(next);
-		this.filters[key] = cloned;
-		saveCategoryFilter(FILTER_STORAGE_KEY_MAP[key], cloned);
-		if (cloned.sort) {
-			saveFollowSort(cloned.sort);
-			for (const other of ['artist', 'concert', 'album', 'goods'] as const) {
-				if (other !== key && this.filters[other].sort !== cloned.sort) {
-					this.filters[other] = { ...this.filters[other], sort: cloned.sort };
+	/** URL 쿼리 파라미터(q, mode)를 검색어·피드 모드 상태에 즉시 반영 (URL이 단일 진실 공급원) */
+	applyUrlParams = (searchParams: Pick<URLSearchParams, 'get'>): void => {
+		const urlQ = (searchParams.get(LIST_QUERY_PARAM) ?? '').slice(0, SEARCH_QUERY_MAX_LENGTH);
+		const hasQuery = urlQ.trim().length > 0;
+		const urlMode = parseFeedModeParam(searchParams.get(LIST_MODE_PARAM));
+
+		if (this.searchQuery !== urlQ || catalogFeed.debouncedQuery !== urlQ) {
+			this.searchQuery = urlQ;
+			catalogFeed.commitSearch(urlQ);
+		}
+
+			// q가 없을 때 mode=all로 들어오면 기본 모드(recommend)로 보정, mode 미지정 시 q 유무에 따라 all / recommend 결정
+			const resolvedMode: CatalogFeedMode = hasQuery
+				? urlMode === 'follow'
+					? 'follow'
+					: FEED_MERGE_OPTION.value as CatalogFeedMode
+				: urlMode === 'popular' || urlMode === 'follow'
+					? urlMode
+					: 'recommend';
+
+			if (this.feedMode !== resolvedMode) {
+				this.setFeedMode(resolvedMode);
+			}
+		};
+
+		/** 현재 검색어·피드 모드를 반영한 목록 URL 생성 (기본값은 생략) */
+		buildSyncedListUrl = (currentUrl: Pick<URL, 'href'>): string => {
+			const next = new URL(currentUrl.href);
+			const trimmedQ = this.searchQuery.trim();
+			if (trimmedQ) {
+				next.searchParams.set(LIST_QUERY_PARAM, trimmedQ);
+			} else {
+				next.searchParams.delete(LIST_QUERY_PARAM);
+			}
+
+			const mode = parseFeedModeParam(this.feedMode);
+			if (mode && mode !== 'recommend') {
+				next.searchParams.set(LIST_MODE_PARAM, mode);
+			} else {
+				next.searchParams.delete(LIST_MODE_PARAM);
+			}
+
+			return `${next.pathname}${next.search}${next.hash}`;
+		};
+
+		updateCategoryFilter = (key: MainSectionKey | null, next: ContentFilterState): void => {
+			if (!isFilterableCategory(key)) return;
+			const cloned = cloneContentFilterState(next);
+			this.filters[key] = cloned;
+			saveCategoryFilter(FILTER_STORAGE_KEY_MAP[key], cloned);
+			if (cloned.sort) {
+				saveFollowSort(cloned.sort);
+				for (const other of ['artist', 'concert', 'album', 'goods'] as const) {
+					if (other !== key && this.filters[other].sort !== cloned.sort) {
+						this.filters[other] = { ...this.filters[other], sort: cloned.sort };
+					}
 				}
 			}
-		}
-		catalogFeed.filterState = cloneContentFilterState(cloned);
-	};
-
-	resetCategoryFilter = (key: MainSectionKey | null): void => {
-		if (!isFilterableCategory(key)) return;
-		clearSavedCategoryFilter(FILTER_STORAGE_KEY_MAP[key]);
-		const keepSort = this.isFollowMode ? this.filters[key].sort || DEFAULT_FOLLOW_SORT : '';
-		const resetState: ContentFilterState = {
-			...createEmptyFilterSlice(),
-			sort: keepSort
+			catalogFeed.filterState = cloneContentFilterState(cloned);
 		};
-		this.filters[key] = resetState;
-		catalogFeed.filterState = cloneContentFilterState(resetState);
-	};
 
-	syncActiveCategoryToFeed = (key: MainSectionKey | null): void => {
-		if (!isFilterableCategory(key)) return;
-		catalogFeed.activeCategory = key;
-		catalogFeed.headerCategory = key;
-		catalogFeed.filterState = cloneContentFilterState(this.filters[key]);
-	};
+		resetCategoryFilter = (key: MainSectionKey | null): void => {
+			if (!isFilterableCategory(key)) return;
+			clearSavedCategoryFilter(FILTER_STORAGE_KEY_MAP[key]);
+			const keepSort = this.isFollowMode ? this.filters[key].sort || DEFAULT_FOLLOW_SORT : '';
+			const resetState: ContentFilterState = {
+				...createEmptyFilterSlice(),
+				sort: keepSort
+			};
+			this.filters[key] = resetState;
+			catalogFeed.filterState = cloneContentFilterState(resetState);
+		};
 
-	triggerRefresh = (): void => {
-		this.refreshTick += 1;
-		catalogFeed.triggerRefresh();
-	};
-}
+		syncActiveCategoryToFeed = (key: MainSectionKey | null): void => {
+			if (!isFilterableCategory(key)) return;
+			catalogFeed.activeCategory = key;
+			catalogFeed.headerCategory = key;
+			catalogFeed.filterState = cloneContentFilterState(this.filters[key]);
+		};
 
-const CONTENT_SECTION_CTX_KEY = Symbol('indig.contentSection');
+		triggerRefresh = (): void => {
+			this.refreshTick += 1;
+			catalogFeed.triggerRefresh();
+		};
+	}
+
+	const CONTENT_SECTION_CTX_KEY = Symbol('indig.contentSection');
 
 export function setContentSectionContext(ctrl: ContentSectionController): void {
 	setContext(CONTENT_SECTION_CTX_KEY, ctrl);

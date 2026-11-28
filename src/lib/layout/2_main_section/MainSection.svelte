@@ -38,6 +38,8 @@
 		alertFlow?: Snippet<[{ active: boolean }]>;
 		/** 현재 라우트가 PC 알림함인지 여부 */
 		alertFlowActive?: boolean;
+		/** true면 모바일 카테고리 좌우 스와이프를 일시 차단 (예: 필터 오버레이 열림) */
+		swipeBlocked?: boolean;
 		/** 메인 레지스트리에 속하지 않는 예외 라우트 폴백 슬롯 */
 		children?: Snippet;
 	}
@@ -49,6 +51,7 @@
 		payFlowActive = false,
 		alertFlow,
 		alertFlowActive = false,
+		swipeBlocked = false,
 		children
 	}: Props = $props();
 
@@ -209,7 +212,7 @@
 		ctrl.preloadRoutes();
 		ctrl.premountIdleSections();
 		if (!stageEl) return;
-		return ctrl.attachSwipe(stageEl);
+		return ctrl.attachSwipe(stageEl, () => swipeBlocked);
 	});
 
 	onDestroy(() => {
@@ -356,6 +359,7 @@
 <style>
 	.main-section-root {
 		position: relative;
+		flex: 1;
 		width: 100%;
 		min-height: 100%;
 		display: flex;

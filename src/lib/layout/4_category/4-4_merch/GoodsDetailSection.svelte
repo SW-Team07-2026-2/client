@@ -42,6 +42,7 @@
 	totalPrice={controller.totalPrice}
 	cartSubmitting={controller.cartSubmitting}
 	inCart={controller.isCurrentOptionInCart}
+	similarGoods={controller.similarGoods}
 	{waveActive}
 	{mobile}
 	{backLabel}
@@ -52,4 +53,5 @@
 	onAddToCart={controller.addToCart}
 	onGoToCart={controller.goToCart}
 	onShareLink={controller.shareLink}
+	onSelectSimilarGoods={controller.selectSimilarGoods}
 />

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { formatAlbumPrice } from '#lib/common/catalog/albums';
+	import CategoryItemRail from '../../_shared/design/CategoryItemRail.svelte';
 	import ProductDetailInfoSection from '../../_shared/design/ProductDetailInfoSection.svelte';
+	import type { AlbumCardGroup, AlbumSelectPayload } from '../logic/albumCategory.svelte';
 	import ProductDetailLayout, {
 		type DetailMetaItem
 	} from '../../_shared/design/ProductDetailLayout.svelte';
@@ -46,6 +48,7 @@
 		collectionSubmitting: boolean;
 		isCollected: boolean;
 		showFlipHint?: boolean;
+		similarAlbums?: readonly AlbumCardGroup[];
 		waveActive?: boolean;
 		mobile: boolean;
 		backLabel?: string;
@@ -59,6 +62,7 @@
 		onToggleCollection: () => void;
 		onShareLink: () => void;
 		onDismissFlipHint?: () => void;
+		onSelectSimilarAlbum?: (payload: AlbumSelectPayload) => void;
 	}
 
 	let {
@@ -89,6 +93,7 @@
 		collectionSubmitting,
 		isCollected,
 		showFlipHint = false,
+		similarAlbums = [],
 		waveActive = true,
 		mobile,
 		backLabel = '목록으로',
@@ -101,7 +106,8 @@
 		onGoToCart,
 		onToggleCollection,
 		onShareLink,
-		onDismissFlipHint
+		onDismissFlipHint,
+		onSelectSimilarAlbum
 	}: Props = $props();
 
 	let extractedWaveColor = $state('');
@@ -320,6 +326,16 @@
 			{detailImageUrls}
 			itemName={albumTitle}
 		/>
+
+		{#if onSelectSimilarAlbum}
+			<CategoryItemRail
+				kind="album"
+				title="비슷한 음반 · LP"
+				{mobile}
+				items={similarAlbums}
+				onSelectAlbum={onSelectSimilarAlbum}
+			/>
+		{/if}
 	{/snippet}
 </ProductDetailLayout>
 

@@ -292,7 +292,9 @@
 
 	function handleDetailPointerDown(e: PointerEvent) {
 		if (!isRenderedDetail || busy || e.button !== 0) return;
-		if ((e.target as HTMLElement | null)?.closest('input, textarea, select')) return;
+		if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [data-no-page-swipe]')) {
+			return;
+		}
 		pointerId = e.pointerId;
 		startX = e.clientX;
 		startY = e.clientY;
@@ -666,6 +668,9 @@
 	.stack-page.is-top {
 		position: relative;
 		z-index: 2;
+		min-height: calc(
+			100dvh - 60px - 44px - var(--mobile-bottom-bar-height, 72px) - env(safe-area-inset-bottom, 0px)
+		);
 		touch-action: pan-y;
 		box-shadow: -8px 0 24px -12px rgba(0, 0, 0, 0.55);
 	}

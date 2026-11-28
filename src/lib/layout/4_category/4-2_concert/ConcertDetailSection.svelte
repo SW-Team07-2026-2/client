@@ -49,6 +49,7 @@
 	posterUrl={controller.posterUrl}
 	imageUrls={controller.imageUrls}
 	accentColor={controller.accentColor}
+	similarConcerts={controller.similarConcerts}
 	{waveActive}
 	{mobile}
 	{backLabel}
@@ -57,4 +58,5 @@
 	onSelectSession={controller.selectSession}
 	onStartBooking={controller.startBooking}
 	onShareLink={controller.shareLink}
+	onSelectSimilarConcert={controller.selectSimilarConcert}
 />

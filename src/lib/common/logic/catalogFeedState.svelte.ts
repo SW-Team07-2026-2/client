@@ -16,10 +16,8 @@ import {
 	DEFAULT_PRICE_MIN,
 	type ContentFilterState
 } from '#lib/common/type/filterOptions';
-import { getSavedFollowSort } from '#lib/common/logic/contentFilterStorage';
 
 const SEARCH_DEBOUNCE_MS = 250;
-const FEED_MODE_STORAGE_KEY = 'main-page-header-feed-mode';
 
 const CATEGORY_BASE_ROUTES: Record<CatalogCategoryKey, string> = {
 	artist: '/artist',
@@ -44,33 +42,11 @@ function resolveCatalogCategoryFromPath(
 	return null;
 }
 
-function readInitialFeedMode(): string {
-	if (typeof window === 'undefined') return 'recommend';
-	try {
-		const saved = window.localStorage.getItem(FEED_MODE_STORAGE_KEY);
-		if (saved === 'recommend' || saved === 'popular' || saved === 'follow') {
-			return saved;
-		}
-	} catch {
-		// 스토리지 접근 불가 환경 무시
-	}
-	return 'recommend';
-}
-
-function createInitialFeedFilterState(initialMode: string): ContentFilterState {
-	const base = createDefaultFilterState();
-	if (initialMode === 'follow') {
-		base.sort = getSavedFollowSort() || DEFAULT_FOLLOW_SORT;
-	}
-	return base;
-}
-
 class CatalogFeedStore {
-	private readonly initialMode = readInitialFeedMode();
-	feedMode = $state<string>(this.initialMode);
+	feedMode = $state<string>('recommend');
 	searchQuery = $state('');
 	debouncedQuery = $state('');
-	filterState = $state<ContentFilterState>(createInitialFeedFilterState(this.initialMode));
+	filterState = $state<ContentFilterState>(createDefaultFilterState());
 	activeCategory = $state<CatalogCategoryKey | null>(null);
 	headerCategory = $state<CatalogCategoryKey | null>(null);
 	refreshTick = $state(0);
@@ -93,16 +69,35 @@ class CatalogFeedStore {
 		}
 	}
 
+	buildListHrefWithParams(basePath: string): string {
+		const normalizedBase = normalizePathname(basePath);
+		const search = new URLSearchParams();
+		const trimmedQ = this.searchQuery.trim();
+		if (trimmedQ) {
+			search.set('q', trimmedQ);
+		}
+		const mode = this.resolvedFeedMode;
+		if (trimmedQ) {
+			search.set('mode', mode === 'follow' ? 'follow' : 'all');
+		} else if (mode === 'popular' || mode === 'follow') {
+			search.set('mode', mode);
+		}
+		const qs = search.toString();
+		return qs ? `${normalizedBase}?${qs}` : normalizedBase;
+	}
+
 	getCategoryNavHref(baseRoute: string, currentPathname?: string | null): string {
 		const normalizedBase = normalizePathname(baseRoute);
 		const targetCat = resolveCatalogCategoryFromPath(normalizedBase);
 		if (!targetCat) return normalizedBase;
 		const currentCat = resolveCatalogCategoryFromPath(currentPathname);
-		// 이미 같은 카테고리(예: 상세 페이지)에 있는 상태에서 해당 탭을 누르면 카테고리 목록으로 복귀
+		// 이미 같은 카테고리(예: 상세 페이지)에 있는 상태에서 해당 탭을 누르면 현재 검색/옵션을 유지한 채 목록으로 복귀
 		if (currentCat === targetCat) {
-			return normalizedBase;
+			return this.buildListHrefWithParams(normalizedBase);
 		}
-		return this.categoryRoutes[targetCat] || normalizedBase;
+		const remembered = this.categoryRoutes[targetCat] || normalizedBase;
+		// 상세 페이지가 아닌 목록 경로로 전환할 때는 현재 검색어(q)·옵션(mode) 파라미터를 유지
+		return remembered === normalizedBase ? this.buildListHrefWithParams(remembered) : remembered;
 	}
 
 	get resolvedFeedMode(): CatalogFeedMode {

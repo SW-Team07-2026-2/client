@@ -221,7 +221,12 @@
 	</form>
 
 	<div class="mb-feed-slot" aria-hidden={filterOpen || undefined} inert={filterOpen || undefined}>
-		<MbFeedOptionButton {feedMode} hidden={isHeaderHidden} onSelect={(val) => onFeedChange?.(val)} />
+		<MbFeedOptionButton
+			{feedMode}
+			searchActive={searchQuery.trim().length > 0}
+			hidden={isHeaderHidden}
+			onSelect={(val) => onFeedChange?.(val)}
+		/>
 	</div>
 </div>
 

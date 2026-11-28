@@ -9,9 +9,12 @@
 	import SpringDropdown, {
 		type SpringDropdownOption
 	} from '#lib/common/design/SpringDropdown.svelte';
+	import type { CatalogConcert } from '#lib/common/catalog/concerts';
+	import CategoryItemRail from '../../_shared/design/CategoryItemRail.svelte';
 	import ProductDetailLayout, {
 		type DetailMetaItem
 	} from '../../_shared/design/ProductDetailLayout.svelte';
+	import type { ConcertSelectPayload } from '../logic/concertCategory.svelte';
 	import {
 		createWaveRectSetting,
 		resolveDetailGlowColor
@@ -49,6 +52,7 @@
 		posterUrl: string;
 		imageUrls: readonly string[];
 		accentColor: string;
+		similarConcerts?: readonly CatalogConcert[];
 		waveActive?: boolean;
 		mobile: boolean;
 		backLabel?: string;
@@ -57,6 +61,7 @@
 		onSelectSession?: (sessionId: number) => void;
 		onStartBooking: () => void;
 		onShareLink: () => void;
+		onSelectSimilarConcert?: (payload: ConcertSelectPayload) => void;
 	}
 
 	let {
@@ -85,6 +90,7 @@
 		posterUrl,
 		imageUrls,
 		accentColor,
+		similarConcerts = [],
 		waveActive = true,
 		mobile,
 		backLabel = '목록으로',
@@ -92,7 +98,8 @@
 		onGoToArtist,
 		onSelectSession,
 		onStartBooking,
-		onShareLink
+		onShareLink,
+		onSelectSimilarConcert
 	}: Props = $props();
 
 	const HERO_RADIUS = 24;
@@ -299,6 +306,16 @@
 					{/if}
 				</Accordion>
 			</section>
+		{/if}
+
+		{#if onSelectSimilarConcert}
+			<CategoryItemRail
+				kind="concert"
+				title="비슷한 공연"
+				{mobile}
+				items={similarConcerts}
+				onSelectConcert={onSelectSimilarConcert}
+			/>
 		{/if}
 	{/snippet}
 </ProductDetailLayout>

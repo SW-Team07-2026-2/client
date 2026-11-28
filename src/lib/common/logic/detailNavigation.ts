@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import type { CatalogCategoryKey } from '#lib/common/catalog/catalogFeed';
 import { MYPAGE_ROUTE_PATH, parseMyPageSubRoute } from '#lib/config/routes';
+import { catalogFeed } from './catalogFeedState.svelte';
 import { isMobile } from './isMobile.svelte';
 import { detailOverlay, parseCatalogDetailRoute } from './detailOverlayState.svelte';
 
@@ -41,7 +42,7 @@ export interface CloseDetailStageOptions {
  * - PC: 직전 상세(returnPath)가 있으면 history.back()으로 복귀, 없으면 현재 카테고리 목록으로 이동
  */
 export function closeDetailStage(opts: CloseDetailStageOptions): void {
-	const listPath = `/${opts.category}`;
+	const listPath = catalogFeed.buildListHrefWithParams(`/${opts.category}`);
 
 	if (opts.mobile) {
 		if (opts.enteredFromOwnList && typeof window !== 'undefined' && window.history.length > 1) {

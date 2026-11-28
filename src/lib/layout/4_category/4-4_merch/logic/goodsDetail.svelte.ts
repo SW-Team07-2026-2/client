@@ -10,6 +10,7 @@ import { cartState } from '#lib/common/logic';
 import { navigateDetailToDetail } from '#lib/common/logic/detailNavigation';
 import { addOptionToCart, goToCart } from '../../_shared/logic/productCart';
 import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
+import { fetchSimilarGoods, openRelatedGoods } from '../../_shared/logic/relatedItems';
 import { shareCurrentPage } from '../../_shared/logic/shareLink';
 import { goodsDetailState } from './goodsDetailState.svelte';
 
@@ -62,6 +63,7 @@ export class GoodsDetailController {
 	selectedOptionId = $state<number | null>(null);
 	qty = $state(1);
 	cartSubmitting = $state(false);
+	similarGoods = $state<CatalogGoods[]>([]);
 
 	private currentId: number | null = null;
 	private loadToken = 0;
@@ -108,6 +110,7 @@ export class GoodsDetailController {
 		this.description = '';
 		this.detailImageUrls = [];
 		this.accentColor = '';
+		this.similarGoods = [];
 
 		const cached: CatalogGoods | null = goodsDetailState.getCachedGoods(goodsId);
 		if (cached) {
@@ -133,10 +136,13 @@ export class GoodsDetailController {
 			void this.resolveAccentGlow(this.imageUrl, token);
 		}
 		void this.fetchDetail(goodsId, token);
+		void this.fetchSimilar(goodsId, token);
 		if (auth.isLoggedIn) {
 			void cartState.ensureLoaded();
 		}
 	};
+
+	selectSimilarGoods = openRelatedGoods;
 
 	selectOption = (optionId: number): void => {
 		this.selectedOptionId = optionId;
@@ -224,6 +230,12 @@ export class GoodsDetailController {
 				this.isLoading = false;
 			}
 		}
+	}
+
+	private async fetchSimilar(goodsId: number, token: number): Promise<void> {
+		const list = await fetchSimilarGoods(goodsId);
+		if (token !== this.loadToken) return;
+		this.similarGoods = list;
 	}
 
 	private async resolveAccentGlow(url: string, token: number): Promise<void> {

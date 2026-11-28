@@ -10,7 +10,9 @@ import { cartState, toast } from '#lib/common/logic';
 import { navigateDetailToDetail } from '#lib/common/logic/detailNavigation';
 import { addOptionToCart, goToCart } from '../../_shared/logic/productCart';
 import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
+import { fetchSimilarAlbums, openRelatedAlbum } from '../../_shared/logic/relatedItems';
 import { shareCurrentPage } from '../../_shared/logic/shareLink';
+import type { AlbumCardGroup } from './albumCategory.svelte';
 import {
 	mapAlbumTracks,
 	mapPhysicalEditionsSorted,
@@ -67,6 +69,8 @@ export class AlbumDetailController {
 	collectionByOption = $state<Record<number, number>>({});
 
 	private currentRouteId: number | null = null;
+	similarAlbums = $state<AlbumCardGroup[]>([]);
+
 	private loadToken = 0;
 	private flipHintEligible = false;
 	private flipHintTimer: ReturnType<typeof setTimeout> | null = null;
@@ -150,6 +154,14 @@ export class AlbumDetailController {
 		return cartState.hasOption(this.selectedOption?.id);
 	}
 
+	selectSimilarAlbum = openRelatedAlbum;
+
+	private async fetchSimilar(excludeId: number, token: number): Promise<void> {
+		const list = await fetchSimilarAlbums(excludeId);
+		if (token !== this.loadToken) return;
+		this.similarAlbums = list;
+	}
+
 	/** productId 변경 시 캐시 즉시 복원 후 상품·앨범 상세·보유 음반 비동기 동기화 */
 	load = (productId: number): void => {
 		if (this.currentRouteId === productId && this.albumTitle) return;
@@ -168,6 +180,7 @@ export class AlbumDetailController {
 		this.selectedEditionId = productId;
 		this.selectedOptionId = null;
 		this.accentColor = '';
+		this.similarAlbums = [];
 
 		const cached: CatalogAlbum | null = albumDetailState.getCachedAlbum(productId);
 		if (cached) {
@@ -198,6 +211,7 @@ export class AlbumDetailController {
 			void this.resolveAccentGlow(this.coverUrl, token);
 		}
 		void this.fetchInitial(productId, token);
+		void this.fetchSimilar(this.albumId ?? productId, token);
 		if (auth.isLoggedIn) {
 			void this.fetchMyCollections(token);
 			void cartState.ensureLoaded();

@@ -43,6 +43,9 @@ class BgmManager {
 	/** 사용자 인터랙션 시 재생 재개 리스너 해제 함수 */
 	private removeResumeListeners: (() => void) | null = null;
 
+	/** timeupdate 중 localStorage 쓰기 과다 방지용 마지막 저장 시각 */
+	private lastTimeSaveAt = 0;
+
 	constructor() {
 		if (typeof window !== 'undefined') {
 			this.setupLifecycleListeners();
@@ -74,24 +77,27 @@ class BgmManager {
 					? this.audio.currentTime
 					: (this.pendingCurrentTime ?? 0);
 
+			const now = Date.now();
 			const state: PersistedBgmState = {
 				isPlaying: this.isPlaying,
 				currentTime,
 				src: this.src,
 				volume: this.volume,
 				loop: this.loop,
-				updatedAt: Date.now()
+				updatedAt: now
 			};
-			sessionStorage.setItem(STORAGE_KEY_BGM, JSON.stringify(state));
+			localStorage.setItem(STORAGE_KEY_BGM, JSON.stringify(state));
+			this.lastTimeSaveAt = now;
 		} catch {
-			// sessionStorage 접근 불가 환경 무시
+			// localStorage 접근 불가 환경 무시
 		}
 	}
 
 	private restoreState() {
 		if (typeof window === 'undefined') return;
 		try {
-			const raw = sessionStorage.getItem(STORAGE_KEY_BGM);
+			const raw =
+				localStorage.getItem(STORAGE_KEY_BGM) ?? sessionStorage.getItem(STORAGE_KEY_BGM);
 			if (!raw) {
 				// 첫 진입 시에도 기본값(재생)으로 시작
 				this.isPlaying = true;
@@ -290,7 +296,7 @@ class BgmManager {
 						this.audio.play().catch(() => {});
 					}
 				}
-				if (this.isPlaying && !this.isUnloading) {
+				if (this.isPlaying && !this.isUnloading && Date.now() - this.lastTimeSaveAt >= 1000) {
 					this.saveState();
 				}
 			});

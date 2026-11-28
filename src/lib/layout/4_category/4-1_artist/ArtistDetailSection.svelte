@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { detailOverlay } from '#lib/common/logic';
+	import {
+		getContentSectionContext,
+		type FilterableCategoryKey
+	} from '#lib/layout/3_content_section';
 	import { ArtistDetailController } from './logic/artistDetail.svelte';
 	import ArtistDetail from './design/ArtistDetail.svelte';
 
@@ -12,6 +16,7 @@
 
 	let { id, mobile, backLabel = '목록으로', onClose }: Props = $props();
 
+	const contentCtrl = getContentSectionContext();
 	const controller = new ArtistDetailController();
 	const waveActive = $derived(detailOverlay.getSlot('artist').phase === 'open');
 
@@ -20,6 +25,27 @@
 			controller.load(id);
 		}
 	});
+
+	function resetTargetFilter(category: FilterableCategoryKey) {
+		if (contentCtrl?.hasActiveFilters(category)) {
+			contentCtrl.resetCategoryFilter(category);
+		}
+	}
+
+	function handleMoreConcerts() {
+		resetTargetFilter('concert');
+		controller.openMoreConcerts();
+	}
+
+	function handleMoreAlbums() {
+		resetTargetFilter('album');
+		controller.openMoreAlbums();
+	}
+
+	function handleMoreGoods() {
+		resetTargetFilter('goods');
+		controller.openMoreGoods();
+	}
 </script>
 
 <!-- 4-1_artist 상세 진입점(Shell): ArtistDetailController와 ArtistDetail 뷰 조립 -->
@@ -30,6 +56,13 @@
 	following={controller.following}
 	followLoading={controller.followLoading}
 	accentColor={controller.accentColor}
+	artistConcerts={controller.artistConcerts}
+	hasMoreConcerts={controller.hasMoreConcerts}
+	artistAlbums={controller.artistAlbums}
+	hasMoreAlbums={controller.hasMoreAlbums}
+	artistGoods={controller.artistGoods}
+	hasMoreGoods={controller.hasMoreGoods}
+	similarArtists={controller.similarArtists}
 	{waveActive}
 	{mobile}
 	{backLabel}
@@ -37,4 +70,11 @@
 	onToggleFollow={controller.toggleFollow}
 	onShareLink={controller.shareLink}
 	onAccentColorExtracted={controller.setAccentColor}
+	onSelectConcert={controller.selectRelatedConcert}
+	onSelectAlbum={controller.selectRelatedAlbum}
+	onSelectGoods={controller.selectRelatedGoods}
+	onSelectArtist={controller.selectRelatedArtist}
+	onMoreConcerts={handleMoreConcerts}
+	onMoreAlbums={handleMoreAlbums}
+	onMoreGoods={handleMoreGoods}
 />

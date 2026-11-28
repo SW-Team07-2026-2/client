@@ -19,6 +19,7 @@ import {
 } from '#lib/common/type/filterOptions';
 import { shareCurrentPage } from '../../_shared/logic/shareLink';
 import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
+import { fetchSimilarConcerts, openRelatedConcert } from '../../_shared/logic/relatedItems';
 import { concertDetailState } from './concertDetailState.svelte';
 
 export interface ConcertVenueDetail {
@@ -134,6 +135,7 @@ export class ConcertDetailController {
 	posterUrl = $state('');
 	imageUrls = $state<string[]>([]);
 	accentColor = $state<string>('');
+	similarConcerts = $state<CatalogConcert[]>([]);
 
 	private currentId: number | null = null;
 	private loadToken = 0;
@@ -177,6 +179,7 @@ export class ConcertDetailController {
 		this.sessions = [];
 		this.selectedSessionId = null;
 		this.accentColor = '';
+		this.similarConcerts = [];
 
 		const cached: CatalogConcert | null = concertDetailState.getCachedConcert(concertId);
 		if (cached) {
@@ -217,7 +220,10 @@ export class ConcertDetailController {
 			void this.resolveAccentGlow(this.posterUrl, token);
 		}
 		void this.fetchDetail(concertId, token);
+		void this.fetchSimilar(concertId, token);
 	};
+
+	selectSimilarConcert = openRelatedConcert;
 
 	goToArtist = (artistId: number): void => {
 		navigateDetailToDetail(`/artist/${artistId}`);
@@ -341,6 +347,12 @@ export class ConcertDetailController {
 				this.isLoading = false;
 			}
 		}
+	}
+
+	private async fetchSimilar(concertId: number, token: number): Promise<void> {
+		const list = await fetchSimilarConcerts(concertId);
+		if (token !== this.loadToken) return;
+		this.similarConcerts = list;
 	}
 
 	private async resolveAccentGlow(url: string, token: number): Promise<void> {

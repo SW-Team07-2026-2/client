@@ -1,6 +1,13 @@
 <script lang="ts">
 	import FdImage from '#lib/common/design/fluid/FdImage.svelte';
 	import { resolveArtistImageUrl, type CatalogArtist } from '#lib/common/catalog/artists';
+	import type { CatalogConcert } from '#lib/common/catalog/concerts';
+	import type { CatalogGoods } from '#lib/common/catalog/goods';
+	import type { ArtistSelectPayload } from '../logic/artistCategory.svelte';
+	import type { ConcertSelectPayload } from '../../4-2_concert/logic/concertCategory.svelte';
+	import type { AlbumCardGroup, AlbumSelectPayload } from '../../4-3_album/logic/albumCategory.svelte';
+	import type { GoodsSelectPayload } from '../../4-4_merch/logic/goodsCategory.svelte';
+	import CategoryItemRail from '../../_shared/design/CategoryItemRail.svelte';
 	import ProductDetailLayout, {
 		type DetailMetaItem
 	} from '../../_shared/design/ProductDetailLayout.svelte';
@@ -18,6 +25,13 @@
 		following: boolean;
 		followLoading: boolean;
 		accentColor: string;
+		artistConcerts?: readonly CatalogConcert[];
+		hasMoreConcerts?: boolean;
+		artistAlbums?: readonly AlbumCardGroup[];
+		hasMoreAlbums?: boolean;
+		artistGoods?: readonly CatalogGoods[];
+		hasMoreGoods?: boolean;
+		similarArtists?: readonly CatalogArtist[];
 		waveActive?: boolean;
 		mobile: boolean;
 		backLabel?: string;
@@ -25,6 +39,13 @@
 		onToggleFollow: () => void;
 		onShareLink: () => void;
 		onAccentColorExtracted?: (color: string) => void;
+		onSelectConcert?: (payload: ConcertSelectPayload) => void;
+		onSelectAlbum?: (payload: AlbumSelectPayload) => void;
+		onSelectGoods?: (payload: GoodsSelectPayload) => void;
+		onSelectArtist?: (payload: ArtistSelectPayload) => void;
+		onMoreConcerts?: () => void;
+		onMoreAlbums?: () => void;
+		onMoreGoods?: () => void;
 	}
 
 	let {
@@ -34,13 +55,27 @@
 		following,
 		followLoading,
 		accentColor,
+		artistConcerts = [],
+		hasMoreConcerts = false,
+		artistAlbums = [],
+		hasMoreAlbums = false,
+		artistGoods = [],
+		hasMoreGoods = false,
+		similarArtists = [],
 		waveActive = true,
 		mobile,
 		backLabel = '목록으로',
 		onClose,
 		onToggleFollow,
 		onShareLink,
-		onAccentColorExtracted
+		onAccentColorExtracted,
+		onSelectConcert,
+		onSelectAlbum,
+		onSelectGoods,
+		onSelectArtist,
+		onMoreConcerts,
+		onMoreAlbums,
+		onMoreGoods
 	}: Props = $props();
 
 	const HERO_RADIUS = 26;
@@ -137,6 +172,51 @@
 		>
 			<ArtistFollowButton {following} loading={followLoading} onToggle={onToggleFollow} />
 		</div>
+	{/snippet}
+
+	{#snippet below()}
+		{#if onSelectConcert}
+			<CategoryItemRail
+				kind="concert"
+				title="공연"
+				{mobile}
+				items={artistConcerts}
+				hasMore={hasMoreConcerts}
+				onMore={onMoreConcerts}
+				onSelectConcert={onSelectConcert}
+			/>
+		{/if}
+		{#if onSelectAlbum}
+			<CategoryItemRail
+				kind="album"
+				title="앨범"
+				{mobile}
+				items={artistAlbums}
+				hasMore={hasMoreAlbums}
+				onMore={onMoreAlbums}
+				onSelectAlbum={onSelectAlbum}
+			/>
+		{/if}
+		{#if onSelectGoods}
+			<CategoryItemRail
+				kind="goods"
+				title="굿즈"
+				{mobile}
+				items={artistGoods}
+				hasMore={hasMoreGoods}
+				onMore={onMoreGoods}
+				onSelectGoods={onSelectGoods}
+			/>
+		{/if}
+		{#if onSelectArtist}
+			<CategoryItemRail
+				kind="artist"
+				title="비슷한 아티스트"
+				{mobile}
+				items={similarArtists}
+				onSelectArtist={onSelectArtist}
+			/>
+		{/if}
 	{/snippet}
 </ProductDetailLayout>
 

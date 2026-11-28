@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { onMount, untrack, type Snippet } from 'svelte';
+	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { auth } from '#lib/auth';
 	import { isMobile } from '#lib/common/logic';
@@ -105,11 +105,49 @@
 		});
 	});
 
+	let isRouterMounted = $state(false);
+	let lastSyncedListUrl = '';
+
 	$effect.pre(() => {
 		contentCtrl.syncActiveCategoryToFeed(activeSectionKey);
 	});
 
+	// 목록 페이지 URL 쿼리 파라미터(q, mode) -> 검색어·피드 모드 즉시 동기화
+	$effect.pre(() => {
+		const isListRoute = isFilterableCategory(activeSectionKey) && !isDetailRoute;
+		if (!isListRoute) {
+			lastSyncedListUrl = '';
+			return;
+		}
+		const currentUrlKey = `${page.url.pathname}${page.url.search}${page.url.hash}`;
+		if (currentUrlKey === lastSyncedListUrl) return;
+		lastSyncedListUrl = currentUrlKey;
+		contentCtrl.applyUrlParams(page.url.searchParams);
+	});
+
+	// 목록 페이지 검색어·피드 모드 변경 -> URL 쿼리 파라미터(q, mode) replaceState 동기화
+	$effect(() => {
+		if (!isRouterMounted || isCheckingAuth || !auth.isLoggedIn) return;
+		const isListRoute = isFilterableCategory(activeSectionKey) && !isDetailRoute;
+		if (!isListRoute) return;
+
+		void contentCtrl.searchQuery;
+		void contentCtrl.feedMode;
+
+		const currentUrl = untrack(() => page.url);
+		const currentUrlKey = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
+		const nextUrlKey = untrack(() => contentCtrl.buildSyncedListUrl(currentUrl));
+		if (nextUrlKey === currentUrlKey) return;
+
+		lastSyncedListUrl = nextUrlKey;
+		replaceState(
+			nextUrlKey,
+			untrack(() => page.state)
+		);
+	});
+
 	onMount(() => {
+		isRouterMounted = true;
 		(async () => {
 			const isAuthed = await auth.checkAuth();
 			if (!isAuthed || !auth.isLoggedIn) {
@@ -133,7 +171,11 @@
 		mobileHeaderAlwaysVisible={isDetailRoute || isPayRoute}
 		hideMobileBottomNav={isPayRoute}
 	>
-		<MainSection payFlowActive={payFlowStep !== null} alertFlowActive={isPcAlertRoute}>
+		<MainSection
+			payFlowActive={payFlowStep !== null}
+			alertFlowActive={isPcAlertRoute}
+			swipeBlocked={Boolean(activeSectionKey && contentCtrl.isFilterOpen(activeSectionKey))}
+		>
 			{#snippet pinnedHeader({ section })}
 				{#if !isMobile.current && section}
 					<PcContentHeader

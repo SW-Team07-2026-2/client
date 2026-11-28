@@ -4,15 +4,30 @@ import {
 	type ArtistDetailDto,
 	type CatalogArtist
 } from '#lib/common/catalog/artists';
+import type { CatalogConcert } from '#lib/common/catalog/concerts';
+import type { CatalogGoods } from '#lib/common/catalog/goods';
 import { toast } from '#lib/common/logic';
-import { shareCurrentPage } from '../../_shared/logic/shareLink';
+import type { AlbumCardGroup } from '../../4-3_album/logic/albumCategory.svelte';
 import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
+import {
+	RELATED_RAIL_LIMIT,
+	fetchArtistAlbums,
+	fetchArtistConcerts,
+	fetchArtistGoods,
+	fetchSimilarArtists,
+	openCategorySearchMore,
+	openRelatedAlbum,
+	openRelatedArtist,
+	openRelatedConcert,
+	openRelatedGoods
+} from '../../_shared/logic/relatedItems';
+import { shareCurrentPage } from '../../_shared/logic/shareLink';
 import { artistDetailState } from './artistDetailState.svelte';
 
 /**
  * 4-1_artist 상세 페이지 전용 컨트롤러
  * - 캐시된 아티스트 즉시 복원 + GET /api/catalog/artists/{id} 상세 조회
- * - 팔로우 상태 조회/토글(M4·M5·M7), 링크 공유 관리
+ * - 팔로우 상태 조회/토글(M4·M5·M7), 링크 공유, 아티스트 소속(공연·음반·굿즈) & 비슷한 아티스트 레일 관리
  */
 export class ArtistDetailController {
 	artist = $state<CatalogArtist | null>(null);
@@ -22,14 +37,29 @@ export class ArtistDetailController {
 	followLoading = $state(false);
 	accentColor = $state<string>('');
 
+	artistConcerts = $state<CatalogConcert[]>([]);
+	hasMoreConcerts = $state(false);
+	artistAlbums = $state<AlbumCardGroup[]>([]);
+	hasMoreAlbums = $state(false);
+	artistGoods = $state<CatalogGoods[]>([]);
+	hasMoreGoods = $state(false);
+	similarArtists = $state<CatalogArtist[]>([]);
+
 	private currentId: number | null = null;
 	private loadToken = 0;
 
-	/** artistId 변경 시 캐시 즉시 반영 후 상세·팔로우 상태 비동기 동기화 */
+	/** artistId 변경 시 캐시 즉시 반영 후 상세·팔로우·관련 레일 비동기 동기화 */
 	load = (artistId: number): void => {
 		if (this.currentId === artistId && this.artist) return;
 		this.currentId = artistId;
 		this.errorMessage = null;
+		this.artistConcerts = [];
+		this.hasMoreConcerts = false;
+		this.artistAlbums = [];
+		this.hasMoreAlbums = false;
+		this.artistGoods = [];
+		this.hasMoreGoods = false;
+		this.similarArtists = [];
 
 		const cached = artistDetailState.getCachedArtist(artistId);
 		this.artist = cached?.artist ?? null;
@@ -44,9 +74,27 @@ export class ArtistDetailController {
 
 		const token = ++this.loadToken;
 		void this.fetchDetail(artistId, token);
+		void this.fetchRelatedRails(artistId, token);
 		if (auth.isLoggedIn) {
 			void this.fetchFollowStatus(artistId, token);
 		}
+	};
+
+	selectRelatedArtist = openRelatedArtist;
+	selectRelatedConcert = openRelatedConcert;
+	selectRelatedAlbum = openRelatedAlbum;
+	selectRelatedGoods = openRelatedGoods;
+
+	openMoreConcerts = (): void => {
+		openCategorySearchMore('concert', this.artist?.name ?? '');
+	};
+
+	openMoreAlbums = (): void => {
+		openCategorySearchMore('album', this.artist?.name ?? '');
+	};
+
+	openMoreGoods = (): void => {
+		openCategorySearchMore('goods', this.artist?.name ?? '');
 	};
 
 	setAccentColor = (color: string): void => {
@@ -103,6 +151,37 @@ export class ArtistDetailController {
 		});
 	};
 
+	private async fetchRelatedRails(artistId: number, token: number): Promise<void> {
+		const cachedPhysicals = this.artist?.physicalAlbums;
+		const [concertsRes, cachedAlbumsRes, goodsRes, similar] = await Promise.all([
+			fetchArtistConcerts(artistId),
+			cachedPhysicals?.length ? fetchArtistAlbums(artistId, cachedPhysicals) : Promise.resolve(null),
+			fetchArtistGoods(artistId, this.artist?.goods),
+			fetchSimilarArtists(artistId)
+		]);
+		if (token !== this.loadToken) return;
+		this.artistConcerts = concertsRes.items;
+		this.hasMoreConcerts = concertsRes.hasMore;
+		if (cachedAlbumsRes && this.artistAlbums.length === 0) {
+			this.artistAlbums = cachedAlbumsRes.items;
+			this.hasMoreAlbums = cachedAlbumsRes.hasMore;
+		}
+		this.artistGoods = goodsRes.items;
+		this.hasMoreGoods = goodsRes.hasMore;
+		this.similarArtists = similar;
+	}
+
+	private async syncArtistAlbums(
+		artistId: number,
+		physicalAlbums: CatalogArtist['physicalAlbums'],
+		token: number
+	): Promise<void> {
+		const albumsRes = await fetchArtistAlbums(artistId, physicalAlbums);
+		if (token !== this.loadToken) return;
+		this.artistAlbums = albumsRes.items;
+		this.hasMoreAlbums = albumsRes.hasMore;
+	}
+
 	private async fetchDetail(artistId: number, token: number): Promise<void> {
 		if (!this.artist) {
 			this.isLoading = true;
@@ -116,6 +195,14 @@ export class ArtistDetailController {
 			const mapped = mapArtistDetail(dto);
 			this.artist = mapped;
 			artistDetailState.cacheArtist(mapped, this.accentColor);
+			void this.syncArtistAlbums(artistId, mapped.physicalAlbums, token);
+			if (this.artistGoods.length === 0 && mapped.goods && mapped.goods.length > 0) {
+				const ownedGoods = mapped.goods.filter(
+					(g) => g.artistId == null || g.artistId === artistId
+				);
+				this.artistGoods = ownedGoods.slice(0, RELATED_RAIL_LIMIT);
+				this.hasMoreGoods = ownedGoods.length > RELATED_RAIL_LIMIT;
+			}
 		} catch (err) {
 			if (token !== this.loadToken) return;
 			console.error('Failed to fetch artist detail:', err);

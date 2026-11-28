@@ -323,7 +323,6 @@
 				mergedOption: FEED_MERGE_OPTION
 			}}
 			value={feedMode}
-			persistKey="main-page-header-feed-mode"
 			pauseWhenIdle={false}
 			rubberDock={true}
 			reach={32}

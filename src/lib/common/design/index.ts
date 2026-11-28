@@ -2,6 +2,7 @@ export * from './dialog';
 export * from './address';
 export * from './fluid';
 export * from './icon';
+export * from './rail';
 export * from './tabs';
 export {
 	default as LetterLimitInput,

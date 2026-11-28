@@ -3,7 +3,6 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 	import { onNavigate } from '$app/navigation';
-	import { page } from '$app/state';
 	import AlertDialogViewport from '#lib/common/design/dialog/AlertDialogViewport.svelte';
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
 	import { isMobile, useAnalytics } from '#lib/common/logic';
@@ -17,8 +16,7 @@
 
 	type SplashWindow = Window & { __indigRootSplashDone?: boolean };
 	const initialSplash =
-		page.url.pathname === '/' &&
-		(typeof window === 'undefined' ? true : !(window as SplashWindow).__indigRootSplashDone);
+		typeof window === 'undefined' ? true : !(window as SplashWindow).__indigRootSplashDone;
 
 	let showSplash = $state(initialSplash);
 	let titleRevealed = $state(!initialSplash);

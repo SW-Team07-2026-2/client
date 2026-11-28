@@ -1,7 +1,9 @@
 <script lang="ts">
-	import { formatGoodsPrice } from '#lib/common/catalog/goods';
+	import { formatGoodsPrice, type CatalogGoods } from '#lib/common/catalog/goods';
 	import FdImage from '#lib/common/design/fluid/FdImage.svelte';
+	import CategoryItemRail from '../../_shared/design/CategoryItemRail.svelte';
 	import ProductDetailInfoSection from '../../_shared/design/ProductDetailInfoSection.svelte';
+	import type { GoodsSelectPayload } from '../logic/goodsCategory.svelte';
 	import ProductDetailLayout, {
 		type DetailMetaItem
 	} from '../../_shared/design/ProductDetailLayout.svelte';
@@ -33,6 +35,7 @@
 		totalPrice: number | null;
 		cartSubmitting: boolean;
 		inCart: boolean;
+		similarGoods?: readonly CatalogGoods[];
 		waveActive?: boolean;
 		mobile: boolean;
 		backLabel?: string;
@@ -43,6 +46,7 @@
 		onAddToCart: () => void;
 		onGoToCart: () => void;
 		onShareLink: () => void;
+		onSelectSimilarGoods?: (payload: GoodsSelectPayload) => void;
 	}
 
 	let {
@@ -64,6 +68,7 @@
 		totalPrice,
 		cartSubmitting,
 		inCart,
+		similarGoods = [],
 		waveActive = true,
 		mobile,
 		backLabel = '목록으로',
@@ -73,7 +78,8 @@
 		onStepQty,
 		onAddToCart,
 		onGoToCart,
-		onShareLink
+		onShareLink,
+		onSelectSimilarGoods
 	}: Props = $props();
 
 	const HERO_RADIUS = 24;
@@ -216,6 +222,16 @@
 			{detailImageUrls}
 			itemName={name}
 		/>
+
+		{#if onSelectSimilarGoods}
+			<CategoryItemRail
+				kind="goods"
+				title="비슷한 굿즈"
+				{mobile}
+				items={similarGoods}
+				onSelectGoods={onSelectSimilarGoods}
+			/>
+		{/if}
 	{/snippet}
 </ProductDetailLayout>
 

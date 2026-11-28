@@ -2,7 +2,7 @@ import { tick, untrack } from 'svelte';
 import { goto, preloadCode } from '$app/navigation';
 import { page } from '$app/state';
 import { catalogFeed, detailOverlay, isMobile } from '#lib/common/logic';
-import { isCartOrCheckoutRoute } from '#lib/config/routes';
+import { isCartOrCheckoutRoute, parseMyPageSubRoute } from '#lib/config/routes';
 import { FallbackCurtainHelper } from './fallbackCurtain';
 import { IdlePremountScheduler } from './idlePremount';
 import {
@@ -573,11 +573,15 @@ export class MainSectionController {
 	};
 
 	/** 모바일 좌우 스와이프 제스처 바인딩 */
-	attachSwipe = (stageEl: HTMLElement): (() => void) => {
+	attachSwipe = (stageEl: HTMLElement, isBlocked?: () => boolean): (() => void) => {
 		return attachMobileSwipe<MainSectionKey>(stageEl, {
 			categories: MAIN_SECTION_KEYS,
 			canStart: () =>
-				isMobile.current && !this.isSliding && !detailOverlay.hasAnyTransitioning(),
+				isMobile.current &&
+				!this.isSliding &&
+				!detailOverlay.hasAnyTransitioning() &&
+				parseMyPageSubRoute(this.pathname) === null &&
+				!(isBlocked?.() ?? false),
 			getActiveCategory: () => this.activeSection,
 			getPaneEl: (key) => this.paneEls[key],
 			getControlEl: () => this.pinnedControlEl,

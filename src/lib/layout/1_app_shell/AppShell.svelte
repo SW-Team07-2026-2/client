@@ -40,13 +40,14 @@
 
 	let pcBotOpen = $state(false);
 	let botState = $state<BotState>('idle');
+	let pcLogoWrapEl = $state<HTMLDivElement | undefined>(undefined);
 	let mobileLogoSvgEl = $state<SVGSVGElement | undefined>(undefined);
 	let mobileBotRef = $state<{ wink?: (side: 'left' | 'right') => void } | null>(null);
 	let mobileBellRef = $state<{ ring?: () => void } | null>(null);
 	let mobileChatRef = $state<{ triggerReaction?: () => void } | null>(null);
 
 	const mobile = $derived(isMobile.current);
-	const isMobileLogoHiddenForSplash = $derived(
+	const isLogoHiddenForSplash = $derived(
 		Boolean(rootSplash?.active && !rootSplash.revealed)
 	);
 	const isMobileHeaderHidden = $derived(
@@ -64,9 +65,18 @@
 	});
 
 	$effect(() => {
-		if (!mobile || !rootSplash || !mobileLogoSvgEl) return;
-		const el = mobileLogoSvgEl;
-		rootSplash.setTargetEl(el, 'exact');
+		if (!rootSplash) return;
+		if (mobile) {
+			if (!mobileLogoSvgEl) return;
+			const el = mobileLogoSvgEl;
+			rootSplash.setTargetEl(el, 'exact');
+			return () => {
+				rootSplash.clearTargetEl(el);
+			};
+		}
+		if (!pcLogoWrapEl) return;
+		const el = pcLogoWrapEl;
+		rootSplash.setTargetEl(el, 'fd-title');
 		return () => {
 			rootSplash.clearTargetEl(el);
 		};
@@ -134,7 +144,7 @@
 				<MbHeader
 					hidden={isMobileHeaderHidden}
 					scrolled={ctrl.isMobileHeaderScrolled}
-					logoHiddenForSplash={isMobileLogoHiddenForSplash}
+					logoHiddenForSplash={isLogoHiddenForSplash}
 					bind:logoSvgEl={mobileLogoSvgEl}
 					onLogoClick={ctrl.handleMobileLogoClick}
 				/>
@@ -198,6 +208,8 @@
 		<PcHeader
 			navItems={ctrl.pcNavItems}
 			isScrolled={ctrl.isPcHeaderScrolled}
+			logoHiddenForSplash={isLogoHiddenForSplash}
+			bind:logoWrapEl={pcLogoWrapEl}
 			onNavClick={ctrl.handlePcNavClick}
 		/>
 
@@ -235,6 +247,10 @@
 	}
 
 	.app-shell-body.is-mobile {
+		display: flex;
+		flex-direction: column;
+		min-height: calc(100dvh - 60px);
+		box-sizing: border-box;
 		padding-bottom: calc(
 			var(--mobile-bottom-bar-height, 72px) + 4px + env(safe-area-inset-bottom, 0px)
 		);

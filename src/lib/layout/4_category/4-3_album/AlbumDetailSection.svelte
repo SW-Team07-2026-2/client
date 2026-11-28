@@ -61,6 +61,7 @@
 	collectionSubmitting={controller.collectionSubmitting}
 	isCollected={controller.isCurrentOptionCollected}
 	showFlipHint={controller.showFlipHint}
+	similarAlbums={controller.similarAlbums}
 	{waveActive}
 	{mobile}
 	{backLabel}
@@ -74,4 +75,5 @@
 	onToggleCollection={controller.toggleCollection}
 	onShareLink={controller.shareLink}
 	onDismissFlipHint={controller.dismissFlipHint}
+	onSelectSimilarAlbum={controller.selectSimilarAlbum}
 />

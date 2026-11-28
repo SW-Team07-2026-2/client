@@ -7,17 +7,29 @@
 	interface Props {
 		navItems: readonly AppShellPcNavItem[];
 		isScrolled?: boolean;
+		logoHiddenForSplash?: boolean;
+		logoWrapEl?: HTMLDivElement | undefined;
 		onNavClick?: (e: MouseEvent, href: string) => void;
 	}
 
-	let { navItems, isScrolled = false, onNavClick }: Props = $props();
+	let {
+		navItems,
+		isScrolled = false,
+		logoHiddenForSplash = false,
+		logoWrapEl = $bindable<HTMLDivElement | undefined>(undefined),
+		onNavClick
+	}: Props = $props();
 </script>
 
 <!-- 데스크톱 상단 고정 블러 헤더 (순수 렌더링) -->
 <header class="main-header" class:is-scrolled={isScrolled}>
 	<!-- 좌측: 로고 + 카테고리 네비게이션 -->
 	<div class="header-left">
-		<div class="logo-wrap">
+		<div
+			bind:this={logoWrapEl}
+			class="logo-wrap"
+			class:is-splash-hidden={logoHiddenForSplash}
+		>
 			<FdTitle
 				height={38}
 				href="/"
@@ -99,6 +111,11 @@
 		height: 32px;
 		aspect-ratio: 38 / 10;
 		flex-shrink: 0;
+		transition: opacity 0.18s ease;
+	}
+
+	.logo-wrap.is-splash-hidden {
+		opacity: 0;
 	}
 
 	.header-nav {

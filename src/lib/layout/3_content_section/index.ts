@@ -19,8 +19,12 @@ export {
 	CATEGORY_FILTER_OPTIONS,
 	FEED_MERGE_OPTION,
 	FEED_SEGMENT_ITEMS,
+	LIST_MODE_PARAM,
+	LIST_QUERY_PARAM,
+	buildCategoryListUrl,
 	getContentSectionContext,
 	isFilterableCategory,
+	parseFeedModeParam,
 	setContentSectionContext,
 	type FilterableCategoryKey
 } from './logic/contentSection.svelte';
