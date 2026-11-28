@@ -4,6 +4,7 @@
 	import type { LayoutProps } from './$types';
 	import { onNavigate } from '$app/navigation';
 	import AlertDialogViewport from '#lib/common/design/dialog/AlertDialogViewport.svelte';
+	import QrDialogViewport from '#lib/common/design/dialog/QrDialogViewport.svelte';
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
 	import { isMobile, useAnalytics } from '#lib/common/logic';
 	import {
@@ -109,5 +110,7 @@
 {/if}
 
 <AlertDialogViewport />
+
+<QrDialogViewport />
 
 <ToastViewport swipeDirection={['down', 'left']} progressBar={true} />

@@ -1,4 +1,9 @@
 <script lang="ts">
+	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
+	import { QrCodeIcon } from '#lib/common/design/icon';
+	import QrCanvas from '#lib/common/design/dialog/QrCanvas.svelte';
+	import { qrDialog, type QrDialogEntryStatus } from '#lib/common/logic/qrDialog.svelte';
+	import { FluidSetting } from '#lib/common/type/fluid';
 	import BookingPageView from '#lib/dedicated/booking/design/BookingPageView.svelte';
 	import type { BookingConcertMeta, QueueStatusDto } from '#lib/dedicated/booking/logic/types';
 	import type { AlbumCardGroup } from '#lib/layout/4_category/4-3_album/logic/albumCategory.svelte';
@@ -378,6 +383,54 @@
 
 	let lastClicked = $state<string>('');
 
+	// ── 입장 QR 버튼 · 다이얼로그 프리뷰 상태 ──
+	const QR_FD_BTN_SETTING = new FluidSetting({
+		radius: 14,
+		inset: 5,
+		reach: 24,
+		bulge: 3.2,
+		bulgeWidth: 16,
+		layers: 2,
+		layerGap: 1.5,
+		waveAmp: 1.4,
+		waveLength: 42,
+		spin: 1.15,
+		pauseWhenIdle: true,
+		color: 'var(--surface-2)',
+		hoverColor: 'var(--surface-3)',
+		pressColor: 'var(--surface-4)',
+		waveColor: 'var(--surface-3)',
+		hoverWaveColor: 'var(--surface-4)',
+		textColor: 'var(--white)',
+		borderWidth: 0
+	});
+
+	let qrPreviewStatus = $state<QrDialogEntryStatus>('AVAILABLE');
+	let qrFdHovered = $state(false);
+	let qrCardHovered = $state(false);
+	const PREVIEW_QR_TOKEN = 'INDIG-ENTRY-V3.eyJib29raW5nSWQiOjEwNDIsImNvbmNlcnRJZCI6MTAsImV4cCI6MTc5NjAwMDAwMH0.DEMO_SIG';
+	const PREVIEW_SEAT_METRICS = [
+		{ label: 'Floor', value: '1층' },
+		{ label: 'Section', value: 'A' },
+		{ label: 'Row', value: 'C' },
+		{ label: 'Seat', value: '12' }
+	];
+
+	function openPreviewQrDialog() {
+		qrDialog.openPreview({
+			concertTitle: '아도이 (ADOY) 단독 콘서트 — HER',
+			sessionLabel: '2026. 12. 12 (토) 19:00',
+			venueName: '예스24 라이브홀',
+			seatSummary: '1층 A구역 C열 12번',
+			seatMetrics: PREVIEW_SEAT_METRICS,
+			entryStatus: qrPreviewStatus,
+			qrToken: PREVIEW_QR_TOKEN,
+			opensInMs: 42 * 60 * 1000 + 18 * 1000,
+			closesInMs: 53 * 60 * 1000 + 40 * 1000,
+			checkedInAt: new Date(Date.now() - 12 * 60 * 1000).toISOString()
+		});
+	}
+
 	// ── 콘서트 대기열 프리뷰 상태 ──
 	const MOCK_BOOKING_CONCERT: BookingConcertMeta = {
 		id: 10,
@@ -419,6 +472,88 @@
 			<p class="test-clicked">마지막 클릭: <strong>{lastClicked}</strong></p>
 		{/if}
 	</header>
+
+	<!-- 0-A. 입장 QR 버튼 & 다이얼로그 프리뷰 -->
+	<section class="test-section">
+		<div class="queue-preview-bar">
+			<h2 class="section-title">Entry QR Button &amp; Dialog Preview</h2>
+			<div class="queue-preview-controls">
+				{#each ['AVAILABLE', 'NOT_OPEN', 'CHECKED_IN', 'CLOSED'] as st (st)}
+					<button
+						type="button"
+						class="preview-pill"
+						class:is-active={qrPreviewStatus === st}
+						onclick={() => (qrPreviewStatus = st as QrDialogEntryStatus)}
+					>
+						{st}
+					</button>
+				{/each}
+			</div>
+		</div>
+
+		<div class="qr-preview-stage">
+			<div class="qr-preview-buttons">
+				<div class="qr-btn-sample">
+					<span class="case-tag">공연 상세 QR 버튼 (FdButton)</span>
+					<div
+						class="qr-fd-wrap"
+						role="presentation"
+						onpointerenter={(e) => {
+							if (e.pointerType !== 'touch') qrFdHovered = true;
+						}}
+						onpointerleave={() => {
+							qrFdHovered = false;
+						}}
+					>
+						<FdButton
+							setting={QR_FD_BTN_SETTING}
+							class="test-qr-fd-btn"
+							aria-label="입장 QR 다이얼로그 열기"
+							onclick={openPreviewQrDialog}
+						>
+							<QrCodeIcon size={20} strokeWidth={1.9} hovered={qrFdHovered} />
+						</FdButton>
+					</div>
+				</div>
+
+				<div class="qr-btn-sample">
+					<span class="case-tag">마이페이지 티켓 카드 QR 버튼</span>
+					<button
+						type="button"
+						class="test-ticket-qr-btn"
+						aria-label="입장 QR 다이얼로그 열기"
+						onpointerenter={(e) => {
+							if (e.pointerType !== 'touch') qrCardHovered = true;
+						}}
+						onpointerleave={() => {
+							qrCardHovered = false;
+						}}
+						onclick={openPreviewQrDialog}
+					>
+						<QrCodeIcon size={17} strokeWidth={1.9} hovered={qrCardHovered} />
+					</button>
+				</div>
+
+				<button type="button" class="qr-open-text-btn" onclick={openPreviewQrDialog}>
+					전체화면 QR 다이얼로그 열기 ({qrPreviewStatus})
+				</button>
+			</div>
+
+			<div class="qr-inline-demo">
+				<div class="qr-inline-squircle">
+					<QrCanvas token={PREVIEW_QR_TOKEN} size={200} />
+				</div>
+				<dl class="qr-inline-metrics">
+					{#each PREVIEW_SEAT_METRICS as metric (metric.label)}
+						<div class="qr-inline-metric">
+							<dt>{metric.label}</dt>
+							<dd>{metric.value}</dd>
+						</div>
+					{/each}
+				</dl>
+			</div>
+		</div>
+	</section>
 
 	<!-- 0. 콘서트 예매 대기열 프리뷰 -->
 	<section class="test-section">
@@ -646,6 +781,138 @@
 		border-radius: 18px;
 		background: var(--bg);
 		overflow: hidden;
+	}
+
+	.qr-preview-stage {
+		border: var(--thin-border);
+		border-radius: 18px;
+		background: var(--surface-dim);
+		padding: 1.75rem;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 2rem;
+	}
+
+	.qr-preview-buttons {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 1.25rem;
+	}
+
+	.qr-btn-sample {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+	}
+
+	.qr-fd-wrap {
+		display: inline-flex;
+	}
+
+	.qr-fd-wrap :global(.fd-wrap) {
+		margin: -6px;
+	}
+
+	.qr-fd-wrap :global(.fd-btn.test-qr-fd-btn) {
+		width: 48px;
+		height: 48px;
+		padding: 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.test-ticket-qr-btn {
+		width: 34px;
+		height: 34px;
+		padding: 0;
+		border: var(--thin-border);
+		border-radius: 10px;
+		background: var(--surface-2);
+		color: var(--white);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition:
+			background-color 0.15s ease,
+			border-color 0.15s ease,
+			transform 0.15s ease;
+	}
+
+	.test-ticket-qr-btn:hover {
+		background: var(--surface-3);
+		border-color: color-mix(in srgb, var(--white) 26%, transparent);
+	}
+
+	.test-ticket-qr-btn:active {
+		transform: scale(0.95);
+	}
+
+	.qr-open-text-btn {
+		height: 36px;
+		padding: 0 1rem;
+		border: var(--thin-border);
+		border-radius: 999px;
+		background: var(--surface-2);
+		color: var(--white);
+		font: inherit;
+		font-size: 0.82rem;
+		font-weight: var(--fw-semibold);
+		cursor: pointer;
+		transition: background-color 0.15s ease;
+	}
+
+	.qr-open-text-btn:hover {
+		background: var(--surface-3);
+	}
+
+	.qr-inline-demo {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 1.15rem;
+	}
+
+	.qr-inline-squircle {
+		padding: 14px;
+		border-radius: 26px;
+		background: var(--white);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+	}
+
+	.qr-inline-metrics {
+		margin: 0;
+		display: flex;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 1.75rem;
+	}
+
+	.qr-inline-metric {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.2rem;
+	}
+
+	.qr-inline-metric dt {
+		font-size: 0.72rem;
+		color: var(--muted);
+	}
+
+	.qr-inline-metric dd {
+		margin: 0;
+		font-size: 1.05rem;
+		font-weight: var(--fw-bold);
+		color: var(--white);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.pc-grid {

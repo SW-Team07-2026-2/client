@@ -65,6 +65,7 @@ export class PaymentResultController {
 	private lastQuery: PaymentResultQuery | null = null;
 	private ticketBookingId: number | null = null;
 	private ticketConcertId: number | null = null;
+	private catalogOrderId: number | null = null;
 	private confirmToken = 0;
 
 	initialize = async (mode: PaymentResultMode, query: PaymentResultQuery): Promise<void> => {
@@ -88,12 +89,18 @@ export class PaymentResultController {
 				: (ticketDraft?.concertId ?? null);
 
 		if (isTicket && ticketDraft) {
+			this.catalogOrderId = null;
 			this.orderName =
 				ticketDraft.seatLabels.length > 1
 					? `${ticketDraft.concertTitle} (${ticketDraft.seatLabels.length}매)`
 					: `${ticketDraft.concertTitle} 티켓`;
 		} else {
 			const draft = loadCheckoutDraft();
+			const draftOrderId = draft?.pendingOrder?.orderId;
+			this.catalogOrderId =
+				typeof draftOrderId === 'number' && Number.isInteger(draftOrderId) && draftOrderId > 0
+					? draftOrderId
+					: null;
 			if (draft?.pendingOrder?.orderName) {
 				this.orderName = draft.pendingOrder.orderName;
 			}
@@ -127,10 +134,17 @@ export class PaymentResultController {
 	};
 
 	goToOrders = (): void => {
-		void goto(
-			this.isTicketFlow ? MYPAGE_SUB_ROUTES.ticket : MYPAGE_SUB_ROUTES.order,
-			{ reset: false }
-		);
+		if (this.isTicketFlow) {
+			const target = this.ticketBookingId
+				? `${MYPAGE_SUB_ROUTES.ticket}?bookingId=${this.ticketBookingId}`
+				: MYPAGE_SUB_ROUTES.ticket;
+			void goto(target, { reset: false });
+			return;
+		}
+		const target = this.catalogOrderId
+			? `${MYPAGE_SUB_ROUTES.order}?orderId=${this.catalogOrderId}`
+			: MYPAGE_SUB_ROUTES.order;
+		void goto(target, { reset: false });
 	};
 
 	goToCart = (): void => {

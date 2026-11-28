@@ -59,7 +59,7 @@ export const CONCERT_API = {
 	booking: (bookingId: number | string) => `/api/concerts/bookings/${bookingId}`,
 	bookingConfirm: (bookingId: number | string) => `/api/concerts/bookings/${bookingId}/confirm`,
 	bookingCancel: (bookingId: number | string) => `/api/concerts/bookings/${bookingId}/cancel`,
-	bookingQr: (bookingId: number | string) => `/api/concerts/bookings/${bookingId}/qr`
+	bookingQr: (bookingId: number | string) => `/api/concerts/bookings/${bookingId}/entry-qr`
 } as const;
 
 export const CART_API = {

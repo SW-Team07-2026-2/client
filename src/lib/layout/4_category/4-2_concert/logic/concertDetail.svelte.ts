@@ -9,8 +9,9 @@ import {
 	getCachedImageAverageColor,
 	loadImageAverageColor
 } from '#lib/common/design/fluid/imageColor';
-import { toast } from '#lib/common/logic';
+import { qrDialog, toast } from '#lib/common/logic';
 import { navigateDetailToDetail } from '#lib/common/logic/detailNavigation';
+import { CONCERT_API } from '#lib/config/endpoints';
 import {
 	CONCERT_REGION_OPTIONS,
 	CONCERT_STATUS_OPTIONS,
@@ -48,6 +49,19 @@ interface ConcertSessionDto {
 	id: number;
 	startsAt?: string | null;
 	saleStatus?: string | null;
+}
+
+interface MyBookingSummaryDto {
+	bookingId: number;
+	status: string;
+	concertId: number;
+	concertTitle?: string | null;
+	startsAt?: string | null;
+	sessionId?: number | null;
+}
+
+interface MyBookingsPageDto {
+	items?: MyBookingSummaryDto[] | null;
 }
 
 interface ConcertDetailDto {
@@ -136,9 +150,55 @@ export class ConcertDetailController {
 	imageUrls = $state<string[]>([]);
 	accentColor = $state<string>('');
 	similarConcerts = $state<CatalogConcert[]>([]);
+	/** 현재 공연에 대해 로그인 사용자가 확정(CONFIRMED) 예매한 내역 목록 (회차별 매칭용) */
+	private myConfirmedBookings = $state<MyBookingSummaryDto[]>([]);
 
 	private currentId: number | null = null;
 	private loadToken = 0;
+
+	private findBookingForSession(sessionId: number | null): MyBookingSummaryDto | null {
+		if (this.myConfirmedBookings.length === 0) return null;
+		if (sessionId !== null) {
+			const bySessionId = this.myConfirmedBookings.find((b) => b.sessionId === sessionId);
+			if (bySessionId) return bySessionId;
+
+			const session = this.sessions.find((s) => s.id === sessionId);
+			if (session?.startsAt) {
+				const targetMs = Date.parse(session.startsAt);
+				const byTime = this.myConfirmedBookings.find((b) => {
+					if (!b.startsAt) return false;
+					if (b.startsAt === session.startsAt) return true;
+					const bMs = Date.parse(b.startsAt);
+					return !Number.isNaN(targetMs) && !Number.isNaN(bMs) && bMs === targetMs;
+				});
+				if (byTime) return byTime;
+			}
+			if (this.sessions.length <= 1) {
+				return this.myConfirmedBookings[0] ?? null;
+			}
+			return null;
+		}
+		return this.sessions.length <= 1 ? (this.myConfirmedBookings[0] ?? null) : null;
+	}
+
+	/** 현재 선택된 회차(또는 단일 회차 공연)가 이미 예매 완료 상태인지 여부 */
+	get currentBookedBooking(): MyBookingSummaryDto | null {
+		return this.findBookingForSession(this.selectedSessionId);
+	}
+
+	get isCurrentSessionBooked(): boolean {
+		return this.currentBookedBooking !== null;
+	}
+
+	get bookedSessionIds(): ReadonlySet<number> {
+		const set = new Set<number>();
+		for (const sess of this.sessions) {
+			if (this.findBookingForSession(sess.id) !== null) {
+				set.add(sess.id);
+			}
+		}
+		return set;
+	}
 
 	get isOnSale(): boolean {
 		const s = this.saleStatus.toUpperCase();
@@ -156,7 +216,7 @@ export class ConcertDetailController {
 	}
 
 	get ctaLabel(): string {
-		if (this.isOnSale) return this.queueEnabled ? '대기열 입장 · 예매하기' : '좌석 선택 · 예매하기';
+		if (this.isOnSale) return '예매하기';
 		if (this.isScheduled) return '예매 오픈 예정';
 		if (this.isClosed) return '판매가 종료된 공연입니다';
 		return '예매하기';
@@ -180,6 +240,7 @@ export class ConcertDetailController {
 		this.selectedSessionId = null;
 		this.accentColor = '';
 		this.similarConcerts = [];
+		this.myConfirmedBookings = [];
 
 		const cached: CatalogConcert | null = concertDetailState.getCachedConcert(concertId);
 		if (cached) {
@@ -221,6 +282,9 @@ export class ConcertDetailController {
 		}
 		void this.fetchDetail(concertId, token);
 		void this.fetchSimilar(concertId, token);
+		if (auth.isLoggedIn) {
+			void this.fetchMyConcertBookings(concertId, token);
+		}
 	};
 
 	selectSimilarConcert = openRelatedConcert;
@@ -231,8 +295,30 @@ export class ConcertDetailController {
 
 	selectSession = (sessionId: number): void => {
 		const target = this.sessions.find((s) => s.id === sessionId);
-		if (!target || target.isClosed) return;
+		if (!target) return;
+		if (target.isClosed && this.findBookingForSession(sessionId) === null) return;
 		this.selectedSessionId = sessionId;
+	};
+
+	goToTicketHistory = (): void => {
+		const booking = this.currentBookedBooking;
+		const url = booking ? `/mypage/ticket?bookingId=${booking.bookingId}` : '/mypage/ticket';
+		void goto(url, { reset: false });
+	};
+
+	openEntryQr = (): void => {
+		const booking = this.currentBookedBooking;
+		if (!booking) return;
+		const session =
+			this.selectedSessionId !== null
+				? this.sessions.find((s) => s.id === this.selectedSessionId)
+				: null;
+		qrDialog.open({
+			bookingId: booking.bookingId,
+			concertTitle: this.title || booking.concertTitle || '공연',
+			sessionLabel: session?.startsAtText || formatDateTime(booking.startsAt) || this.startsAtText,
+			venueName: this.venue?.name || ''
+		});
 	};
 
 	startBooking = (): void => {
@@ -353,6 +439,19 @@ export class ConcertDetailController {
 		const list = await fetchSimilarConcerts(concertId);
 		if (token !== this.loadToken) return;
 		this.similarConcerts = list;
+	}
+
+	private async fetchMyConcertBookings(concertId: number, token: number): Promise<void> {
+		try {
+			const res = await api<MyBookingsPageDto>(`${CONCERT_API.bookings}?size=50`);
+			if (token !== this.loadToken) return;
+			const items = Array.isArray(res?.items) ? res.items : [];
+			this.myConfirmedBookings = items.filter(
+				(b) => b.concertId === concertId && b.status === 'CONFIRMED'
+			);
+		} catch {
+			// 예매 내역 조회 실패 시 기본 예매하기 버튼 유지
+		}
 	}
 
 	private async resolveAccentGlow(url: string, token: number): Promise<void> {

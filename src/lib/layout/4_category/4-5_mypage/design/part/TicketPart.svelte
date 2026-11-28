@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
-	import { SquareArrowOutUpRightIcon, TicketIcon } from '#lib/common/design/icon';
+	import { QrCodeIcon, SquareArrowOutUpRightIcon, TicketIcon } from '#lib/common/design/icon';
 	import { Tabs, TabsContent, TabsContents, TabsList, TabsTrigger } from '#lib/common/design/tabs';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import {
@@ -18,7 +19,6 @@
 		type TicketFilterKey,
 		type TicketFilterTab
 	} from '../../logic/ticketPart.svelte';
-	import TicketQrPanel from './TicketQrPanel.svelte';
 
 	interface Props {
 		mobile: boolean;
@@ -29,12 +29,8 @@
 		detailsById: Record<number, BookingDetailDto>;
 		loadingDetailIds: Record<number, boolean>;
 		expandedBookingId: number | null;
+		highlightedBookingId?: number | null;
 		serverNowMs: number;
-		qrBookingId: number | null;
-		qrToken: string | null;
-		qrExpiresAt: string | null;
-		qrLoading: boolean;
-		qrError: string | null;
 		isLoading: boolean;
 		isLoadingMore: boolean;
 		hasNext: boolean;
@@ -42,7 +38,7 @@
 		errorMessage: string | null;
 		onSelectFilter: (filter: TicketFilterKey) => void;
 		onToggleExpand: (bookingId: number) => void;
-		onRetryQr: (bookingId: number) => void;
+		onOpenEntryQr: (booking: BookingSummaryDto) => void;
 		onCancelBooking: (booking: BookingSummaryDto) => void;
 		onOpenConcert: (concertId: number) => void;
 		onLoadMore: () => void;
@@ -59,12 +55,8 @@
 		detailsById,
 		loadingDetailIds,
 		expandedBookingId,
+		highlightedBookingId = null,
 		serverNowMs,
-		qrBookingId,
-		qrToken,
-		qrExpiresAt,
-		qrLoading,
-		qrError,
 		isLoading,
 		isLoadingMore,
 		hasNext,
@@ -72,7 +64,7 @@
 		errorMessage,
 		onSelectFilter,
 		onToggleExpand,
-		onRetryQr,
+		onOpenEntryQr,
 		onCancelBooking,
 		onOpenConcert,
 		onLoadMore,
@@ -118,16 +110,35 @@
 		return Math.max(0, target - serverNowMs);
 	}
 
-	function isQrValidFor(bookingId: number): boolean {
-		if (qrBookingId !== bookingId || !qrToken || !qrExpiresAt) return false;
-		const expMs = Date.parse(qrExpiresAt);
-		if (Number.isNaN(expMs)) return false;
-		return serverNowMs < expMs;
-	}
+	let hoveredQrBookingId = $state<number | null>(null);
+	let rootEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		const targetId = highlightedBookingId;
+		if (targetId == null || !rootEl) return;
+		const container = rootEl;
+		let cancelled = false;
+		void tick().then(() => {
+			if (cancelled) return;
+			requestAnimationFrame(() => {
+				if (cancelled) return;
+				const candidates = container.querySelectorAll<HTMLElement>(
+					`[data-booking-id="${targetId}"]`
+				);
+				const el =
+					Array.from(candidates).find((node) => node.getClientRects().length > 0) ??
+					candidates[0];
+				el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			});
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
 </script>
 
 <!-- 마이페이지 > 공연 예매 내역 파트 (v3 입장 QR · 회차 · 서버 시각 기준, 순수 렌더링) -->
-<div class="ticket-part" class:is-mobile={mobile} data-part="ticket">
+<div class="ticket-part" class:is-mobile={mobile} data-part="ticket" bind:this={rootEl}>
 	{#if isLoading && totalCount === 0}
 		<div class="skeleton-list" aria-busy="true" aria-label="공연 예매 내역 불러오는 중">
 			{#each SKELETON_INDICES as idx (idx)}
@@ -221,8 +232,13 @@
 									{@const isDetailLoading = Boolean(loadingDetailIds[booking.bookingId])}
 									{@const isCancelling = cancellingBookingId === booking.bookingId}
 									{@const cancelable = canCancelBooking(booking, serverNowMs)}
-									{@const qrValid = isQrValidFor(booking.bookingId)}
-									<li class="ticket-card" class:is-expanded={isExpanded}>
+									{@const showQrBtn = booking.status === 'CONFIRMED'}
+									<li
+										class="ticket-card"
+										class:is-expanded={isExpanded}
+										class:is-highlighted={highlightedBookingId === booking.bookingId}
+										data-booking-id={booking.bookingId}
+									>
 										<!-- 상단 상태 바 -->
 										<div class="ticket-card-head">
 											<div class="ticket-head-left">
@@ -242,15 +258,7 @@
 												aria-expanded={isExpanded}
 												onclick={() => onToggleExpand(booking.bookingId)}
 											>
-												<span>
-													{#if isExpanded}
-														접기
-													{:else if currentEntryStatus === 'AVAILABLE'}
-														입장 QR 보기
-													{:else}
-														상세 보기
-													{/if}
-												</span>
+												<span>{isExpanded ? '접기' : '상세 보기'}</span>
 												<svg
 													class="expand-chevron"
 													width="15"
@@ -302,54 +310,62 @@
 												</div>
 											</button>
 
-											{#if cancelable}
+											{#if showQrBtn || cancelable}
 												<div class="summary-actions">
-													<button
-														type="button"
-														class="cancel-ticket-btn"
-														disabled={isCancelling}
-														onclick={() => onCancelBooking(booking)}
-													>
-														{#if isCancelling}
-															처리 중...
-														{:else if booking.status === 'CONFIRMED'}
-															예매 취소
-														{:else}
-															선점 취소
-														{/if}
-													</button>
+													{#if showQrBtn}
+														<button
+															type="button"
+															class="ticket-qr-btn"
+															aria-label="입장 QR 코드 보기"
+															title="입장 QR 코드 보기"
+															onpointerenter={(e) => {
+																if (e.pointerType !== 'touch') {
+																	hoveredQrBookingId = booking.bookingId;
+																}
+															}}
+															onpointerleave={() => {
+																if (hoveredQrBookingId === booking.bookingId) {
+																	hoveredQrBookingId = null;
+																}
+															}}
+															onclick={() => onOpenEntryQr(booking)}
+														>
+															<QrCodeIcon
+																size={17}
+																strokeWidth={1.9}
+																hovered={hoveredQrBookingId === booking.bookingId}
+															/>
+														</button>
+													{/if}
+													{#if cancelable}
+														<button
+															type="button"
+															class="cancel-ticket-btn"
+															disabled={isCancelling}
+															onclick={() => onCancelBooking(booking)}
+														>
+															{#if isCancelling}
+																처리 중...
+															{:else if booking.status === 'CONFIRMED'}
+																예매 취소
+															{:else}
+																선점 취소
+															{/if}
+														</button>
+													{/if}
 												</div>
 											{/if}
 										</div>
 
-										<!-- 펼침 상세 · 입장 QR 패널 -->
+										<!-- 펼침 상세 패널 -->
 										<div class="ticket-detail-panel" aria-hidden={!isExpanded}>
 											<div class="ticket-detail-inner">
 												<div class="ticket-detail-content">
 													{#if isDetailLoading && !detail}
 														<p class="detail-loading">티켓 정보를 불러오는 중입니다...</p>
-													{:else}
-														<!-- 1) 입장 QR / 입장 상태 영역 -->
-														<TicketQrPanel
-															{mobile}
-															bookingId={booking.bookingId}
-															bookingStatus={booking.status}
-															statusLabel={statusMeta.label}
-															entryStatus={currentEntryStatus}
-															{qrToken}
-															{qrValid}
-															{qrLoading}
-															{qrError}
-															{opensAt}
-															{closesAt}
-															{checkedInAt}
-															{getRemainingMs}
-															{onRetryQr}
-														/>
-
-														<!-- 2) 공연 · 좌석 정보 -->
-														{#if detail}
-															<div class="detail-block">
+													{:else if detail}
+														<!-- 1) 공연 · 좌석 정보 -->
+														<div class="detail-block">
 																<div class="detail-block-head">
 																	<h4 class="detail-block-title">공연 · 좌석 정보</h4>
 																	<button
@@ -424,7 +440,6 @@
 																	</p>
 																{/if}
 															</div>
-														{/if}
 													{/if}
 												</div>
 											</div>
@@ -618,6 +633,31 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.85rem;
+		box-shadow: inset 0 0 0 1px transparent;
+		transition:
+			background-color 0.25s ease,
+			box-shadow 0.25s ease;
+	}
+
+	.ticket-card.is-highlighted {
+		background: color-mix(in srgb, var(--surface-1) 85%, var(--white) 6%);
+		box-shadow:
+			inset 0 0 0 1.5px color-mix(in srgb, var(--white) 58%, transparent),
+			0 0 0 3px color-mix(in srgb, var(--white) 10%, transparent);
+		animation: ticket-focus-pulse 1.6s ease-out 1;
+	}
+
+	@keyframes ticket-focus-pulse {
+		0% {
+			box-shadow:
+				inset 0 0 0 1.5px color-mix(in srgb, var(--white) 85%, transparent),
+				0 0 0 6px color-mix(in srgb, var(--white) 16%, transparent);
+		}
+		100% {
+			box-shadow:
+				inset 0 0 0 1.5px color-mix(in srgb, var(--white) 58%, transparent),
+				0 0 0 3px color-mix(in srgb, var(--white) 10%, transparent);
+		}
 	}
 
 	.ticket-card-head {
@@ -785,7 +825,35 @@
 	.summary-actions {
 		display: flex;
 		align-items: center;
+		gap: 0.45rem;
 		flex-shrink: 0;
+	}
+
+	.ticket-qr-btn {
+		width: 34px;
+		height: 34px;
+		padding: 0;
+		border: var(--thin-border);
+		border-radius: 10px;
+		background: var(--surface-2);
+		color: var(--white);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition:
+			background-color 0.15s ease,
+			border-color 0.15s ease,
+			transform 0.15s ease;
+	}
+
+	.ticket-qr-btn:hover {
+		background: var(--surface-3);
+		border-color: color-mix(in srgb, var(--white) 26%, transparent);
+	}
+
+	.ticket-qr-btn:active {
+		transform: scale(0.95);
 	}
 
 	.cancel-ticket-btn {
@@ -1006,6 +1074,9 @@
 		.expand-chevron,
 		.ticket-detail-panel {
 			transition: none;
+		}
+		.ticket-card.is-highlighted {
+			animation: none;
 		}
 	}
 </style>

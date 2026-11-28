@@ -11,6 +11,13 @@ export {
 	type AlertDialogSize,
 	type AlertDialogVariant
 } from './alertDialog.svelte';
+export {
+	qrDialog,
+	formatQrCountdown,
+	type QrDialogEntryStatus,
+	type QrDialogOpenOptions,
+	type QrDialogState
+} from './qrDialog.svelte';
 export { cartState, type CartItemDto, type CartViewDto } from './cartState.svelte';
 export {
 	catalogFeed,

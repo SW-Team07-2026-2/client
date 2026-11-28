@@ -87,6 +87,7 @@
 			loadingDetailIds={ctrl.orderCtrl.loadingDetailIds}
 			productsById={ctrl.orderCtrl.productsById}
 			expandedOrderId={ctrl.orderCtrl.expandedOrderId}
+			highlightedOrderId={ctrl.orderCtrl.highlightedOrderId}
 			isLoading={ctrl.orderCtrl.isLoading}
 			isLoadingMore={ctrl.orderCtrl.isLoadingMore}
 			hasNext={ctrl.orderCtrl.hasNext}
@@ -110,12 +111,8 @@
 			detailsById={ctrl.ticketCtrl.detailsById}
 			loadingDetailIds={ctrl.ticketCtrl.loadingDetailIds}
 			expandedBookingId={ctrl.ticketCtrl.expandedBookingId}
+			highlightedBookingId={ctrl.ticketCtrl.highlightedBookingId}
 			serverNowMs={ctrl.ticketCtrl.serverNowMs}
-			qrBookingId={ctrl.ticketCtrl.qrBookingId}
-			qrToken={ctrl.ticketCtrl.qrToken}
-			qrExpiresAt={ctrl.ticketCtrl.qrExpiresAt}
-			qrLoading={ctrl.ticketCtrl.qrLoading}
-			qrError={ctrl.ticketCtrl.qrError}
 			isLoading={ctrl.ticketCtrl.isLoading}
 			isLoadingMore={ctrl.ticketCtrl.isLoadingMore}
 			hasNext={ctrl.ticketCtrl.hasNext}
@@ -123,7 +120,7 @@
 			errorMessage={ctrl.ticketCtrl.errorMessage}
 			onSelectFilter={ctrl.ticketCtrl.setFilter}
 			onToggleExpand={ctrl.ticketCtrl.toggleExpand}
-			onRetryQr={ctrl.ticketCtrl.retryEntryQr}
+			onOpenEntryQr={ctrl.ticketCtrl.openEntryQr}
 			onCancelBooking={ctrl.ticketCtrl.confirmCancel}
 			onOpenConcert={ctrl.ticketCtrl.openConcert}
 			onLoadMore={() => void ctrl.ticketCtrl.loadMore()}

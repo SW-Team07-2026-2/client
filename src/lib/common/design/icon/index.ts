@@ -20,6 +20,7 @@ export {
 	type PanelBottomCloseIconAnimation
 } from './PanelBottomCloseIcon.svelte';
 export { default as PencilIcon, type PencilIconAnimation } from './PencilIcon.svelte';
+export { default as QrCodeIcon, type QrCodeIconAnimation } from './QrCodeIcon.svelte';
 export { default as RefreshCcwIcon } from './RefreshCcwIcon.svelte';
 export { default as SearchIcon, type SearchIconAnimation } from './SearchIcon.svelte';
 export { default as ShoppingBagIcon } from './ShoppingBagIcon.svelte';

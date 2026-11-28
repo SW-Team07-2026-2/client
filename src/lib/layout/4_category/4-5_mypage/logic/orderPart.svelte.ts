@@ -164,6 +164,7 @@ export class OrderPartController {
 
 	activeFilter = $state<OrderFilterKey>('ALL');
 	expandedOrderId = $state<number | null>(null);
+	highlightedOrderId = $state<number | null>(null);
 
 	isLoading = $state(false);
 	isLoadingMore = $state(false);
@@ -173,6 +174,62 @@ export class OrderPartController {
 	hasNext = $state(false);
 
 	private loaded = false;
+	private highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+	private triggerHighlight(orderId: number): void {
+		if (this.highlightTimer !== null) {
+			clearTimeout(this.highlightTimer);
+		}
+		this.highlightedOrderId = orderId;
+		this.highlightTimer = setTimeout(() => {
+			this.highlightTimer = null;
+			if (this.highlightedOrderId === orderId) {
+				this.highlightedOrderId = null;
+			}
+		}, 2600);
+	}
+
+	/**
+	 * `/mypage/order?orderId={id}` 진입 시 해당 주문을 찾아 자동 펼침 + 하이라이트
+	 * - 방금 결제 완료한 주문이 목록에 아직 없다면 새로고침 후 단건 조회 폴백으로 상단 고정
+	 */
+	focusOrder = async (orderId: number): Promise<void> => {
+		if (!Number.isFinite(orderId) || orderId <= 0) return;
+
+		this.activeFilter = 'ALL';
+		if (!this.loaded || !this.orders.some((o) => o.orderId === orderId)) {
+			await this.load(true);
+		}
+
+		if (!this.orders.some((o) => o.orderId === orderId)) {
+			try {
+				const detail = await api<OrderDetailDto>(`/api/catalog/orders/${orderId}`);
+				if (detail && typeof detail.orderId === 'number') {
+					this.detailsById = { ...this.detailsById, [orderId]: detail };
+					const summary: OrderSummaryDto = {
+						orderId: detail.orderId,
+						status: detail.status,
+						totalPrice: detail.totalPrice,
+						createdAt: detail.createdAt
+					};
+					if (!this.orders.some((o) => o.orderId === orderId)) {
+						this.orders = [summary, ...this.orders];
+					}
+					const productIds = (detail.items ?? []).map((it) => it.productId);
+					if (productIds.length > 0) {
+						void this.fetchMissingProducts(productIds);
+					}
+				}
+			} catch (err) {
+				console.error(`Failed to focus order #${orderId}:`, err);
+				return;
+			}
+		}
+
+		this.expandedOrderId = orderId;
+		this.triggerHighlight(orderId);
+		void this.ensureDetail(orderId);
+	};
 
 	get filterTabs(): readonly OrderFilterTab[] {
 		let confirmed = 0;

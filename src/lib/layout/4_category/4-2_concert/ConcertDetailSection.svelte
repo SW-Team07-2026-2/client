@@ -40,6 +40,8 @@
 	maxSeatsPerUser={controller.maxSeatsPerUser}
 	sessions={controller.sessions}
 	selectedSessionId={controller.selectedSessionId}
+	isCurrentSessionBooked={controller.isCurrentSessionBooked}
+	bookedSessionIds={controller.bookedSessionIds}
 	ctaLabel={controller.ctaLabel}
 	artists={controller.artists}
 	venue={controller.venue}
@@ -57,6 +59,8 @@
 	onGoToArtist={controller.goToArtist}
 	onSelectSession={controller.selectSession}
 	onStartBooking={controller.startBooking}
+	onGoToTicketHistory={controller.goToTicketHistory}
+	onOpenEntryQr={controller.openEntryQr}
 	onShareLink={controller.shareLink}
 	onSelectSimilarConcert={controller.selectSimilarConcert}
 />

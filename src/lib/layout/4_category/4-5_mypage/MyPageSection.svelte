@@ -19,6 +19,7 @@
 	const ctrl = new MyPageTreeController(untrack(() => isMobile.current));
 	let wasActive = false;
 	let didPreloadSubParts = false;
+	let lastFocusedTargetKey: string | null = null;
 
 	$effect.pre(() => {
 		const isNowActive = active;
@@ -38,20 +39,49 @@
 	$effect(() => {
 		// 앨범 상세에서 보유 음반이 변경되었을 때 마이페이지 진입·활성 상태에서 즉시 재조회하도록 추적
 		const rev = albumDetailState.collectionRevision;
-		if (!active) return;
+		if (!active) {
+			lastFocusedTargetKey = null;
+			return;
+		}
 		if (isMobile.current && !ctrl.narrowDetailOpen) return;
 
 		const sectionId = ctrl.activeSectionId;
+		const rawBookingId = sectionId === 'ticket' ? page.url.searchParams.get('bookingId') : null;
+		const rawOrderId = sectionId === 'order' ? page.url.searchParams.get('orderId') : null;
+
 		untrack(() => {
 			if (sectionId === 'account') {
+				lastFocusedTargetKey = null;
 				void ctrl.accountCtrl.load(rev > 0);
 			} else if (sectionId === 'collection') {
+				lastFocusedTargetKey = null;
 				void ctrl.collectionCtrl.load();
 			} else if (sectionId === 'order') {
-				void ctrl.orderCtrl.load();
+				const orderId = rawOrderId ? Number(rawOrderId) : NaN;
+				if (Number.isInteger(orderId) && orderId > 0) {
+					const key = `order:${orderId}`;
+					if (lastFocusedTargetKey !== key) {
+						lastFocusedTargetKey = key;
+						void ctrl.orderCtrl.focusOrder(orderId);
+					}
+				} else {
+					lastFocusedTargetKey = null;
+					void ctrl.orderCtrl.load();
+				}
 			} else if (sectionId === 'ticket') {
-				void ctrl.ticketCtrl.load();
+				const bookingId = rawBookingId ? Number(rawBookingId) : NaN;
+				if (Number.isInteger(bookingId) && bookingId > 0) {
+					const key = `ticket:${bookingId}`;
+					if (lastFocusedTargetKey !== key) {
+						lastFocusedTargetKey = key;
+						void ctrl.ticketCtrl.focusBooking(bookingId);
+					}
+				} else {
+					lastFocusedTargetKey = null;
+					void ctrl.ticketCtrl.load();
+				}
 			} else if (sectionId === 'address') {
+				lastFocusedTargetKey = null;
 				void ctrl.addressCtrl.load();
 			}
 		});

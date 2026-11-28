@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { fly } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import { Accordion, AccordionItem } from '#lib/common/design/accordion';
-	import { ChevronRightIcon } from '#lib/common/design/icon';
+	import { ChevronRightIcon, QrCodeIcon } from '#lib/common/design/icon';
 	import MarkdownViewer from '#lib/common/design/MarkdownViewer.svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import FdImage from '#lib/common/design/fluid/FdImage.svelte';
 	import { createPrimaryCtaSetting } from '#lib/common/design/fluid/ctaPreset';
+	import { FluidSetting } from '#lib/common/type/fluid';
 	import SlidingPrice from '#lib/common/design/SlidingPrice.svelte';
 	import SpringDropdown, {
 		type SpringDropdownOption
@@ -43,6 +46,8 @@
 		maxSeatsPerUser: number | null;
 		sessions?: readonly ConcertSessionOption[];
 		selectedSessionId?: number | null;
+		isCurrentSessionBooked?: boolean;
+		bookedSessionIds?: ReadonlySet<number>;
 		ctaLabel: string;
 		artists: readonly ConcertLineupArtist[];
 		venue: ConcertVenueDetail | null;
@@ -60,6 +65,8 @@
 		onGoToArtist: (artistId: number) => void;
 		onSelectSession?: (sessionId: number) => void;
 		onStartBooking: () => void;
+		onGoToTicketHistory?: () => void;
+		onOpenEntryQr?: () => void;
 		onShareLink: () => void;
 		onSelectSimilarConcert?: (payload: ConcertSelectPayload) => void;
 	}
@@ -81,6 +88,8 @@
 		maxSeatsPerUser,
 		sessions = [],
 		selectedSessionId = null,
+		isCurrentSessionBooked = false,
+		bookedSessionIds,
 		ctaLabel,
 		artists,
 		venue,
@@ -98,6 +107,8 @@
 		onGoToArtist,
 		onSelectSession,
 		onStartBooking,
+		onGoToTicketHistory,
+		onOpenEntryQr,
 		onShareLink,
 		onSelectSimilarConcert
 	}: Props = $props();
@@ -108,20 +119,61 @@
 	let extractedWaveColor = $state('');
 	let heroMediaWidth = $state(320);
 	let ctaBtnWidth = $state(240);
+	let qrBtnHovered = $state(false);
+
+	const QR_ICON_BTN_SETTING = new FluidSetting({
+		radius: 14,
+		inset: 6,
+		reach: 28,
+		bulge: 4,
+		bulgeWidth: 16,
+		layers: 2,
+		layerGap: 2.2,
+		waveAmp: 2.4,
+		waveLength: 52,
+		spin: 1.2,
+		pauseWhenIdle: true,
+		color: 'var(--surface)',
+		hoverColor: 'var(--surface-2)',
+		pressColor: 'var(--surface-3)',
+		waveColor: 'var(--surface-3)',
+		hoverWaveColor: 'var(--surface-3)',
+		textColor: 'var(--fg)',
+		borderWidth: 0
+	});
 
 	const glowColor = $derived(resolveDetailGlowColor(extractedWaveColor, accentColor));
 	const heroImageSetting = $derived(
 		createWaveRectSetting(heroMediaWidth, 4 / 3, HERO_RADIUS, HERO_WAVES_PER_EDGE)
 	);
 	const ctaSetting = $derived(createPrimaryCtaSetting(ctaBtnWidth, !isOnSale));
+	const bookedCtaSetting = $derived(createPrimaryCtaSetting(ctaBtnWidth, false));
+	const activeCtaSetting = $derived(isCurrentSessionBooked ? bookedCtaSetting : ctaSetting);
+	const activeCtaDisabled = $derived(
+		isCurrentSessionBooked
+			? false
+			: !isOnSale || (sessions.length > 1 && selectedSessionId === null)
+	);
+	const activeCtaLabel = $derived(isCurrentSessionBooked ? '예매 내역 보기' : ctaLabel);
+
+	function handlePrimaryCtaClick() {
+		if (isCurrentSessionBooked) {
+			onGoToTicketHistory?.();
+		} else {
+			onStartBooking();
+		}
+	}
 	const sessionOptions = $derived<SpringDropdownOption[]>(
-		sessions.map((sess, idx) => ({
-			value: sess.id,
-			label: `${idx + 1}회차 · ${sess.startsAtText}`,
-			subLabel: sess.isClosed ? '마감' : '예매 가능',
-			soldOut: sess.isClosed,
-			disabled: sess.isClosed
-		}))
+		sessions.map((sess, idx) => {
+			const isBooked = bookedSessionIds?.has(sess.id) ?? false;
+			return {
+				value: sess.id,
+				label: `${idx + 1}회차 · ${sess.startsAtText}`,
+				subLabel: isBooked ? '예매 완료' : sess.isClosed ? '마감' : '예매 가능',
+				soldOut: sess.isClosed && !isBooked,
+				disabled: sess.isClosed && !isBooked
+			};
+		})
 	);
 
 	const metaItems = $derived.by<DetailMetaItem[]>(() => {
@@ -245,16 +297,53 @@
 				</div>
 			{/if}
 
-			<div class="booking-cta-wrap" bind:clientWidth={ctaBtnWidth}>
-				<FdButton
-					setting={ctaSetting}
-					fullWidth
-					disabled={!isOnSale || (sessions.length > 1 && selectedSessionId === null)}
-					class="concert-booking-fd-btn"
-					onclick={onStartBooking}
+			<div class="booking-action-group">
+				<div class="booking-cta-wrap" bind:clientWidth={ctaBtnWidth}>
+					<FdButton
+						setting={activeCtaSetting}
+						fullWidth
+						disabled={activeCtaDisabled}
+						class="concert-booking-fd-btn"
+						onclick={handlePrimaryCtaClick}
+					>
+						<span class="cta-label-stage">
+							{#key activeCtaLabel}
+								<span
+									class="cta-label-text"
+									in:fly={{ y: 8, duration: 220, easing: cubicOut }}
+									out:fly={{ y: -8, duration: 150, easing: cubicOut }}
+								>
+									{activeCtaLabel}
+								</span>
+							{/key}
+						</span>
+					</FdButton>
+				</div>
+
+				<div
+					class="booking-qr-wrap"
+					class:is-open={isCurrentSessionBooked}
+					aria-hidden={!isCurrentSessionBooked || undefined}
+					role="presentation"
+					onpointerenter={(e) => {
+						if (e.pointerType !== 'touch') qrBtnHovered = true;
+					}}
+					onpointerleave={() => {
+						qrBtnHovered = false;
+					}}
 				>
-					{ctaLabel}
-				</FdButton>
+					<FdButton
+						setting={QR_ICON_BTN_SETTING}
+						class="concert-qr-fd-btn"
+						disabled={!isCurrentSessionBooked}
+						tabindex={isCurrentSessionBooked ? 0 : -1}
+						aria-label="입장 QR 코드 보기"
+						title="입장 QR 코드 보기"
+						onclick={() => onOpenEntryQr?.()}
+					>
+						<QrCodeIcon size={20} strokeWidth={1.9} hovered={qrBtnHovered} />
+					</FdButton>
+				</div>
 			</div>
 
 			{#if price !== null}
@@ -390,9 +479,16 @@
 		min-width: 190px;
 	}
 
+	.booking-action-group {
+		flex: 1 1 220px;
+		min-width: 200px;
+		display: flex;
+		align-items: center;
+	}
+
 	.booking-cta-wrap {
 		flex: 1 1 180px;
-		min-width: 160px;
+		min-width: 150px;
 	}
 
 	.booking-cta-wrap :global(.fd-wrap) {
@@ -406,6 +502,65 @@
 		padding: 0 1.25rem;
 		font-size: 0.95rem;
 		font-weight: var(--fw-bold);
+	}
+
+	.cta-label-stage {
+		display: grid;
+		place-items: center;
+		width: 100%;
+		overflow: hidden;
+	}
+
+	.cta-label-text {
+		grid-area: 1 / 1;
+		white-space: nowrap;
+	}
+
+	.booking-qr-wrap {
+		flex: 0 0 auto;
+		width: 0;
+		margin-left: 0;
+		opacity: 0;
+		transform: scale(0.72);
+		pointer-events: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		will-change: width, margin-left, opacity, transform;
+		transition:
+			width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+			margin-left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.24s ease,
+			transform 0.34s cubic-bezier(0.22, 1.15, 0.36, 1);
+	}
+
+	.booking-qr-wrap.is-open {
+		position: relative;
+		z-index: 2;
+		width: 48px;
+		margin-left: 0.6rem;
+		opacity: 1;
+		transform: scale(1);
+		pointer-events: auto;
+	}
+
+	.booking-qr-wrap :global(.fd-wrap) {
+		margin: -6px;
+	}
+
+	.booking-qr-wrap :global(.fd-btn.concert-qr-fd-btn) {
+		width: 48px;
+		height: 48px;
+		padding: 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.booking-qr-wrap {
+			transition: none;
+		}
 	}
 
 	.booking-price {

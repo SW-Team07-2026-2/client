@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { ShippingAddressCard } from '#lib/common/design/address';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import { ShoppingBagIcon, TruckIcon } from '#lib/common/design/icon';
@@ -32,6 +33,7 @@
 		loadingDetailIds: Record<number, boolean>;
 		productsById: Record<number, OrderProductMeta>;
 		expandedOrderId: number | null;
+		highlightedOrderId?: number | null;
 		isLoading: boolean;
 		isLoadingMore: boolean;
 		hasNext: boolean;
@@ -56,6 +58,7 @@
 		loadingDetailIds,
 		productsById,
 		expandedOrderId,
+		highlightedOrderId = null,
 		isLoading,
 		isLoadingMore,
 		hasNext,
@@ -113,10 +116,35 @@
 		}
 		return orders.filter((o) => o.status === key);
 	}
+
+	let rootEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		const targetId = highlightedOrderId;
+		if (targetId == null || !rootEl) return;
+		const container = rootEl;
+		let cancelled = false;
+		void tick().then(() => {
+			if (cancelled) return;
+			requestAnimationFrame(() => {
+				if (cancelled) return;
+				const candidates = container.querySelectorAll<HTMLElement>(
+					`[data-order-id="${targetId}"]`
+				);
+				const el =
+					Array.from(candidates).find((node) => node.getClientRects().length > 0) ??
+					candidates[0];
+				el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			});
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
 </script>
 
 <!-- 마이페이지 > 주문 · 배송 내역 파트 (Animate UI Tabs 적용, 순수 렌더링) -->
-<div class="order-part" class:is-mobile={mobile} data-part="order">
+<div class="order-part" class:is-mobile={mobile} data-part="order" bind:this={rootEl}>
 	{#if isLoading && totalCount === 0}
 		<div class="skeleton-list" aria-busy="true" aria-label="주문 내역 불러오는 중">
 			{#each SKELETON_INDICES as idx (idx)}
@@ -211,7 +239,12 @@
 				{@const isExpanded = expandedOrderId === order.orderId}
 				{@const isCancelling = cancellingOrderId === order.orderId}
 				{@const cancelable = canCancelOrder(order.status)}
-				<li class="order-card" class:is-expanded={isExpanded}>
+				<li
+					class="order-card"
+					class:is-expanded={isExpanded}
+					class:is-highlighted={highlightedOrderId === order.orderId}
+					data-order-id={order.orderId}
+				>
 					<!-- 카드 상단: 주문일 · 상태 배지 · 배송 안내 · 상세 토글 -->
 					<div class="order-card-head">
 						<div class="order-head-left">
@@ -629,7 +662,31 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.85rem;
-		transition: background-color 0.16s ease;
+		box-shadow: inset 0 0 0 1px transparent;
+		transition:
+			background-color 0.25s ease,
+			box-shadow 0.25s ease;
+	}
+
+	.order-card.is-highlighted {
+		background: color-mix(in srgb, var(--surface-1) 85%, var(--white) 6%);
+		box-shadow:
+			inset 0 0 0 1.5px color-mix(in srgb, var(--white) 58%, transparent),
+			0 0 0 3px color-mix(in srgb, var(--white) 10%, transparent);
+		animation: order-focus-pulse 1.6s ease-out 1;
+	}
+
+	@keyframes order-focus-pulse {
+		0% {
+			box-shadow:
+				inset 0 0 0 1.5px color-mix(in srgb, var(--white) 85%, transparent),
+				0 0 0 6px color-mix(in srgb, var(--white) 16%, transparent);
+		}
+		100% {
+			box-shadow:
+				inset 0 0 0 1.5px color-mix(in srgb, var(--white) 58%, transparent),
+				0 0 0 3px color-mix(in srgb, var(--white) 10%, transparent);
+		}
 	}
 
 	.order-card-head {
@@ -1073,6 +1130,9 @@
 		.expand-chevron,
 		.order-detail-panel {
 			transition: none;
+		}
+		.order-card.is-highlighted {
+			animation: none;
 		}
 	}
 </style>
