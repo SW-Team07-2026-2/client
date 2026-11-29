@@ -35,6 +35,7 @@
 			bind:this={logoWrapEl}
 			class="logo-wrap"
 			class:is-splash-hidden={logoHiddenForSplash}
+			data-ai-target="nav-home"
 		>
 			<FdTitle
 				height={38}
@@ -52,6 +53,7 @@
 					href={item.href}
 					class="nav-item"
 					class:is-active={item.active}
+					data-ai-target="nav-{item.baseHref.replace(/^\//, '')}"
 					onclick={(e) => onNavClick?.(e, item.href)}
 				>
 					{item.label}
@@ -62,7 +64,7 @@
 
 	<!-- 우측: BGM 플레이어 + 원형 프로필 사진 -->
 	<div class="header-right">
-		<div class="bgm-slot">
+		<div class="bgm-slot" data-ai-target="bgm-toggle">
 			<FdBgmPlayer size={36} />
 		</div>
 

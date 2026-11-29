@@ -171,9 +171,6 @@
 				</svg>
 			</button>
 		</FdDiv>
-		{#if hasActiveFilters && !filterOpen}
-			<span class="mb-filter-badge" aria-hidden="true">{activeFilterCount}</span>
-		{/if}
 	</div>
 
 	<form
@@ -334,26 +331,6 @@
 		stroke-dasharray: 15 20;
 		stroke-dashoffset: 0;
 		transform: translateY(-5px) rotate(-45deg);
-	}
-
-	.mb-filter-badge {
-		position: absolute;
-		top: -3px;
-		right: -3px;
-		z-index: 3;
-		min-width: 17px;
-		height: 17px;
-		padding: 0 4px;
-		border-radius: 999px;
-		background: var(--white);
-		color: var(--bg);
-		font-size: 0.68rem;
-		font-weight: var(--fw-bold);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		box-sizing: border-box;
-		pointer-events: none;
 	}
 
 	.mb-search-box {

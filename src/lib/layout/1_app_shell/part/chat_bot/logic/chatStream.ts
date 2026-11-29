@@ -39,6 +39,7 @@ export interface ChatHistoryMessage {
 	text: string;
 	time?: string;
 	action?: ChatActionPayload | null;
+	actions?: ChatActionPayload[];
 	attachments?: ChatUploadAttachment[];
 }
 
@@ -49,9 +50,26 @@ export interface ChatHistoryResponse {
 	messages: ChatHistoryMessage[];
 }
 
+export interface ChatClientContext {
+	nickname?: string | null;
+	current_path: string;
+	device: 'pc' | 'mobile';
+	bgm_playing?: boolean;
+}
+
+export interface ChatActionResult {
+	status: 'completed' | 'aborted' | 'failed';
+	completed_steps: number;
+	total_steps: number;
+	details: string[];
+	error?: string | null;
+}
+
 export interface StreamChatOptions {
 	message: string;
 	attachments?: ChatUploadAttachment[];
+	clientContext?: ChatClientContext;
+	actionResult?: ChatActionResult;
 	apiUrl?: string;
 	signal?: AbortSignal;
 	onStatus?: (
@@ -231,6 +249,39 @@ async function fetchWithChatRetry(
 	return response;
 }
 
+function normalizeChatHistoryResponse(rawData: any): ChatHistoryResponse {
+	// Gateway 공통 봉투({ isSuccess: true, result: { ... } }) 또는 직접 반환 객체 언래핑
+	const data =
+		rawData && rawData.result && typeof rawData.result === 'object' ? rawData.result : rawData;
+
+	const messages = Array.isArray(data?.messages) ? data.messages : [];
+
+	return {
+		count: typeof data?.count === 'number' ? data.count : messages.length,
+		total_count: typeof data?.total_count === 'number' ? data.total_count : messages.length,
+		has_truncated: Boolean(data?.has_truncated),
+		messages: messages.map((m: any, idx: number) => {
+			const rawRole = String(m.role || 'bot').toLowerCase();
+			const role: 'bot' | 'user' = rawRole === 'user' || rawRole === 'human' ? 'user' : 'bot';
+			const rawActions: ChatActionPayload[] | undefined =
+				Array.isArray(m.actions) && m.actions.length > 0
+					? m.actions
+					: m.action && typeof m.action === 'object'
+						? [m.action]
+						: undefined;
+			return {
+				id: String(m.id || `hist-${idx}`),
+				role,
+				text: String(m.text || m.content || ''),
+				time: m.time || '',
+				action: rawActions?.[0] ?? null,
+				actions: rawActions,
+				attachments: Array.isArray(m.attachments) ? m.attachments : undefined
+			};
+		})
+	};
+}
+
 /**
  * 1. 대화 기록 복원 및 첫인사 조회 (GET /api/chatbot/chat)
  * - 로그인 사용자 필수 (비로그인 시 401 TOKEN_INVALID)
@@ -250,31 +301,27 @@ export async function fetchChatHistory(
 		throw err;
 	}
 
-	const rawData = await res.json();
-	// Gateway 공통 봉투({ isSuccess: true, result: { ... } }) 또는 직접 반환 객체 언래핑
-	const data = (rawData && rawData.result && typeof rawData.result === 'object')
-		? rawData.result
-		: rawData;
+	return normalizeChatHistoryResponse(await res.json());
+}
 
-	const messages = Array.isArray(data?.messages) ? data.messages : [];
+/**
+ * 1-2. 단기 대화 기록 초기화 및 새 첫인사 조회 (DELETE /api/chatbot/chat)
+ */
+export async function deleteChatHistory(
+	apiUrl: string = DEFAULT_CHAT_API_URL
+): Promise<ChatHistoryResponse> {
+	const { chatUrl } = resolveChatEndpoints(apiUrl);
+	const res = await fetchWithChatRetry(chatUrl, { method: 'DELETE' });
 
-	return {
-		count: typeof data?.count === 'number' ? data.count : messages.length,
-		total_count: typeof data?.total_count === 'number' ? data.total_count : messages.length,
-		has_truncated: Boolean(data?.has_truncated),
-		messages: messages.map((m: any, idx: number) => {
-			const rawRole = String(m.role || 'bot').toLowerCase();
-			const role: 'bot' | 'user' = (rawRole === 'user' || rawRole === 'human') ? 'user' : 'bot';
-			return {
-				id: String(m.id || `hist-${idx}`),
-				role,
-				text: String(m.text || m.content || ''),
-				time: m.time || '',
-				action: m.action || null,
-				attachments: Array.isArray(m.attachments) ? m.attachments : undefined
-			};
-		})
-	};
+	if (!res.ok) {
+		const { message, code } = await parseChatError(res);
+		const err = new Error(message);
+		(err as any).code = code;
+		(err as any).status = res.status;
+		throw err;
+	}
+
+	return normalizeChatHistoryResponse(await res.json());
 }
 
 /**
@@ -334,6 +381,8 @@ export async function uploadChatFile(
 export async function streamAIChat({
 	message,
 	attachments,
+	clientContext,
+	actionResult,
 	apiUrl = DEFAULT_CHAT_API_URL,
 	signal,
 	onStatus,
@@ -352,6 +401,8 @@ export async function streamAIChat({
 				file_name: string;
 				media_type: string;
 			}>;
+			client_context?: ChatClientContext;
+			action_result?: ChatActionResult;
 		} = {
 			message
 		};
@@ -362,6 +413,14 @@ export async function streamAIChat({
 				file_name: att.file_name || att.name || 'attachment',
 				media_type: att.media_type || att.type || 'application/octet-stream'
 			}));
+		}
+
+		if (clientContext) {
+			requestPayload.client_context = clientContext;
+		}
+
+		if (actionResult) {
+			requestPayload.action_result = actionResult;
 		}
 
 		const response = await fetchWithChatRetry(chatUrl, {

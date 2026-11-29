@@ -462,6 +462,7 @@
 				bind:this={triggerEl}
 				type="button"
 				class="profile-btn"
+				data-ai-target="profile-menu"
 				style:height="{height}px"
 				aria-label="내 프로필"
 				aria-expanded={expanded}
@@ -500,6 +501,7 @@
 							{href}
 							role="menuitem"
 							class="menu-action-btn mypage-btn"
+							data-ai-target="nav-mypage"
 							tabindex={expanded ? 0 : -1}
 							data-sveltekit-noscroll
 							onpointerenter={() => hoverMenuItem(0)}
@@ -521,6 +523,7 @@
 						href={CART_ROUTE_PATH}
 						role="menuitem"
 						class="menu-action-btn cart-btn"
+						data-ai-target="nav-cart"
 						tabindex={expanded ? 0 : -1}
 						data-sveltekit-reset="false"
 						onpointerenter={() => hoverMenuItem(1)}
@@ -540,6 +543,7 @@
 						href={ALERT_ROUTE_PATH}
 						role="menuitem"
 						class="menu-action-btn alert-btn"
+						data-ai-target="nav-alert"
 						tabindex={expanded ? 0 : -1}
 						data-sveltekit-reset="false"
 						onpointerenter={() => {

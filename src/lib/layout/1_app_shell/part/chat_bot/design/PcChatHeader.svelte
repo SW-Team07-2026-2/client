@@ -1,15 +1,27 @@
 <script lang="ts">
-	import { RefreshCcwIcon } from '#lib/common/design/icon';
+	import { RefreshCcwIcon, SquarePenIcon } from '#lib/common/design/icon';
 
 	interface Props {
 		botName: string;
 		showRefresh?: boolean;
+		showClear?: boolean;
+		isResetting?: boolean;
 		onRefresh?: () => void;
+		onClear?: () => void;
 		onClose?: () => void;
 	}
 
-	let { botName, showRefresh = false, onRefresh, onClose }: Props = $props();
+	let {
+		botName,
+		showRefresh = false,
+		showClear = false,
+		isResetting = false,
+		onRefresh,
+		onClear,
+		onClose
+	}: Props = $props();
 	let refreshHovered = $state(false);
+	let clearHovered = $state(false);
 	let refreshIconRef = $state<{ rotate?: () => void } | null>(null);
 
 	function handleRefreshClick() {
@@ -28,6 +40,21 @@
 	</div>
 
 	<div class="header-actions">
+		{#if showClear}
+			<button
+				type="button"
+				class="chat-action-btn"
+				disabled={isResetting}
+				onclick={() => onClear?.()}
+				onpointerenter={() => (clearHovered = true)}
+				onpointerleave={() => (clearHovered = false)}
+				aria-label="새 대화 시작"
+				title="새 대화 시작"
+			>
+				<SquarePenIcon size={16} strokeWidth={2} hovered={clearHovered} />
+			</button>
+		{/if}
+
 		{#if showRefresh}
 			<button
 				type="button"
@@ -42,7 +69,13 @@
 			</button>
 		{/if}
 
-		<button type="button" class="chat-action-btn" onclick={onClose} aria-label="대화창 닫기">
+		<button
+			type="button"
+			class="chat-action-btn chat-close-btn"
+			onclick={onClose}
+			aria-label="대화창 닫기"
+			title="닫기"
+		>
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 				<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
 			</svg>
@@ -122,5 +155,23 @@
 	.chat-action-btn svg {
 		width: 18px;
 		height: 18px;
+	}
+
+	.chat-close-btn svg {
+		transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+		will-change: transform;
+	}
+
+	.chat-close-btn:hover svg {
+		transform: rotate(90deg);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.chat-close-btn svg {
+			transition: none;
+		}
+		.chat-close-btn:hover svg {
+			transform: none;
+		}
 	}
 </style>

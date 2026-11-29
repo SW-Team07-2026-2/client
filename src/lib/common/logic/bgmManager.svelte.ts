@@ -5,7 +5,6 @@
  */
 
 const STORAGE_KEY_BGM_ENABLED = 'indig_bgm_enabled';
-const LEGACY_STORAGE_KEY_BGM = 'indig_bgm_state';
 
 class BgmManager {
 	/** 현재 재생 중 여부 (모든 버튼이 반응형으로 감지, 기본값: 재생) */
@@ -67,39 +66,18 @@ class BgmManager {
 	private restoreState() {
 		if (typeof window === 'undefined') return;
 		try {
-				const enabled = localStorage.getItem(STORAGE_KEY_BGM_ENABLED);
-				if (enabled === '0') {
-					this.isPlaying = false;
-					return;
-				}
-				if (enabled === '1') {
-					this.isPlaying = true;
-					this.resumeFromSavedState();
-					return;
-				}
-
-					// 구버전 JSON 저장 키가 남아있다면 isPlaying만 1회 마이그레이션
-					const legacyRaw =
-						localStorage.getItem(LEGACY_STORAGE_KEY_BGM) ??
-						sessionStorage.getItem(LEGACY_STORAGE_KEY_BGM);
-					if (legacyRaw) {
-						const parsed = JSON.parse(legacyRaw) as { isPlaying?: boolean };
-						localStorage.removeItem(LEGACY_STORAGE_KEY_BGM);
-						sessionStorage.removeItem(LEGACY_STORAGE_KEY_BGM);
-						if (parsed.isPlaying === false) {
-							this.isPlaying = false;
-							this.saveState();
-							return;
-						}
-					}
-
-					this.isPlaying = true;
-					this.resumeFromSavedState();
-				} catch {
-					this.isPlaying = true;
-					this.resumeFromSavedState();
-				}
+			const enabled = localStorage.getItem(STORAGE_KEY_BGM_ENABLED);
+			if (enabled === '0') {
+				this.isPlaying = false;
+				return;
 			}
+			this.isPlaying = true;
+			this.resumeFromSavedState();
+		} catch {
+			this.isPlaying = true;
+			this.resumeFromSavedState();
+		}
+	}
 
 	private resumeFromSavedState() {
 		const a = this.getAudio();

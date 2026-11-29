@@ -47,8 +47,6 @@ export const MOBILE_NAV_ITEMS: readonly AppShellMobileNavItem[] = [
 	{ label: '마이페이지', value: '/mypage', icon: 'mypage' }
 ];
 
-const OTHER_CATEGORY_LIST_PATHS = new Set(['/concert', '/album', '/goods', '/mypage']);
-
 function isRouteActive(route: string, pathname: string): boolean {
 	return pathname === route || pathname.startsWith(`${route}/`);
 }
@@ -170,9 +168,7 @@ export class AppShellController {
 		if (isRouteActive(nextValue, currentPath)) return;
 
 		const targetHref = catalogFeed.getCategoryNavHref(nextValue, currentPath);
-		const normalizedFrom = currentPath.replace(/\/+$/, '') || '/';
-		const fromOtherCategoryList = OTHER_CATEGORY_LIST_PATHS.has(normalizedFrom);
-		void goto(targetHref, { reset: false, replace: fromOtherCategoryList });
+		void goto(targetHref, { reset: false });
 	};
 
 	handleMobileActiveReselect = (selectedRoute: string): void => {

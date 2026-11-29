@@ -214,6 +214,7 @@ export function buildCatalogRequestKey(
 		]);
 	}
 	if (category === 'concert') {
+		const dateKey = fs?.dateRange ? `${fs.dateRange[0]}..${fs.dateRange[1]}` : '';
 		return JSON.stringify([
 			category,
 			isFollow,
@@ -222,6 +223,7 @@ export function buildCatalogRequestKey(
 			(fs?.concertTypes ?? []).join(','),
 			(fs?.regions ?? []).join(','),
 			genres,
+			dateKey,
 			sort,
 			refresh,
 			authKey

@@ -39,6 +39,14 @@ function sanitizePriceRange(raw: unknown): [number, number] | null {
 	return [clampedMin, clampedMax];
 }
 
+function sanitizeDateRange(raw: unknown): [string, string] | null {
+	if (!Array.isArray(raw) || raw.length !== 2) return null;
+	const from = typeof raw[0] === 'string' ? raw[0].trim() : '';
+	const to = typeof raw[1] === 'string' ? raw[1].trim() : '';
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
+	return from <= to ? [from, to] : [to, from];
+}
+
 function sanitizeSlice(raw: unknown): CategoryFilterSlice {
 	if (!raw || typeof raw !== 'object') return createEmptyFilterSlice();
 	const obj = raw as Record<string, unknown>;
@@ -54,6 +62,7 @@ function sanitizeSlice(raw: unknown): CategoryFilterSlice {
 		concertTypes: sanitizeStringArray(obj.concertTypes),
 		forms: sanitizeStringArray(obj.forms),
 		priceRange: sanitizePriceRange(obj.priceRange),
+		dateRange: sanitizeDateRange(obj.dateRange),
 		excludeSoldOut: Boolean(obj.excludeSoldOut)
 	};
 }
@@ -68,6 +77,7 @@ function cloneSlice(source: CategoryFilterSlice): CategoryFilterSlice {
 		concertTypes: [...source.concertTypes],
 		forms: [...source.forms],
 		priceRange: source.priceRange ? [source.priceRange[0], source.priceRange[1]] : null,
+		dateRange: source.dateRange ? [source.dateRange[0], source.dateRange[1]] : null,
 		excludeSoldOut: Boolean(source.excludeSoldOut)
 	};
 }

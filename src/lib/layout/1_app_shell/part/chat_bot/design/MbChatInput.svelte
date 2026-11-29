@@ -3,23 +3,27 @@
 	import { slide } from 'svelte/transition';
 	import LetterLimitInput from '#lib/common/design/LetterLimitInput.svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
-	import { ArrowRightIcon } from '#lib/common/design/icon';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import type { ChatAttachment } from '../logic/types';
 	import { CHAT_FILE_ACCEPT, getFileExtension } from '../logic/attachment';
+	import ChatSendStopIcon from './ChatSendStopIcon.svelte';
 
 	interface Props {
 		value: string;
 		attachedFiles: readonly ChatAttachment[];
 		canSubmit: boolean;
+		isGenerating?: boolean;
 		disabled?: boolean;
 		placeholder?: string;
 		maxLength?: number;
+		attachmentError?: string | null;
 		inputEl?: HTMLTextAreaElement;
 		onChangeValue?: (next: string) => void;
 		onAddFiles?: (files: FileList | File[]) => void;
 		onRemoveAttachment?: (id: string) => void;
+		onDismissError?: () => void;
 		onSend?: (keepFocus?: boolean) => void;
+		onStop?: () => void;
 		onClose?: () => void;
 		onHeightChange?: (height: number) => void;
 	}
@@ -28,14 +32,18 @@
 		value,
 		attachedFiles,
 		canSubmit,
+		isGenerating = false,
 		disabled = false,
 		placeholder = '음악 취향이나 궁금한 점을 물어보세요...',
 		maxLength = 100,
+		attachmentError = null,
 		inputEl = $bindable(undefined),
 		onChangeValue,
 		onAddFiles,
 		onRemoveAttachment,
+		onDismissError,
 		onSend,
+		onStop,
 		onClose,
 		onHeightChange
 	}: Props = $props();
@@ -82,7 +90,9 @@
 		textColor: 'var(--muted)'
 	});
 
-	const sendBtnSetting = $derived(canSubmit ? SEND_ACTIVE_SETTING : SEND_DISABLED_SETTING);
+	const sendBtnSetting = $derived(
+		isGenerating || canSubmit ? SEND_ACTIVE_SETTING : SEND_DISABLED_SETTING
+	);
 
 	onMount(() => {
 		if (deckEl && typeof ResizeObserver !== 'undefined') {
@@ -115,6 +125,20 @@
 		style="display: none;"
 		onchange={handleFileInputChange}
 	/>
+
+	{#if attachmentError}
+		<div class="attachment-error-banner" role="alert" transition:slide={{ duration: 160 }}>
+			<span class="attachment-error-text">{attachmentError}</span>
+			<button
+				type="button"
+				class="attachment-error-close"
+				onclick={() => onDismissError?.()}
+				aria-label="오류 안내 닫기"
+			>
+				✕
+			</button>
+		</div>
+	{/if}
 
 	<form
 		class="chat-input-form"
@@ -233,13 +257,14 @@
 			{#snippet submitButton({ canSubmit: ready })}
 				<div class="send-btn-offset">
 					<FdButton
-						type="submit"
+						type={isGenerating ? 'button' : 'submit'}
 						setting={sendBtnSetting}
-						disabled={!ready}
-						aria-label="메시지 전송"
+						disabled={!isGenerating && !ready}
+						onclick={isGenerating ? () => onStop?.() : undefined}
+						aria-label={isGenerating ? '답변 생성 중단' : '메시지 전송'}
 						class="chat-send-fd-btn"
 					>
-						<ArrowRightIcon size={17} strokeWidth={2.2} />
+						<ChatSendStopIcon isStop={isGenerating} size={16} />
 					</FdButton>
 				</div>
 			{/snippet}
@@ -248,6 +273,38 @@
 </footer>
 
 <style>
+	.attachment-error-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin-bottom: 0.45rem;
+		padding: 0.45rem 0.75rem;
+		border-radius: 12px;
+		background: rgba(239, 68, 68, 0.16);
+		border: 1px solid rgba(248, 113, 113, 0.35);
+		color: #fecaca;
+		font-size: 0.75rem;
+		line-height: 1.35;
+		-webkit-backdrop-filter: blur(8px);
+		backdrop-filter: blur(8px);
+	}
+
+	.attachment-error-text {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.attachment-error-close {
+		border: none;
+		background: transparent;
+		color: inherit;
+		opacity: 0.75;
+		cursor: pointer;
+		padding: 0 2px;
+		font-size: 0.75rem;
+		line-height: 1;
+	}
 	.mb-chat-floating-deck {
 		position: absolute;
 		bottom: 0;

@@ -56,8 +56,7 @@ export class DetailStageController {
 	}
 
 	get backLabel(): string {
-		if (this.mobile) return '목록으로';
-		return this.slot.returnPath !== null ? '이전' : '목록으로';
+		return '이전';
 	}
 
 	/**

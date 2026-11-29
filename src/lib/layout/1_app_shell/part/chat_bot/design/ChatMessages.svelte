@@ -20,6 +20,7 @@
 		isRefreshing?: boolean;
 		containerEl?: HTMLDivElement | null;
 		onAction?: (action: ChatActionPayload) => void;
+		onRetry?: (messageId: string) => void;
 	}
 
 	let {
@@ -35,7 +36,8 @@
 		disableTopFade = false,
 		isRefreshing = false,
 		containerEl = $bindable(null),
-		onAction
+		onAction,
+		onRetry
 	}: Props = $props();
 
 	/** 상태 문구 끝의 기존 온점(.)을 제거하여 동적 점(. -> .. -> ...)과 중복되지 않도록 함 */
@@ -60,7 +62,7 @@
 >
 	{#if hasTruncatedNotice}
 		<div class="truncated-history-notice" in:fade={{ duration: 150 }}>
-			<span class="notice-text">최근 대화는 최대 20개까지 확인할 수 있습니다.</span>
+			<span class="notice-text">이전 대화 일부는 보관 한도를 초과해 표시되지 않습니다.</span>
 		</div>
 	{/if}
 
@@ -69,7 +71,7 @@
 			{#if msg.role === 'user'}
 				<UserBubble message={msg} />
 			{:else if msg.role === 'bot'}
-				<BotMessage message={msg} {onAction} />
+				<BotMessage message={msg} {onAction} {onRetry} />
 			{/if}
 		</div>
 	{/each}

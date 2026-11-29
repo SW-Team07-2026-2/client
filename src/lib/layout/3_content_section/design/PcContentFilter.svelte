@@ -2,6 +2,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import type { ContentFilterState } from '#lib/common/type/filterOptions';
 	import { prefersReducedMotion } from '#lib/common/type/spring';
+	import DateRangePart from '../part/filter_part/DateRangePart.svelte';
 	import FilterChipPart from '../part/filter_part/FilterChipPart.svelte';
 	import FilterTogglePart from '../part/filter_part/FilterTogglePart.svelte';
 	import PriceRangePart from '../part/filter_part/PriceRangePart.svelte';
@@ -134,47 +135,55 @@
 					{@render followSortRail()}
 				</div>
 			{:else if category === 'concert'}
-				<!-- 공연: 상[좌(상: 예매상태 | 공연유형, 하: 지역) / 우(팔로우 정렬 작게)] + 하(장르 100%) -->
+				<!-- 공연: 상[좌(예매상태|공연유형 + 지역 / 우: 공연 기간 달력) / 우(팔로우 정렬)] + 하(장르 100%) -->
 				<div class="col-stack">
 					<div class="split-with-sort is-compact-sort" class:has-sort={sortExpanded}>
-						<div class="col-stack">
-							<div class="row-equal">
+						<div class="row-concert-main">
+							<div class="col-stack">
+								<div class="row-equal">
+									<FilterChipPart
+										title="예매 상태"
+										showAll={false}
+										items={CATEGORY_FILTER_OPTIONS.concertStatuses}
+										selected={filterState.statuses.filter((s) => s !== 'CLOSED')}
+										onchange={(active) =>
+											patch({
+												statuses: filterState.statuses.includes('CLOSED')
+													? [...active, 'CLOSED']
+													: active
+											})}
+									>
+										{#snippet footer()}
+											<FilterTogglePart
+												embedded
+												title="종료된 공연 포함"
+												checked={filterState.statuses.includes('CLOSED')}
+												onchange={(includeClosed) => {
+													const active = filterState.statuses.filter((s) => s !== 'CLOSED');
+													patch({ statuses: includeClosed ? [...active, 'CLOSED'] : active });
+												}}
+											/>
+										{/snippet}
+									</FilterChipPart>
+									<FilterChipPart
+										title="공연 유형"
+										items={CATEGORY_FILTER_OPTIONS.concertTypes}
+										selected={filterState.concertTypes}
+										onchange={(concertTypes) => patch({ concertTypes })}
+									/>
+								</div>
 								<FilterChipPart
-									title="예매 상태"
-									showAll={false}
-									items={CATEGORY_FILTER_OPTIONS.concertStatuses}
-									selected={filterState.statuses.filter((s) => s !== 'CLOSED')}
-									onchange={(active) =>
-										patch({
-											statuses: filterState.statuses.includes('CLOSED')
-												? [...active, 'CLOSED']
-												: active
-										})}
-								>
-									{#snippet footer()}
-										<FilterTogglePart
-											embedded
-											title="종료된 공연 포함"
-											checked={filterState.statuses.includes('CLOSED')}
-											onchange={(includeClosed) => {
-												const active = filterState.statuses.filter((s) => s !== 'CLOSED');
-												patch({ statuses: includeClosed ? [...active, 'CLOSED'] : active });
-											}}
-										/>
-									{/snippet}
-								</FilterChipPart>
-								<FilterChipPart
-									title="공연 유형"
-									items={CATEGORY_FILTER_OPTIONS.concertTypes}
-									selected={filterState.concertTypes}
-									onchange={(concertTypes) => patch({ concertTypes })}
+									title="지역"
+									items={CATEGORY_FILTER_OPTIONS.concertRegions}
+									selected={filterState.regions}
+									onchange={(regions) => patch({ regions })}
 								/>
 							</div>
-							<FilterChipPart
-								title="지역"
-								items={CATEGORY_FILTER_OPTIONS.concertRegions}
-								selected={filterState.regions}
-								onchange={(regions) => patch({ regions })}
+
+							<DateRangePart
+								value={filterState.dateRange}
+								paused={!open}
+								onchange={(dateRange) => patch({ dateRange })}
 							/>
 						</div>
 
@@ -301,6 +310,14 @@
 		min-width: 0;
 	}
 
+	.row-concert-main {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(276px, 316px);
+		gap: 0.85rem;
+		align-items: stretch;
+		min-width: 0;
+	}
+
 	/* 좌측 메인 영역 + 우측 팔로우 정렬 확장 레일 */
 	.split-with-sort {
 		--sort-col-width: 214px;
@@ -376,6 +393,12 @@
 
 		.sort-rail.is-open .sort-rail-inner {
 			transform: translateY(0);
+		}
+	}
+
+	@container pc-filter (max-width: 780px) {
+		.row-concert-main {
+			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 

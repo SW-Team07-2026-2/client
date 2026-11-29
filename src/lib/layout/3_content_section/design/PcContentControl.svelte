@@ -213,7 +213,7 @@
 <!-- PC 콘텐츠 옵션 바: 검색 · 필터 토글/초기화 · 새로고침 · 피드 탭 (각 PcContentSection 내부 소유, 순수 렌더링) -->
 <div class="pc-content-control" role="region" aria-label="콘텐츠 옵션 바">
 	<div class="control-left">
-		<div class="search-slot">
+		<div class="search-slot" data-ai-target="search-input">
 			<FdContentSearchInput
 				value={searchQuery}
 				bind:open={searchOpen}
@@ -234,6 +234,7 @@
 						class="filter-toggle-btn"
 						class:is-open={filterOpen}
 						class:has-filter={hasActiveFilters}
+						data-ai-target="filter-toggle"
 						aria-expanded={filterOpen}
 						aria-label={filterOpen ? '필터 닫기' : '필터 열기'}
 						onclick={() => onFilterToggle?.()}
@@ -282,6 +283,7 @@
 						<button
 							type="button"
 							class="filter-reset-pill-btn"
+							data-ai-target="filter-reset"
 							tabindex={hasActiveFilters ? 0 : -1}
 							onclick={(e) => {
 								e.stopPropagation();
@@ -300,6 +302,7 @@
 		<button
 			type="button"
 			class="refresh-icon-btn"
+			data-ai-target="content-refresh"
 			aria-label="새로고침"
 			onpointerenter={() => (refreshHovered = true)}
 			onpointerleave={() => (refreshHovered = false)}

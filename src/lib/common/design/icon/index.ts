@@ -4,6 +4,7 @@ export { default as BellIcon } from './BellIcon.svelte';
 export { default as BookmarkIcon, type BookmarkIconAnimation } from './BookmarkIcon.svelte';
 export { default as BookmarkOffIcon } from './BookmarkOffIcon.svelte';
 export { default as CheckIcon } from './CheckIcon.svelte';
+export { default as CopyIcon, type CopyIconAnimation } from './CopyIcon.svelte';
 export { default as ChevronLeftIcon, type ChevronLeftIconAnimation } from './ChevronLeftIcon.svelte';
 export {
 	default as ChevronRightIcon,
@@ -24,12 +25,14 @@ export {
 export { default as PencilIcon, type PencilIconAnimation } from './PencilIcon.svelte';
 export { default as QrCodeIcon, type QrCodeIconAnimation } from './QrCodeIcon.svelte';
 export { default as RefreshCcwIcon } from './RefreshCcwIcon.svelte';
+export { default as RotateCcwIcon, type RotateCcwIconAnimation } from './RotateCcwIcon.svelte';
 export { default as SearchIcon, type SearchIconAnimation } from './SearchIcon.svelte';
 export { default as ShoppingBagIcon } from './ShoppingBagIcon.svelte';
 export {
 	default as SquareArrowOutUpRightIcon,
 	type SquareArrowOutUpRightIconAnimation
 } from './SquareArrowOutUpRightIcon.svelte';
+export { default as SquarePenIcon, type SquarePenIconAnimation } from './SquarePenIcon.svelte';
 export { default as TicketIcon, type TicketIconAnimation } from './TicketIcon.svelte';
 export { default as Trash2Icon, type Trash2IconAnimation } from './Trash2Icon.svelte';
 export { default as TruckIcon, type TruckIconAnimation } from './TruckIcon.svelte';

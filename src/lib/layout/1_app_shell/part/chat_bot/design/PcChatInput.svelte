@@ -3,23 +3,27 @@
 	import { fade, slide } from 'svelte/transition';
 	import LetterLimitInput from '#lib/common/design/LetterLimitInput.svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
-	import { ArrowRightIcon } from '#lib/common/design/icon';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import type { ChatAttachment } from '../logic/types';
 	import { CHAT_FILE_ACCEPT, getFileExtension } from '../logic/attachment';
+	import ChatSendStopIcon from './ChatSendStopIcon.svelte';
 
 	interface Props {
 		value: string;
 		attachedFiles: readonly ChatAttachment[];
 		canSubmit: boolean;
+		isGenerating?: boolean;
 		disabled?: boolean;
 		placeholder?: string;
 		maxLength?: number;
+		attachmentError?: string | null;
 		inputEl?: HTMLTextAreaElement;
 		onChangeValue?: (next: string) => void;
 		onAddFiles?: (files: FileList | File[]) => void;
 		onRemoveAttachment?: (id: string) => void;
+		onDismissError?: () => void;
 		onSend?: (keepFocus?: boolean) => void;
+		onStop?: () => void;
 		onClose?: () => void;
 		onHeightChange?: (height: number) => void;
 	}
@@ -28,14 +32,18 @@
 		value,
 		attachedFiles,
 		canSubmit,
+		isGenerating = false,
 		disabled = false,
 		placeholder = '음악 취향이나 궁금한 점을 물어보세요...',
 		maxLength = 100,
+		attachmentError = null,
 		inputEl = $bindable(undefined),
 		onChangeValue,
 		onAddFiles,
 		onRemoveAttachment,
+		onDismissError,
 		onSend,
+		onStop,
 		onClose,
 		onHeightChange
 	}: Props = $props();
@@ -45,7 +53,6 @@
 	let fieldEl: HTMLTextAreaElement | HTMLInputElement | undefined = $state(undefined);
 
 	let isDraggingOver = $state(false);
-	let sendHovered = $state(false);
 	let dragCounter = 0;
 
 	$effect(() => {
@@ -87,7 +94,9 @@
 		textColor: 'var(--muted)'
 	});
 
-	const sendBtnSetting = $derived(canSubmit ? SEND_ACTIVE_SETTING : SEND_DISABLED_SETTING);
+	const sendBtnSetting = $derived(
+		isGenerating || canSubmit ? SEND_ACTIVE_SETTING : SEND_DISABLED_SETTING
+	);
 
 	onMount(() => {
 		if (deckEl && typeof ResizeObserver !== 'undefined') {
@@ -178,6 +187,20 @@
 		onchange={handleFileInputChange}
 	/>
 
+	{#if attachmentError}
+		<div class="attachment-error-banner" role="alert" transition:slide={{ duration: 160 }}>
+			<span class="attachment-error-text">{attachmentError}</span>
+			<button
+				type="button"
+				class="attachment-error-close"
+				onclick={() => onDismissError?.()}
+				aria-label="오류 안내 닫기"
+			>
+				✕
+			</button>
+		</div>
+	{/if}
+
 	<form
 		class="chat-input-form"
 		class:is-dragover={isDraggingOver}
@@ -199,7 +222,6 @@
 			{disabled}
 			{placeholder}
 			ariaLabel="메시지 입력"
-			forceFocused={isDraggingOver}
 			keepFocusOnEnter={true}
 			bind:inputEl={fieldEl}
 			{onChangeValue}
@@ -209,19 +231,22 @@
 			{#snippet overlay()}
 				{#if isDraggingOver}
 					<div class="drag-drop-overlay" transition:fade={{ duration: 120 }}>
-						<svg
-							width="18"
-							height="18"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-						>
-							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-							<polyline points="17 8 12 3 7 8"></polyline>
-							<line x1="12" y1="3" x2="12" y2="15"></line>
-						</svg>
-						<span>이미지, 음원, 영상, 문서를 놓으세요</span>
+						<div class="drag-drop-title">
+							<svg
+								width="18"
+								height="18"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+							>
+								<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+								<polyline points="17 8 12 3 7 8"></polyline>
+								<line x1="12" y1="3" x2="12" y2="15"></line>
+							</svg>
+							<span>파일을 여기에 드롭하세요</span>
+						</div>
+						<span class="drag-drop-sub">이미지, 음원, 영상, 문서, 1MB 이하</span>
 					</div>
 				{/if}
 			{/snippet}
@@ -324,22 +349,17 @@
 			{/snippet}
 
 			{#snippet submitButton({ canSubmit: ready })}
-				<div
-					class="send-btn-offset"
-					role="presentation"
-					onpointerenter={() => {
-						if (ready) sendHovered = true;
-					}}
-					onpointerleave={() => (sendHovered = false)}
-				>
+				<div class="send-btn-offset">
 					<FdButton
-						type="submit"
+						type={isGenerating ? 'button' : 'submit'}
 						setting={sendBtnSetting}
-						disabled={!ready}
-						aria-label="메시지 전송"
+						disabled={!isGenerating && !ready}
+						onclick={isGenerating ? () => onStop?.() : undefined}
+						aria-label={isGenerating ? '답변 생성 중단' : '메시지 전송'}
+						title={isGenerating ? '답변 생성 중단' : '메시지 전송'}
 						class="chat-send-fd-btn"
 					>
-						<ArrowRightIcon size={17} strokeWidth={2.2} hovered={sendHovered && ready} />
+						<ChatSendStopIcon isStop={isGenerating} size={16} />
 					</FdButton>
 				</div>
 			{/snippet}
@@ -348,6 +368,42 @@
 </footer>
 
 <style>
+	.attachment-error-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin-bottom: 0.45rem;
+		padding: 0.45rem 0.75rem;
+		border-radius: 12px;
+		background: rgba(239, 68, 68, 0.16);
+		border: 1px solid rgba(248, 113, 113, 0.35);
+		color: #fecaca;
+		font-size: 0.75rem;
+		line-height: 1.35;
+		-webkit-backdrop-filter: blur(8px);
+		backdrop-filter: blur(8px);
+	}
+
+	.attachment-error-text {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.attachment-error-close {
+		border: none;
+		background: transparent;
+		color: inherit;
+		opacity: 0.75;
+		cursor: pointer;
+		padding: 0 2px;
+		font-size: 0.75rem;
+		line-height: 1;
+	}
+
+	.attachment-error-close:hover {
+		opacity: 1;
+	}
 	.chat-floating-deck {
 		position: absolute;
 		bottom: 0;
@@ -555,18 +611,33 @@
 	.drag-drop-overlay {
 		position: absolute;
 		inset: 0;
+		box-sizing: border-box;
 		border-radius: var(--bot-input-radius, 22px);
-		background: color-mix(in srgb, var(--surface-2) 92%, transparent);
-		-webkit-backdrop-filter: blur(8px);
-		backdrop-filter: blur(8px);
+		border: 1.5px dashed color-mix(in srgb, var(--white) 32%, transparent);
+		background: var(--ll-bg, var(--surface-dim));
 		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
+		gap: 4px;
+		z-index: 10;
+		pointer-events: none;
+	}
+
+	.drag-drop-title {
+		display: inline-flex;
+		align-items: center;
 		gap: 8px;
 		color: var(--white);
 		font-size: 0.85rem;
 		font-weight: var(--fw-semibold);
-		z-index: 10;
-		pointer-events: none;
+		line-height: 1.3;
+	}
+
+	.drag-drop-sub {
+		color: var(--muted);
+		font-size: 0.72rem;
+		font-weight: var(--fw-regular);
+		line-height: 1.3;
 	}
 </style>

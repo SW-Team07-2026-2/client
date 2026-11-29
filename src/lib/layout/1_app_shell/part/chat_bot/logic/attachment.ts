@@ -78,21 +78,26 @@ export function detectMediaCategory(file: File) {
 	return detectMediaCategoryFromMeta(file.name, file.type);
 }
 
-/** FileList / File[]를 검증 후 ChatAttachment[]로 변환 */
-export function createAttachmentsFromFiles(files: FileList | File[]): ChatAttachment[] {
+/** FileList / File[]를 검증 후 ChatAttachment[]로 변환 (오류는 콜백으로 전달) */
+export function createAttachmentsFromFiles(
+	files: FileList | File[],
+	onError?: (message: string) => void
+): ChatAttachment[] {
 	const newAttachments: ChatAttachment[] = [];
+	const errors: string[] = [];
+
 	for (const file of Array.from(files)) {
 		if (file.size > MAX_FILE_SIZE) {
-			alert(
-				`'${file.name}' 파일의 크기(${formatFileSize(file.size)})가 1MB를 초과하여 첨부할 수 없습니다.`
+			errors.push(
+				`'${file.name}' (${formatFileSize(file.size)})은(는) 최대 1MB를 초과하여 첨부할 수 없어요.`
 			);
 			continue;
 		}
 
 		const media = detectMediaCategory(file);
 		if (!media.isAllowed) {
-			alert(
-				`'${file.name}'은(는) 지원하지 않는 파일 형식입니다.\n이미지, 음원(MP3/WAV/OGG 등), 영상(MP4/MOV/WEBM 등), 문서(PDF/TXT/JSON/코드 등) 파일만 첨부할 수 있습니다.`
+			errors.push(
+				`'${file.name}'은(는) 지원하지 않는 형식이에요. (이미지·음원·영상·문서/코드 파일만 가능)`
 			);
 			continue;
 		}
@@ -111,6 +116,10 @@ export function createAttachmentsFromFiles(files: FileList | File[]): ChatAttach
 			isDocument: media.isDocument,
 			rawFile: file
 		});
+	}
+
+	if (errors.length > 0 && onError) {
+		onError(errors[0]);
 	}
 	return newAttachments;
 }

@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import { page } from '$app/state';
 import { api } from '#lib/auth';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { MEMBER_API } from '#lib/config/endpoints';
@@ -186,7 +187,9 @@ export class AlertController {
 
 		const href = resolveAlertHref(item);
 		if (href) {
-			await goto(href, { reset: false });
+			// 모바일 알림 오버레이(pushState '/alert')에서 이동 시 얕은 '/alert' 엔트리를 덮어써 유령 히스토리 방지
+			const fromMobileAlertOverlay = page.state.mobileOverlay === 'notifications';
+			await goto(href, { reset: false, replaceState: fromMobileAlertOverlay });
 		}
 	};
 

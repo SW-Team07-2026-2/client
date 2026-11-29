@@ -31,8 +31,6 @@
 
 	let backHovered = $state(false);
 	let shareHovered = $state(false);
-	/** PC에서만 다른 상세 페이지 복귀(Redo2)를 사용하며, 모바일은 항상 목록 복귀(ChevronLeft) 유지 */
-	let isReturnToPage = $derived(!mobile && (returnToPage ?? backLabel !== '목록으로'));
 </script>
 
 <!-- 4_category 상세 페이지 공용 상단 네비게이션 (아이콘 전용 이전 · 공유 버튼 + SVG 호버 애니메이션) -->
@@ -49,24 +47,7 @@
 		aria-label={backLabel}
 		title={backLabel}
 	>
-		{#if isReturnToPage}
-			<svg
-				width="22"
-				height="22"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
-			>
-				<g class="redo-group">
-					<path d="M13 20H9.5A5.5 5.5 0 0 1 4 14.5A5.5 5.5 0 0 1 9.5 9H20" />
-					<path d="m15 14 5-5-5-5" />
-				</g>
-			</svg>
-		{:else if mobile}
+		{#if mobile}
 			<ChevronLeftIcon size={24} hovered={backHovered} />
 		{:else}
 			<ArrowLeftIcon size={22} hovered={backHovered} />
@@ -160,28 +141,6 @@
 		border-radius: 8px;
 	}
 
-	/* 다른 페이지 복귀 Redo2 호버 애니메이션: rotate [0 -> 10deg -> 0] (0.6s ease-in-out) */
-	.redo-group {
-		transform-box: fill-box;
-		transform-origin: center;
-	}
-
-	.nav-icon-btn.is-back.is-hovered .redo-group {
-		animation: detail-redo-rotate 0.6s ease-in-out;
-	}
-
-	@keyframes detail-redo-rotate {
-		0% {
-			transform: rotate(0deg);
-		}
-		50% {
-			transform: rotate(10deg);
-		}
-		100% {
-			transform: rotate(0deg);
-		}
-	}
-
 	/* Share 호버 애니메이션: shaft pathLength [0 -> 1] (0.4s) + head scale [0.3 -> 1] (0.3s, delay 0.3s) */
 	.share-shaft {
 		stroke-dasharray: 1;
@@ -227,7 +186,6 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.nav-icon-btn.is-back.is-hovered .redo-group,
 		.nav-icon-btn.is-share.is-hovered .share-shaft,
 		.nav-icon-btn.is-share.is-hovered .share-head {
 			animation: none;

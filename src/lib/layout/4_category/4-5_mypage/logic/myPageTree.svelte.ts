@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { auth } from '#lib/auth/auth.svelte';
+import { canGoBackInApp } from '#lib/common/logic';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { toast } from '#lib/common/logic/toast.svelte';
 import {
@@ -136,6 +137,7 @@ export class MyPageTreeController {
 	/** 모바일 스택 패널에서 하위 섹션 화면으로 진입했는지 여부 */
 	narrowDetailOpen = $state(false);
 	loggingOut = $state(false);
+	private enteredSubFromHub = false;
 	readonly accountCtrl = new AccountPartController();
 	readonly collectionCtrl = new CollectionPartController();
 	readonly orderCtrl = new OrderPartController();
@@ -174,12 +176,16 @@ export class MyPageTreeController {
 		const normalized = normalizePathname(pathname);
 		const subKey = parseMyPageSubRoute(normalized);
 		if (subKey) {
+			if (options?.enteringFromOtherCategory) {
+				this.enteredSubFromHub = false;
+			}
 			this.activeSectionId = subKey;
 			this.narrowDetailOpen = true;
 			rememberedMobileSectionId = subKey;
 			return;
 		}
 		if (normalized === MYPAGE_ROUTE_PATH) {
+			this.enteredSubFromHub = false;
 			if (options?.mobile && options?.enteringFromOtherCategory && rememberedMobileSectionId) {
 				this.activeSectionId = rememberedMobileSectionId;
 				this.narrowDetailOpen = true;
@@ -206,12 +212,14 @@ export class MyPageTreeController {
 	};
 
 	selectSection = (sectionId: MyPageSectionId): void => {
+		const fromHub = normalizePathname(page.url.pathname) === MYPAGE_ROUTE_PATH;
 		this.activeSectionId = sectionId;
 		this.narrowDetailOpen = true;
 		rememberedMobileSectionId = sectionId;
 
 		const targetPath = MYPAGE_SUB_ROUTES[sectionId];
 		if (normalizePathname(page.url.pathname) !== targetPath) {
+			this.enteredSubFromHub = fromHub;
 			void goto(targetPath, { reset: false });
 		}
 	};
@@ -219,8 +227,14 @@ export class MyPageTreeController {
 	backToHub = (): void => {
 		this.narrowDetailOpen = false;
 		rememberedMobileSectionId = null;
+		const shouldPopToHub = this.enteredSubFromHub;
+		this.enteredSubFromHub = false;
 		if (normalizePathname(page.url.pathname) !== MYPAGE_ROUTE_PATH) {
-			void goto(MYPAGE_ROUTE_PATH, { reset: false });
+			if (shouldPopToHub && canGoBackInApp()) {
+				window.history.back();
+			} else {
+				void goto(MYPAGE_ROUTE_PATH, { reset: false, replaceState: true });
+			}
 		}
 	};
 

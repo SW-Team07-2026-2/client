@@ -31,9 +31,11 @@ export {
 	type DetailPhase
 } from './detailOverlayState.svelte';
 export {
-	navigateDetailToDetail,
+	canGoBackInApp,
 	closeDetailStage,
-	resolveMobilePopstateRedirect,
+	goBackOrFallback,
+	navigateDetailToDetail,
+	recordAppNavigation,
 	type CloseDetailStageOptions
 } from './detailNavigation';
 export {

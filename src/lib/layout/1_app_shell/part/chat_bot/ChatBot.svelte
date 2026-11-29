@@ -107,6 +107,13 @@
 		onScrollToBottom: scrollToBottom,
 		onBotStateChange: (next) => {
 			botState = next;
+		},
+		onOpenChange: (nextOpen) => {
+			if (!nextOpen) {
+				handleClose();
+			} else {
+				open = true;
+			}
 		}
 	});
 
@@ -288,7 +295,13 @@
 		class:is-keyboard-open={isMobileKeyboardOpen}
 		aria-label="{botName} 대화창"
 	>
-		<MbChatHeader {botName} onClose={handleClose} />
+		<MbChatHeader
+			{botName}
+			showClear={ctrl.canClearHistory}
+			isResetting={ctrl.isResetting}
+			onClear={() => ctrl.requestClearChatHistory(true)}
+			onClose={handleClose}
+		/>
 
 		<div class="embedded-chat-stage">
 			<PullToRefreshIndicator
@@ -314,20 +327,25 @@
 				disableTopFade={true}
 				isRefreshing={ctrl.isRefreshing}
 				onAction={ctrl.handleActionClick}
+				onRetry={ctrl.retryMessage}
 			/>
 
 			<MbChatInput
 				value={ctrl.inputText}
 				attachedFiles={ctrl.attachedFiles}
 				canSubmit={ctrl.canSubmit}
+				isGenerating={ctrl.isGenerating}
 				disabled={ctrl.isServiceUnavailable}
 				placeholder={ctrl.isServiceUnavailable ? '지금은 잠시 대화가 어려워요...' : undefined}
 				maxLength={ctrl.maxLength}
+				attachmentError={ctrl.attachmentError}
 				bind:inputEl={chatInputEl}
 				onChangeValue={ctrl.setInputText}
 				onAddFiles={ctrl.addFiles}
 				onRemoveAttachment={ctrl.removeAttachment}
+				onDismissError={ctrl.dismissAttachmentError}
 				onSend={handleSend}
+				onStop={ctrl.stopGeneration}
 				onClose={handleClose}
 				onHeightChange={handleInputDeckHeightChange}
 			/>
@@ -349,7 +367,10 @@
 				<PcChatHeader
 					{botName}
 					showRefresh={ctrl.hasErrorState}
+					showClear={ctrl.canClearHistory}
+					isResetting={ctrl.isResetting}
 					onRefresh={() => ctrl.refreshChatHistory(true)}
+					onClear={() => ctrl.requestClearChatHistory(true)}
 					onClose={handleClose}
 				/>
 
@@ -366,20 +387,25 @@
 					bottomInset={inputDeckHeight}
 					isRefreshing={ctrl.isRefreshing}
 					onAction={ctrl.handleActionClick}
+					onRetry={ctrl.retryMessage}
 				/>
 
 				<PcChatInput
 					value={ctrl.inputText}
 					attachedFiles={ctrl.attachedFiles}
 					canSubmit={ctrl.canSubmit}
+					isGenerating={ctrl.isGenerating}
 					disabled={ctrl.isServiceUnavailable}
 					placeholder={ctrl.isServiceUnavailable ? '지금은 잠시 대화가 어려워요...' : undefined}
 					maxLength={ctrl.maxLength}
+					attachmentError={ctrl.attachmentError}
 					bind:inputEl={chatInputEl}
 					onChangeValue={ctrl.setInputText}
 					onAddFiles={ctrl.addFiles}
 					onRemoveAttachment={ctrl.removeAttachment}
+					onDismissError={ctrl.dismissAttachmentError}
 					onSend={handleSend}
+					onStop={ctrl.stopGeneration}
 					onClose={handleClose}
 					onHeightChange={handleInputDeckHeightChange}
 				/>

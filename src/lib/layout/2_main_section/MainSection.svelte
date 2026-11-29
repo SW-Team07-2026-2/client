@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, type Snippet } from 'svelte';
-	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { detailOverlay, isMobile } from '#lib/common/logic';
-	import { resolveMobilePopstateRedirect } from '#lib/common/logic/detailNavigation';
 	import { ContentSection } from '../3_content_section';
 	import { syncDetailListFade } from '../3_content_section/logic/detailTransition';
 	import { setMainSectionContext } from './logic/context';
@@ -180,23 +179,6 @@
 	});
 
 	beforeNavigate((nav) => {
-		// 모바일 OS/브라우저 뒤로가기(popstate) 정책:
-		// - 상세 페이지 -> 현재 보고 있는 카테고리의 목록으로 복귀
-		// - 아티스트 외 목록/메인 탭 -> 아티스트 목록(`/artist`)으로 복귀
-		if (nav.type === 'popstate') {
-			const mobileRedirectTarget = resolveMobilePopstateRedirect(
-				nav.from?.url.pathname,
-				nav.to?.url.pathname
-			);
-			if (mobileRedirectTarget) {
-				nav.cancel();
-				setTimeout(() => {
-					void goto(mobileRedirectTarget, { reset: false, replaceState: true });
-				}, 0);
-				return;
-			}
-		}
-
 		ctrl.handleBeforeNavigate(
 			nav.from?.url.pathname,
 			nav.to?.url.pathname,

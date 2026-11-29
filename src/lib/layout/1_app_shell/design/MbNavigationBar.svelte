@@ -104,6 +104,7 @@
 					role="tab"
 					aria-selected={isActive}
 					aria-label={item.label}
+					data-ai-target="nav-{item.icon}"
 					class="mb-dock-btn mobile-dock-btn"
 					class:is-active={isActive}
 					onclick={(e) => scrub.handleButtonClick(e, item.value)}

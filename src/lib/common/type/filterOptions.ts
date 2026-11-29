@@ -25,6 +25,7 @@ export interface ContentFilterState {
 	concertTypes: string[];
 	forms: string[];
 	priceRange: [number, number] | null;
+	dateRange: [string, string] | null;
 	excludeSoldOut: boolean;
 	sort: string;
 }
@@ -41,6 +42,7 @@ export function createEmptyFilterSlice(): CategoryFilterSlice {
 		concertTypes: [],
 		forms: [],
 		priceRange: null,
+		dateRange: null,
 		excludeSoldOut: false
 	};
 }
@@ -64,6 +66,7 @@ export function cloneContentFilterState(
 		concertTypes: state.concertTypes ? [...state.concertTypes] : [],
 		forms: state.forms ? [...state.forms] : [],
 		priceRange: state.priceRange ? [state.priceRange[0], state.priceRange[1]] : null,
+		dateRange: state.dateRange ? [state.dateRange[0], state.dateRange[1]] : null,
 		excludeSoldOut: Boolean(state.excludeSoldOut),
 		sort: state.sort ?? ''
 	};
@@ -79,6 +82,7 @@ export function countActiveFilters(state: Partial<ContentFilterState>): number {
 		(state.concertTypes?.length ?? 0) +
 		(state.forms?.length ?? 0) +
 		(state.priceRange !== undefined && state.priceRange !== null ? 1 : 0) +
+		(state.dateRange !== undefined && state.dateRange !== null ? 1 : 0) +
 		(state.excludeSoldOut ? 1 : 0)
 	);
 }

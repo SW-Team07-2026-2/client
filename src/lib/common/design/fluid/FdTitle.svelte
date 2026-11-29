@@ -5,10 +5,6 @@
 	interface Props extends HTMLAttributes<HTMLElement> {
 		/** 이동할 링크 경로 (예: '/', '/home'). 지정 시 <a> 태그로 렌더링되며 SvelteKit SPA 네비게이션으로 동작 */
 		href?: string;
-		/** 클릭 시 페이지를 새로고침할지 여부 (레거시 지원용, href 사용 권장) */
-		reloadOnClick?: boolean;
-		/** reloadOnClick 별칭 */
-		reload?: boolean;
 		/** hover 시 해당 알파벳의 메타볼 연결이 끊어지고 LP판이 드러나는 효과 활성화 여부 (기본 true) */
 		disconnectOnHover?: boolean;
 		/** 클릭 시 해당 알파벳의 LP판 분리 상태를 토글할지 여부 (기본 true) */
@@ -27,8 +23,6 @@
 
 	let {
 		href,
-		reloadOnClick = false,
-		reload = false,
 		disconnectOnHover = true,
 		disconnectOnClick = true,
 		height,
@@ -675,11 +669,6 @@
 		const onClick = (e: MouseEvent) => {
 			onclick?.(e as MouseEvent & { currentTarget: EventTarget & HTMLElement });
 			if (e.defaultPrevented) return;
-
-			if (reloadOnClick || reload) {
-				window.location.reload();
-				return;
-			}
 
 			// 링크 이동 모드가 아닐 때 LP판 분리 토글 이스터에그 작동
 			if (!href && disconnectOnClick) {

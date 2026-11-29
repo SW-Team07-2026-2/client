@@ -12,7 +12,7 @@
 		MOBILE_NAV_ITEMS,
 		type MobileShellPane
 	} from './logic/appShell.svelte';
-	import { Bot, ChatBot, type BotState } from './part/chat_bot';
+	import { AiGhostCursor, aiUiDriver, Bot, ChatBot, type BotState } from './part/chat_bot';
 	import PcHeader from './design/PcHeader.svelte';
 	import MbHeader from './design/MbHeader.svelte';
 	import MbNavigationBar from './design/MbNavigationBar.svelte';
@@ -207,6 +207,7 @@
 				<button
 					type="button"
 					class="mb-actor-btn"
+					data-ai-target="nav-alert"
 					onclick={() => handleMobileBellActorClick(pane)}
 					aria-label={ctrl.hasUnreadAlert ? '읽지 않은 알림 있음' : '알림'}
 				>
@@ -242,6 +243,18 @@
 	{#if overlay}
 		{@render overlay()}
 	{/if}
+
+	<AiGhostCursor
+		visible={aiUiDriver.visible}
+		x={aiUiDriver.x}
+		y={aiUiDriver.y}
+		pressing={aiUiDriver.pressing}
+		caption={aiUiDriver.caption}
+		ripple={aiUiDriver.ripple}
+		highlightRect={aiUiDriver.highlightRect}
+		{mobile}
+		onStop={aiUiDriver.stop}
+	/>
 </div>
 
 <style>

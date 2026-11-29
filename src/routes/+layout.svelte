@@ -7,7 +7,7 @@
 	import AlertDialogViewport from '#lib/common/design/dialog/AlertDialogViewport.svelte';
 	import QrDialogViewport from '#lib/common/design/dialog/QrDialogViewport.svelte';
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
-	import { isMobile, useAnalytics } from '#lib/common/logic';
+	import { isMobile, recordAppNavigation, useAnalytics } from '#lib/common/logic';
 	import { isPaymentResultRoute } from '#lib/config/routes';
 	import {
 		LoadingSplash,
@@ -78,6 +78,9 @@
 	const LOGO_TRANSITION_PATHS = new Set(['/', '/welcome']);
 
 	onNavigate((navigation) => {
+		// 앱 내부 SPA 히스토리 깊이 기록 (공용 goBackOrFallback 기준)
+		recordAppNavigation(navigation.type, 'delta' in navigation ? navigation.delta : null);
+
 		// SPA 내부 이동이 한 번이라도 발생하면 이후 '/' 진입 시 초기 스플래시를 다시 띄우지 않음
 		(window as SplashWindow).__indigRootSplashDone = true;
 

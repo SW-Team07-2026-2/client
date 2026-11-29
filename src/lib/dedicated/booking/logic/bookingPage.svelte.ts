@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
+import { goBackOrFallback } from '#lib/common/logic';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { TOSS_CLIENT_KEY } from '#lib/config/pay';
 import { PAYMENT_FAIL_ROUTE_PATH, PAYMENT_SUCCESS_ROUTE_PATH } from '#lib/config/routes';
@@ -648,11 +649,8 @@ export class BookingPageController {
 	};
 
 	goBackToConcert = (): void => {
-		if (this.concertId !== null) {
-			void goto(`/concert/${this.concertId}`, { reset: false });
-		} else {
-			void goto('/concert', { reset: false });
-		}
+		const fallback = this.concertId !== null ? `/concert/${this.concertId}` : '/concert';
+		goBackOrFallback(fallback);
 	};
 
 	private async destroyTossWidgets(): Promise<void> {

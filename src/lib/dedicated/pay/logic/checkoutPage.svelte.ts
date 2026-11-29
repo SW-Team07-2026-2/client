@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
-import { toast } from '#lib/common/logic';
+import { goBackOrFallback, toast } from '#lib/common/logic';
 import {
 	SHIPPING_ADDRESS_DETAIL_MAX_LENGTH,
 	SHIPPING_PHONE_MAX_DIGITS,
@@ -381,11 +381,7 @@ export class CheckoutPageController {
 	};
 
 	goBack = (): void => {
-		if (typeof window !== 'undefined' && window.history.length > 1) {
-			window.history.back();
-			return;
-		}
-		void goto(CART_ROUTE_PATH, { reset: false });
+		goBackOrFallback(CART_ROUTE_PATH);
 	};
 
 	goToCart = (): void => {

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
-	import { isMobile } from '#lib/common/logic';
+	import { goBackOrFallback, isMobile } from '#lib/common/logic';
 	import PcAlertView from './design/pc/PcAlertView.svelte';
 	import { AlertController } from './logic/alert.svelte';
 
@@ -35,11 +34,7 @@
 	});
 
 	function handleBack() {
-		if (typeof window !== 'undefined' && window.history.length > 1) {
-			window.history.back();
-			return;
-		}
-		void goto('/artist', { replace: true });
+		goBackOrFallback('/artist');
 	}
 </script>
 

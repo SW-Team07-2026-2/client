@@ -151,10 +151,16 @@ function appendPriceParams(params: URLSearchParams, priceRange: [number, number]
 
 export function resolveCatalogEndpoint(
 	category: CatalogCategoryKey,
-	feedMode: CatalogFeedMode = 'all'
+	feedMode: CatalogFeedMode = 'all',
+	filterState?: Partial<ContentFilterState>
 ): string {
 	const target = CATALOG_ENDPOINTS[category];
-	return feedMode === 'follow' ? target.following : target.search;
+	if (feedMode === 'follow') return target.following;
+	// 공연 기간(from/to) 필터는 GET /api/concerts 엔드포인트에서 지원 (v2 명세서 §4-1)
+	if (category === 'concert' && filterState?.dateRange) {
+		return CONCERT_API.list;
+	}
+	return target.search;
 }
 
 export function buildCatalogQueryParams(opts: {
@@ -190,15 +196,23 @@ export function buildCatalogQueryParams(opts: {
 		appendCommaParam(params, 'composition', fs?.artistTypes ?? []);
 	} else if (opts.category === 'concert') {
 		const rawStatuses = fs?.statuses ?? [];
-		// 'CLOSED'만 선택(= '종료된 공연 포함' 토글 ON + 예매 상태 칩 미선택)이면 전체 상태 조회
+		// - 'CLOSED'만 선택(= '종료된 공연 포함' 토글 ON + 예매 상태 칩 미선택)이면 전체 상태 조회
+		// - 날짜 범위(from/to) 조회(/api/concerts)는 saleStatus 미전달 시 종료된 공연까지 포함하므로,
+		//   상태 미선택 기본값일 때 ON_SALE,SCHEDULED를 명시해 종료된 공연을 제외
 		const resolvedStatuses =
 			rawStatuses.length === 1 && rawStatuses[0] === 'CLOSED'
 				? ['ON_SALE', 'SCHEDULED', 'CLOSED']
-				: rawStatuses;
+				: rawStatuses.length === 0 && fs?.dateRange
+					? ['ON_SALE', 'SCHEDULED']
+					: rawStatuses;
 		appendCommaParam(params, 'saleStatus', resolvedStatuses);
 		appendCommaParam(params, 'type', fs?.concertTypes ?? []);
 		appendCommaParam(params, 'region', fs?.regions ?? []);
 		appendCommaParam(params, 'genre', genres);
+		if (fs?.dateRange) {
+			params.set('from', fs.dateRange[0]);
+			params.set('to', fs.dateRange[1]);
+		}
 	} else if (opts.category === 'album') {
 		appendCommaParam(params, 'format', fs?.forms ?? []);
 		appendPriceParams(params, fs?.priceRange ?? null);
@@ -235,7 +249,7 @@ export async function fetchCatalogPage<T, R = T>(opts: {
 	const safeSize = Math.min(50, Math.max(1, opts.pageSize ?? CATALOG_DEFAULT_PAGE_SIZE));
 	const endpoint =
 		opts.endpoint ??
-		resolveCatalogEndpoint(opts.category ?? 'artist', opts.feedMode ?? 'all');
+		resolveCatalogEndpoint(opts.category ?? 'artist', opts.feedMode ?? 'all', opts.filterState);
 
 	const params = opts.category
 		? buildCatalogQueryParams({

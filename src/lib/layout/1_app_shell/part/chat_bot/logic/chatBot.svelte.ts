@@ -1,16 +1,22 @@
-import { bgm } from '#lib/common/logic';
+import { page } from '$app/state';
+import { auth } from '#lib/auth';
+import { alertDialog, bgm, isMobile } from '#lib/common/logic';
 import { prefersReducedMotion } from '#lib/common/type/spring';
 import type { BotState } from '../design/Bot.svelte';
+import { aiUiDriver, type AiUiStep } from './aiUiDriver.svelte';
 import {
 	createAttachmentsFromFiles,
 	detectMediaCategoryFromMeta
 } from './attachment';
 import {
 	DEFAULT_CHAT_API_URL,
+	deleteChatHistory,
 	fetchChatHistory,
 	streamAIChat,
 	uploadChatFile,
 	type ChatActionPayload,
+	type ChatClientContext,
+	type ChatHistoryResponse,
 	type ChatUploadAttachment
 } from './chatStream';
 import type { AgentStep, ChatAttachment, ChatMessage } from './types';
@@ -37,6 +43,7 @@ const RETRY_DELAYS_MS = [1000, 1000, 3000, 5000, 10000, 60000] as const;
 const MAX_INPUT_LENGTH = 100;
 const TRANSIENT_AI_ERROR_MESSAGE =
 	'앗, 지금은 답변을 준비하는 데 잠시 문제가 생겼어요. 조금만 기다렸다가 다시 말씀해 주실래요?';
+const ABORTED_EMPTY_MESSAGE = '답변 생성을 중단했어요.';
 const SERVICE_UNAVAILABLE_MESSAGE =
 	'지금 딘디 서비스에 잠시 문제가 생겼어요. 빠르게 확인하고 돌아올 테니 조금만 기다려 주세요!';
 
@@ -87,8 +94,10 @@ export class ChatBotController {
 	isServiceUnavailable = $state(false);
 	serviceErrorStatus = $state<number | null>(null);
 	isRefreshing = $state(false);
+	isResetting = $state(false);
 	isGenerating = $state(false);
 	currentStatus = $state<string | null>(null);
+	attachmentError = $state<string | null>(null);
 	botState = $state<BotState>('idle');
 	dotCount = $state(1);
 
@@ -97,11 +106,13 @@ export class ChatBotController {
 	private apiUrl: string;
 	private callbacks: ChatBotControllerCallbacks;
 	private abortCtrl: AbortController | null = null;
+	private onAbortActiveStream: (() => void) | null = null;
 	private isLoadingHistory = false;
 	private retryAttempt = 0;
 	private retryTimer: ReturnType<typeof setTimeout> | null = null;
 	private happyTimer: ReturnType<typeof setTimeout> | null = null;
 	private dotTimer: ReturnType<typeof setInterval> | null = null;
+	private attachmentErrorTimer: ReturnType<typeof setTimeout> | null = null;
 	private streamRafId: number | null = null;
 
 	constructor(apiUrl = DEFAULT_CHAT_API_URL, callbacks: ChatBotControllerCallbacks = {}) {
@@ -124,7 +135,17 @@ export class ChatBotController {
 		return (
 			(this.inputText.trim().length > 0 || this.attachedFiles.length > 0) &&
 			!this.isGenerating &&
-			!this.isServiceUnavailable
+			!this.isServiceUnavailable &&
+			!this.isResetting
+		);
+	}
+
+	get canClearHistory(): boolean {
+		return (
+			!this.isGenerating &&
+			!this.isServiceUnavailable &&
+			!this.isResetting &&
+			this.messages.some((m) => m.role === 'user')
 		);
 	}
 
@@ -141,8 +162,31 @@ export class ChatBotController {
 		this.inputText = next.length > this.maxLength ? next.slice(0, this.maxLength) : next;
 	};
 
+	showAttachmentError = (message: string): void => {
+		this.clearAttachmentErrorTimer();
+		this.attachmentError = message;
+		this.attachmentErrorTimer = setTimeout(() => {
+			this.attachmentErrorTimer = null;
+			this.attachmentError = null;
+		}, 4500);
+	};
+
+	dismissAttachmentError = (): void => {
+		this.clearAttachmentErrorTimer();
+		this.attachmentError = null;
+	};
+
+	private clearAttachmentErrorTimer() {
+		if (this.attachmentErrorTimer) {
+			clearTimeout(this.attachmentErrorTimer);
+			this.attachmentErrorTimer = null;
+		}
+	}
+
 	addFiles = (files: FileList | File[]): void => {
-		const created = createAttachmentsFromFiles(files);
+		const created = createAttachmentsFromFiles(files, (errMsg) => {
+			this.showAttachmentError(errMsg);
+		});
 		if (created.length > 0) {
 			this.attachedFiles = [...this.attachedFiles, ...created];
 		}
@@ -260,6 +304,73 @@ export class ChatBotController {
 		void this.callbacks.onScrollToBottom?.();
 	}
 
+	private applyHistoryResponse(data: ChatHistoryResponse, isOpen = false) {
+		const wrappedResult = (data as unknown as { result?: { messages?: unknown[] } })?.result;
+		const rawMessages =
+			wrappedResult && Array.isArray(wrappedResult.messages)
+				? (wrappedResult.messages as Record<string, unknown>[])
+				: data && Array.isArray(data.messages)
+					? (data.messages as unknown as Record<string, unknown>[])
+					: [];
+
+		if (rawMessages.length > 0 || (data && Array.isArray(data.messages))) {
+			this.messages = rawMessages.map((m, mIdx) => {
+				const rawAttachments = Array.isArray(m.attachments) ? m.attachments : [];
+				const normalizedAttachments: ChatAttachment[] = rawAttachments.map(
+					(att: Record<string, unknown>, aIdx: number) => {
+						const fileName = String(att.name || att.file_name || '첨부파일');
+						const mediaType = String(att.type || att.media_type || '');
+						const fileUrl = String(att.url || att.file_uri || '');
+						const fileSize = typeof att.size === 'number' ? att.size : 0;
+						const media = detectMediaCategoryFromMeta(fileName, mediaType);
+
+						return {
+							id: String(att.id || `hist-att-${m.id || mIdx}-${aIdx}`),
+							name: fileName,
+							size: fileSize,
+							type: mediaType,
+							url: fileUrl,
+							file_uri: String(att.file_uri || fileUrl),
+							media_type: mediaType,
+							category: media.category,
+							isImage: media.isImage,
+							isAudio: media.isAudio,
+							isVideo: media.isVideo,
+							isDocument: media.isDocument
+						};
+					}
+				);
+
+				const rawRole = String(m.role || 'bot').toLowerCase();
+				const role: 'bot' | 'user' = rawRole === 'user' || rawRole === 'human' ? 'user' : 'bot';
+				const rawActions: ChatActionPayload[] | undefined =
+					Array.isArray(m.actions) && m.actions.length > 0
+						? (m.actions as ChatActionPayload[])
+						: m.action && typeof m.action === 'object'
+							? [m.action as ChatActionPayload]
+							: undefined;
+
+				return {
+					id: String(m.id || `hist-msg-${mIdx}`),
+					role,
+					text: String(m.text || m.content || ''),
+					action: rawActions?.[0] ?? null,
+					actions: rawActions,
+					attachments: normalizedAttachments,
+					isDone: true,
+					time: String(m.time || getCurrentTime())
+				};
+			});
+			this.hasTruncatedNotice = !!data.has_truncated;
+			this.hasInitiatedGreeting = true;
+			if (isOpen) {
+				void this.callbacks.onScrollToBottom?.(false);
+				setTimeout(() => void this.callbacks.onScrollToBottom?.(false), 80);
+				setTimeout(() => void this.callbacks.onScrollToBottom?.(false), 280);
+			}
+		}
+	}
+
 	async loadChatHistory(isOpen = false): Promise<void> {
 		if (this.isLoadingHistory) return;
 		this.isLoadingHistory = true;
@@ -274,63 +385,7 @@ export class ChatBotController {
 				this.setBotState('idle');
 			}
 
-			const wrappedResult = (data as unknown as { result?: { messages?: unknown[] } })?.result;
-			const rawMessages =
-				wrappedResult && Array.isArray(wrappedResult.messages)
-					? (wrappedResult.messages as Record<string, unknown>[])
-					: data && Array.isArray(data.messages)
-						? (data.messages as unknown as Record<string, unknown>[])
-						: [];
-
-			if (rawMessages.length > 0 || (data && Array.isArray(data.messages))) {
-				this.messages = rawMessages.map((m, mIdx) => {
-					const rawAttachments = Array.isArray(m.attachments) ? m.attachments : [];
-					const normalizedAttachments: ChatAttachment[] = rawAttachments.map(
-						(att: Record<string, unknown>, aIdx: number) => {
-							const fileName = String(att.name || att.file_name || '첨부파일');
-							const mediaType = String(att.type || att.media_type || '');
-							const fileUrl = String(att.url || att.file_uri || '');
-							const fileSize = typeof att.size === 'number' ? att.size : 0;
-							const media = detectMediaCategoryFromMeta(fileName, mediaType);
-
-							return {
-								id: String(att.id || `hist-att-${m.id || mIdx}-${aIdx}`),
-								name: fileName,
-								size: fileSize,
-								type: mediaType,
-								url: fileUrl,
-								file_uri: String(att.file_uri || fileUrl),
-								media_type: mediaType,
-								category: media.category,
-								isImage: media.isImage,
-								isAudio: media.isAudio,
-								isVideo: media.isVideo,
-								isDocument: media.isDocument
-							};
-						}
-					);
-
-					const rawRole = String(m.role || 'bot').toLowerCase();
-					const role: 'bot' | 'user' = rawRole === 'user' || rawRole === 'human' ? 'user' : 'bot';
-
-					return {
-						id: String(m.id || `hist-msg-${mIdx}`),
-						role,
-						text: String(m.text || m.content || ''),
-						action: (m.action as ChatActionPayload | null) || null,
-						attachments: normalizedAttachments,
-						isDone: true,
-						time: String(m.time || getCurrentTime())
-					};
-				});
-				this.hasTruncatedNotice = !!data.has_truncated;
-				this.hasInitiatedGreeting = true;
-				if (isOpen) {
-					void this.callbacks.onScrollToBottom?.(false);
-					setTimeout(() => void this.callbacks.onScrollToBottom?.(false), 80);
-					setTimeout(() => void this.callbacks.onScrollToBottom?.(false), 280);
-				}
-			}
+			this.applyHistoryResponse(data, isOpen);
 		} catch (err: unknown) {
 			const e = err as { message?: string; code?: string; status?: number };
 			console.warn('[ChatBot] 대화 기록 조회 실패:', e?.message, e?.code, e?.status);
@@ -363,17 +418,68 @@ export class ChatBotController {
 		}
 	};
 
+	requestClearChatHistory = async (isOpen = false): Promise<boolean> => {
+		if (!this.canClearHistory) return false;
+		const confirmed = await alertDialog.confirm({
+			title: '새 대화를 시작할까요?',
+			description: '현재 대화 기록이 초기화되고 처음부터 다시 대화를 시작합니다.',
+			confirmText: '초기화',
+			cancelText: '취소',
+			variant: 'danger',
+			closeOnOverlay: true
+		});
+		if (!confirmed) return false;
+		return this.clearChatHistory(isOpen);
+	};
+
 	async clearChatHistory(isOpen = false): Promise<boolean> {
+		if (this.isGenerating || this.isResetting) return false;
+		this.isResetting = true;
 		this.clearRetryTimer();
 		this.retryAttempt = 0;
-		this.messages = [];
-		this.hasTruncatedNotice = false;
-		this.hasInitiatedGreeting = false;
-		if (isOpen) {
-			await this.loadChatHistory(true);
+		this.dismissAttachmentError();
+
+		try {
+			const data = await deleteChatHistory(this.apiUrl);
+			this.isServiceUnavailable = false;
+			this.serviceErrorStatus = null;
+			this.hasTruncatedNotice = false;
+			this.applyHistoryResponse(data, isOpen);
+			this.triggerHappy(900);
+			return true;
+		} catch (err: unknown) {
+			console.warn('[ChatBot] 서버 대화 초기화 실패, 로컬 초기화로 대체:', err);
+			this.messages = [];
+			this.hasTruncatedNotice = false;
+			this.hasInitiatedGreeting = false;
+			if (isOpen) {
+				await this.loadChatHistory(true);
+			}
+			return false;
+		} finally {
+			this.isResetting = false;
 		}
-		return true;
 	}
+
+	stopGeneration = (): void => {
+		if (!this.isGenerating) return;
+		this.onAbortActiveStream?.();
+		this.abortCtrl?.abort();
+	};
+
+	retryMessage = async (botMsgId: string): Promise<void> => {
+		if (this.isGenerating || this.isServiceUnavailable) return;
+		const target = this.messages.find((m) => m.id === botMsgId);
+		if (!target?.retryPayload) return;
+
+		const { text, attachments } = target.retryPayload;
+		// 재시도 대상 메시지 및 연결된 실패 턴 정리
+		this.messages = this.messages.filter((m) => m.id !== botMsgId && !m.isTransientError);
+		if (attachments && attachments.length > 0) {
+			this.attachedFiles = [...attachments];
+		}
+		await this.sendMessage(text);
+	};
 
 	applyBgmAction = (action: ChatActionPayload): boolean => {
 		const actionName = String(action?.action ?? '').toLowerCase();
@@ -514,7 +620,12 @@ export class ChatBotController {
 		let displayedLen = 0;
 		let streamDone = false;
 		let streamErrored = false;
-		let pendingAction: ChatActionPayload | null = null;
+		let userAborted = false;
+		let doneStatus: string | null = null;
+		const uiControlState: { pending: { steps: AiUiStep[]; awaitResult: boolean } | null } = {
+			pending: null
+		};
+		const pendingActions: ChatActionPayload[] = [];
 		let resolveDrain: (() => void) | null = null;
 
 		const reducedMotion = prefersReducedMotion();
@@ -526,15 +637,79 @@ export class ChatBotController {
 			}
 			this.isGenerating = false;
 			this.setStatus(null);
-			finalizeBotSteps('done');
-			updateBotMessage((m) => ({
-				...m,
-				text: accumulatedText || m.text,
-				time: getCurrentTime(),
-				isDone: true,
-				action: pendingAction
-			}));
+			finalizeBotSteps(doneStatus === 'timeout' || doneStatus === 'limit_exceeded' ? 'error' : 'done');
+
+			const isEarlyStop = doneStatus === 'timeout' || doneStatus === 'limit_exceeded';
+			if (isEarlyStop) {
+				this.messages = this.messages.map((m) => {
+					if (m.id === userMsgId) {
+						return { ...m, isTransientError: true };
+					}
+					if (m.id === botMsgId) {
+						return {
+							...m,
+							text: accumulatedText || m.text,
+							time: getCurrentTime(),
+							isDone: true,
+							action: pendingActions[0] ?? null,
+							actions: pendingActions.length > 0 ? [...pendingActions] : undefined,
+							isTransientError: true,
+							isRetryable: true,
+							retryPayload: {
+								text,
+								attachments: currentAttachments.length > 0 ? currentAttachments : undefined
+							}
+						};
+					}
+					return m;
+				});
+			} else {
+				updateBotMessage((m) => ({
+					...m,
+					text: accumulatedText || m.text,
+					time: getCurrentTime(),
+					isDone: true,
+					action: pendingActions[0] ?? null,
+					actions: pendingActions.length > 0 ? [...pendingActions] : undefined
+				}));
+			}
 			void this.callbacks.onScrollToBottom?.();
+			resolveDrain?.();
+			resolveDrain = null;
+		};
+
+		this.onAbortActiveStream = () => {
+			userAborted = true;
+			streamErrored = true;
+			this.stopStreamPacer();
+			finalizeBotSteps('error');
+			const partialText = accumulatedText.trim();
+			this.messages = this.messages.map((m) => {
+				if (m.id === userMsgId && !partialText) {
+					return { ...m, isTransientError: true };
+				}
+				if (m.id === botMsgId) {
+					return {
+						...m,
+						text: partialText || ABORTED_EMPTY_MESSAGE,
+						time: getCurrentTime(),
+						isDone: true,
+						isAborted: true,
+						isTransientError: !partialText,
+						isRetryable: true,
+						retryPayload: {
+							text,
+							attachments: currentAttachments.length > 0 ? currentAttachments : undefined
+						}
+					};
+				}
+				return m;
+			});
+			this.isGenerating = false;
+			this.setStatus(null);
+			if (!this.isServiceUnavailable) {
+				this.setBotState('idle');
+			}
 			resolveDrain?.();
 			resolveDrain = null;
 		};
@@ -624,18 +799,26 @@ export class ChatBotController {
 				pushBotStep('답변을 생각하고 있어요', 'thinking');
 			}
 
-			await streamAIChat({
-				message: text,
-				attachments: uploadedAttachments.length > 0 ? uploadedAttachments : undefined,
-				apiUrl: this.apiUrl,
-				signal: this.abortCtrl.signal,
-				onStatus: (msg, statusType, tool, detail) => {
+			const buildClientContext = (): ChatClientContext => ({
+				nickname: auth.user?.nickname ?? null,
+				current_path: page.url?.pathname || '/',
+				device: isMobile.current ? 'mobile' : 'pc',
+				bgm_playing: bgm.isPlaying
+			});
+
+			const streamCallbacks = {
+				onStatus: (
+					msg: string,
+					statusType?: 'thinking' | 'tool_calling',
+					tool?: string,
+					detail?: string | string[]
+				) => {
 					this.setBotState('thinking');
 					this.setStatus(msg);
 					pushBotStep(msg, statusType ?? 'thinking', tool, detail);
 					void this.callbacks.onScrollToBottom?.();
 				},
-				onDelta: (chunk) => {
+				onDelta: (chunk: string) => {
 					if (this.currentStatus) this.setStatus(null);
 					finalizeBotSteps('done');
 					if (this.isServiceUnavailable) {
@@ -648,11 +831,29 @@ export class ChatBotController {
 					accumulatedText += chunk;
 					scheduleReveal();
 				},
-				onAction: (action) => {
+				onAction: (action: ChatActionPayload) => {
 					if (this.applyBgmAction(action)) return;
-					pendingAction = action;
+					if (action?.action === 'ui_sequence' && Array.isArray(action.steps)) {
+						uiControlState.pending = {
+							steps: action.steps as AiUiStep[],
+							awaitResult: Boolean(action.await_result)
+						};
+						return;
+					}
+					const sig = JSON.stringify(action);
+					if (!pendingActions.some((a) => JSON.stringify(a) === sig)) {
+						pendingActions.push(action);
+					}
 				},
-				onDone: () => {
+				onDone: (payload?: any) => {
+					if (userAborted) return;
+					doneStatus = typeof payload?.status === 'string' ? payload.status : null;
+					// 프론트 UI 조작 후 자동 결과 보고 대기 중이면 여기서 종료하지 않고 thinking 유지
+					if (doneStatus === 'awaiting_client_action' && uiControlState.pending) {
+						this.setBotState('thinking');
+						this.setStatus('화면을 직접 조작하고 있어요...');
+						return;
+					}
 					streamDone = true;
 					if (displayedLen >= accumulatedText.length || reducedMotion) {
 						finishDisplayedMessage();
@@ -660,7 +861,8 @@ export class ChatBotController {
 						scheduleReveal();
 					}
 				},
-				onError: (errMsg, errCode, status, isStreamError) => {
+				onError: (errMsg: string, errCode?: string, status?: number, isStreamError?: boolean) => {
+					if (userAborted) return;
 					streamErrored = true;
 					this.stopStreamPacer();
 					console.error('[ChatBot] 백엔드 오류:', errMsg, errCode, status, { isStreamError });
@@ -682,9 +884,6 @@ export class ChatBotController {
 						return;
 					}
 
-					// 서버 자체는 정상이나 AI/Gemini API 키·모델 오류 등으로 대화가 실패한 경우:
-					// 전체 에러 화면 대신 AI 발화 차례에만 안내 메시지를 표시하고,
-					// 다음 대화 시도 시 실패한 사용자 발화와 AI 안내 메시지를 함께 제거하도록 표시
 					this.isGenerating = false;
 					this.setStatus(null);
 					this.setBotState('idle');
@@ -700,17 +899,68 @@ export class ChatBotController {
 									: TRANSIENT_AI_ERROR_MESSAGE,
 								time: getCurrentTime(),
 								isDone: true,
-								isTransientError: true
+								isTransientError: true,
+								isRetryable: true,
+								retryPayload: {
+									text,
+									attachments: currentAttachments.length > 0 ? currentAttachments : undefined
+								}
 							};
 						}
 						return m;
 					});
 					void this.callbacks.onScrollToBottom?.();
 				}
+			};
+
+			await streamAIChat({
+				message: text,
+				attachments: uploadedAttachments.length > 0 ? uploadedAttachments : undefined,
+				clientContext: buildClientContext(),
+				apiUrl: this.apiUrl,
+				signal: this.abortCtrl.signal,
+				...streamCallbacks
 			});
 
+			// 프론트 UI 조작 실행 -> 완료/중단/실패 결과를 자동으로 서버에 보고하여 AI 마무리 답변 수신
+			if (uiControlState.pending && !streamErrored && !userAborted) {
+				const uiSeq = uiControlState.pending;
+				uiControlState.pending = null;
+
+				this.setBotState('thinking');
+				this.setStatus('화면을 직접 조작하고 있어요...');
+				const uiResult = await aiUiDriver.runSequence(uiSeq.steps, {
+					closeMobileChat: () => this.callbacks.onOpenChange?.(false)
+				});
+
+				if (uiSeq.awaitResult && !userAborted) {
+					doneStatus = null;
+					this.setBotState('thinking');
+					this.setStatus('조작 결과를 정리하고 있어요...');
+					pushBotStep(
+						uiResult.status === 'completed'
+							? '화면 조작 완료'
+							: uiResult.status === 'aborted'
+								? '화면 조작 중단됨'
+								: '화면 조작 일부 실패',
+						'tool_calling',
+						'control_ui',
+						uiResult.details
+					);
+
+					await streamAIChat({
+						message: '',
+						actionResult: uiResult,
+						clientContext: buildClientContext(),
+						apiUrl: this.apiUrl,
+						signal: this.abortCtrl.signal,
+						...streamCallbacks
+					});
+				}
+			}
+
 			// SSE가 먼저 종료되었더라도 남은 글자 타이핑 페이싱이 끝날 때까지 자연스럽게 대기
-			if (!streamErrored && displayedLen < accumulatedText.length && !reducedMotion) {
+			if (!streamErrored && !userAborted && displayedLen < accumulatedText.length && !reducedMotion) {
 				streamDone = true;
 				await new Promise<void>((resolve) => {
 					resolveDrain = resolve;
@@ -718,6 +968,9 @@ export class ChatBotController {
 				});
 			}
 		} catch (networkErr: unknown) {
+			if (userAborted) {
+				return true;
+			}
 			streamErrored = true;
 			this.stopStreamPacer();
 			const err = networkErr as { message?: string; code?: string; status?: number };
@@ -741,6 +994,7 @@ export class ChatBotController {
 				typeof err?.status === 'number' ? err.status : null
 			);
 		} finally {
+			this.onAbortActiveStream = null;
 			this.stopStreamPacer();
 			this.isGenerating = false;
 			this.setStatus(null);
@@ -763,8 +1017,10 @@ export class ChatBotController {
 	cleanup() {
 		this.clearRetryTimer();
 		this.clearHappyTimer();
+		this.clearAttachmentErrorTimer();
 		this.stopDotAnimation();
 		this.stopStreamPacer();
+		this.onAbortActiveStream = null;
 		this.abortCtrl?.abort();
 		this.abortCtrl = null;
 	}

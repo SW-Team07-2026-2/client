@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { fade } from 'svelte/transition';
 	import type { ContentFilterState } from '#lib/common/type/filterOptions';
+	import DateRangePart from '../part/filter_part/DateRangePart.svelte';
 	import FilterChipPart from '../part/filter_part/FilterChipPart.svelte';
 	import FilterTogglePart from '../part/filter_part/FilterTogglePart.svelte';
 	import PriceRangePart from '../part/filter_part/PriceRangePart.svelte';
@@ -81,6 +82,11 @@
 					onchange={(artistTypes) => patch({ artistTypes })}
 				/>
 			{:else if category === 'concert'}
+				<DateRangePart
+					value={filterState.dateRange}
+					paused={!open}
+					onchange={(dateRange) => patch({ dateRange })}
+				/>
 				<FilterChipPart
 					title="장르"
 					items={CATEGORY_FILTER_OPTIONS.genres}
@@ -194,7 +200,7 @@
 		align-items: center;
 		justify-content: flex-end;
 		min-height: 42px;
-		padding: 0.55rem var(--content-padding-x-mobile) 0.7rem;
+		padding: 0.55rem var(--content-padding-x-mobile) 0.15rem;
 		box-sizing: content-box;
 	}
 
@@ -231,12 +237,14 @@
 		width: 100%;
 		overflow-x: hidden;
 		overflow-y: auto;
-		padding: 0.25rem var(--content-padding-x-mobile)
+		padding: 0.9rem var(--content-padding-x-mobile)
 			calc(1.5rem + env(safe-area-inset-bottom, 0px));
 		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
 		gap: 0.9rem;
 		overscroll-behavior: contain;
+		-webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 20px, #000 100%);
+		mask-image: linear-gradient(to bottom, transparent 0px, #000 20px, #000 100%);
 	}
 </style>

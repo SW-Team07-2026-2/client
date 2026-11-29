@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
-import { cartState, toast } from '#lib/common/logic';
+import { cartState, goBackOrFallback, toast } from '#lib/common/logic';
 import { CART_MAX_QTY_PER_OPTION } from '#lib/config/pay';
 import { CHECKOUT_ROUTE_PATH } from '#lib/config/routes';
 import { saveCheckoutDraft } from './checkoutDraft';
@@ -213,11 +213,7 @@ export class CartPageController {
 	};
 
 	goBack = (): void => {
-		if (typeof window !== 'undefined' && window.history.length > 1) {
-			window.history.back();
-			return;
-		}
-		void goto('/artist', { reset: false });
+		goBackOrFallback('/artist');
 	};
 
 	goToCatalog = (): void => {
