@@ -1,12 +1,9 @@
 <script lang="ts">
-	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
-	import { ArrowLeftIcon, RefreshCcwIcon, TicketIcon } from '#lib/common/design/icon';
-	import { Tabs, TabsList, TabsTrigger } from '#lib/common/design/tabs';
+	import DetailTopNav from '#lib/common/design/DetailTopNav.svelte';
+	import { TicketIcon } from '#lib/common/design/icon';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import {
-		formatBookingPrice,
 		formatBookingSessionDate,
-		formatSelectedSeatLabel,
 		formatTimerSeconds
 	} from '../logic/bookingPage.svelte';
 	import type {
@@ -15,13 +12,12 @@
 		BookingFlowPhase,
 		ConcertBookingSession,
 		QueueStatusDto,
-		SeatFloorDto,
 		SeatMapDto,
-		SeatNodeDto,
 		SelectedSeatItem
 	} from '../logic/types';
 	import BookingPaymentStep from './part/BookingPaymentStep.svelte';
 	import BookingQueueStep from './part/BookingQueueStep.svelte';
+	import BookingSeatStep from './part/BookingSeatStep.svelte';
 
 	interface Props {
 		mobile: boolean;
@@ -128,352 +124,171 @@
 		textColor: 'var(--muted)'
 	});
 
-	const activeFloor = $derived.by<SeatFloorDto | null>(() => {
-		const floors = seatMap?.floors ?? [];
-		if (floors.length === 0) return null;
-		return floors.find((f) => String(f.id) === activeFloorId) ?? floors[0];
-	});
-
+	const isGlassPhase = $derived(phase === 'loading' || phase === 'queue');
 	const canSubmitSeats = $derived(selectedSeats.length > 0 && !isCreatingBooking);
 	const canSubmitPayment = $derived(
 		Boolean(pendingBooking) && isWidgetReady && !isRequestingPayment && remainingSec !== 0
 	);
-
-	function groupSeatsByRow(seats: readonly SeatNodeDto[]): Array<{ row: string; seats: SeatNodeDto[] }> {
-		const map = new Map<string, SeatNodeDto[]>();
-		for (const seat of seats) {
-			const rowKey = String(seat.row ?? '').trim() || '-';
-			const list = map.get(rowKey);
-			if (list) list.push(seat);
-			else map.set(rowKey, [seat]);
-		}
-		return Array.from(map.entries())
-			.sort(([a], [b]) => a.localeCompare(b, 'ko', { numeric: true }))
-			.map(([row, list]) => ({
-				row,
-				seats: [...list].sort((a, b) =>
-					String(a.number).localeCompare(String(b.number), 'ko', { numeric: true })
-				)
-			}));
-	}
 </script>
 
-<!-- 콘서트 예매 전용 뷰 (대기열 · 좌석 선택 · 토스 결제, 순수 렌더링) -->
-<div class="booking-page" class:is-mobile={mobile}>
-	<!-- 상단 헤더 바 -->
-	<header class="booking-header">
-		<button type="button" class="back-btn" onclick={onGoBack} aria-label="공연 상세로 돌아가기">
-			<ArrowLeftIcon size={18} />
-			<span>공연 상세</span>
-		</button>
+<!-- 콘서트 예매 전용 풀스크린 오버레이 (AppShell overlay 연결 · 대기열 반투명 블러 -> 본단계 검정 전환 · 순수 렌더링) -->
+<div
+	class="booking-overlay"
+	class:is-mobile={mobile}
+	class:is-glass={isGlassPhase}
+	role="dialog"
+	aria-modal="true"
+	aria-label={concert?.title ? `${concert.title} 예매` : '공연 예매'}
+>
+	<div class="booking-container">
+		<!-- 예매 전용 풀스크린 패널 기본 상단 이전 화살표 (대기열 포함 전 단계 공통) -->
+		<DetailTopNav {mobile} backLabel="이전" returnToPage={false} onBack={onGoBack} />
 
-		<div class="header-meta">
-			{#if concert}
-				<h1 class="header-title">{concert.title}</h1>
-				<p class="header-sub">
-					<span>{formatBookingSessionDate(selectedSession?.startsAt || concert.startsAt)}</span>
-					{#if concert.venueName}
-						<span class="dot-sep" aria-hidden="true">·</span>
-						<span>{concert.venueName}</span>
+		{#if !isGlassPhase && phase !== 'error'}
+			<header class="booking-header">
+				<div class="header-meta">
+					{#if concert}
+						<h1 class="header-title">{concert.title}</h1>
+						<p class="header-sub">
+							<span>{formatBookingSessionDate(selectedSession?.startsAt || concert.startsAt)}</span>
+							{#if concert.venueName}
+								<span class="dot-sep" aria-hidden="true">·</span>
+								<span>{concert.venueName}</span>
+							{/if}
+						</p>
 					{/if}
-				</p>
-			{/if}
-		</div>
+				</div>
 
-		{#if remainingSec !== null && (phase === 'seats' || phase === 'payment')}
-			<div class="timer-pill" class:is-urgent={remainingSec <= 60}>
-				<span class="timer-label">남은 시간</span>
-				<strong class="timer-val">{formatTimerSeconds(remainingSec)}</strong>
-			</div>
+				{#if remainingSec !== null && (phase === 'seats' || phase === 'payment')}
+					<div class="timer-pill" class:is-urgent={remainingSec <= 60}>
+						<span class="timer-label">남은 시간</span>
+						<strong class="timer-val">{formatTimerSeconds(remainingSec)}</strong>
+					</div>
+				{/if}
+			</header>
 		{/if}
-	</header>
 
-	<!-- 단계 표시 -->
-	{#if phase !== 'loading' && phase !== 'error'}
-		<ol class="step-bar" aria-label="예매 진행 단계">
-			{#if concert?.queueEnabled}
-				<li class="step-item" class:is-active={phase === 'queue'} class:is-done={phase === 'seats' || phase === 'payment'}>
-					<span class="step-num">1</span>
-					<span>대기열</span>
-				</li>
-			{/if}
-			<li class="step-item" class:is-active={phase === 'seats'} class:is-done={phase === 'payment'}>
-				<span class="step-num">{concert?.queueEnabled ? 2 : 1}</span>
-				<span>좌석 선택</span>
-			</li>
-			<li class="step-item" class:is-active={phase === 'payment'}>
-				<span class="step-num">{concert?.queueEnabled ? 3 : 2}</span>
-				<span>결제</span>
-			</li>
-		</ol>
-	{/if}
-
-	<!-- 본문 단계별 렌더링 -->
-	{#if phase === 'loading'}
-		<div class="center-card">
-			<p class="center-title">예매 정보를 준비하는 중입니다...</p>
-		</div>
-	{:else if phase === 'error'}
-		<div class="center-card" role="alert">
-			<span class="center-icon" aria-hidden="true">
-				<TicketIcon size={24} strokeWidth={1.7} />
-			</span>
-			<p class="center-title">{errorMessage || '예매를 진행할 수 없습니다.'}</p>
-			<button type="button" class="soft-btn" onclick={onGoBack}>공연으로 돌아가기</button>
-		</div>
-	{:else if phase === 'queue'}
-		<BookingQueueStep {queueStatus} {onGoBack} />
-	{:else if phase === 'seats'}
-		<div class="seats-layout">
-			<div class="seats-stage-col">
-				<!-- 다회차 공연 회차 전환 바 -->
-				{#if concert && concert.sessions.length > 1}
-					<div class="session-bar" role="radiogroup" aria-label="회차 변경">
-						{#each concert.sessions as sess, idx (sess.id)}
-							<button
-								type="button"
-								role="radio"
-								class="session-pill"
-								class:is-selected={selectedSessionId === sess.id}
-								aria-checked={selectedSessionId === sess.id}
-								disabled={sess.isClosed}
-								onclick={() => onChangeSession(sess.id)}
-							>
-								<span>{idx + 1}회차</span>
-								<span>{formatBookingSessionDate(sess.startsAt)}</span>
-								{#if sess.isClosed}
-									<span class="closed-tag">마감</span>
-								{/if}
-							</button>
-						{/each}
-					</div>
-				{/if}
-
-				<!-- 층 탭 & 새로고침 -->
-				<div class="seat-toolbar">
-					{#if seatMap && seatMap.floors.length > 1}
-						<Tabs value={activeFloorId} onValueChange={onSelectFloor}>
-							<TabsList ariaLabel="층 선택">
-								{#each seatMap.floors as floor (floor.id)}
-									<TabsTrigger value={String(floor.id)}>{floor.name}</TabsTrigger>
-								{/each}
-							</TabsList>
-						</Tabs>
-					{:else if activeFloor}
-						<span class="floor-single-label">{activeFloor.name}</span>
-					{/if}
-
-					<div class="toolbar-right">
-						{#if seatMap}
-							<span class="avail-count">
-								잔여 <strong>{seatMap.available}</strong> / {seatMap.total}석
-							</span>
-						{/if}
-						<button
-							type="button"
-							class="refresh-seats-btn"
-							disabled={isLoadingSeats}
-							onclick={onRefreshSeats}
-						>
-							<RefreshCcwIcon size={14} />
-							<span>새로고침</span>
-						</button>
-					</div>
-				</div>
-
-				<!-- 범례 -->
-				<div class="seat-legend" aria-label="좌석 상태 안내">
-					<span class="legend-item">
-						<i class="legend-dot is-avail"></i>선택 가능
-					</span>
-					<span class="legend-item">
-						<i class="legend-dot is-selected"></i>선택됨
-					</span>
-					<span class="legend-item">
-						<i class="legend-dot is-taken"></i>예매 불가
-					</span>
-				</div>
-
-				<!-- 무대 & 좌석 배치 -->
-				<div class="seat-map-surface">
-					<div class="stage-bar" aria-hidden="true">STAGE</div>
-
-					{#if isLoadingSeats && !seatMap}
-						<p class="map-empty">좌석 배치도를 불러오는 중입니다...</p>
-					{:else if !activeFloor || activeFloor.sections.length === 0}
-						<p class="map-empty">표시할 좌석 정보가 없습니다.</p>
-					{:else}
-						<div class="sections-grid">
-							{#each activeFloor.sections as section (section.id)}
-								{@const rows = groupSeatsByRow(section.seats)}
-								<div class="section-box">
-									<div class="section-box-head">
-										<h3 class="section-name">{section.name}구역</h3>
-										<span class="section-avail">
-											잔여 {section.seats.filter((s) => s.status === 'AVAILABLE').length}석
-										</span>
-									</div>
-
-									<div class="seat-rows">
-										{#each rows as rowGroup (rowGroup.row)}
-											<div class="seat-row">
-												<span class="row-label">{rowGroup.row}</span>
-												<div class="row-seats">
-													{#each rowGroup.seats as seat (seat.id)}
-														{@const isAvail = seat.status === 'AVAILABLE'}
-														{@const isPicked = selectedSeatIds.has(seat.id)}
-														<button
-															type="button"
-															class="seat-btn"
-															class:is-available={isAvail}
-															class:is-selected={isPicked}
-															class:is-taken={!isAvail}
-															disabled={!isAvail}
-															aria-pressed={isPicked}
-															title={`${activeFloor.name} ${section.name}구역 ${seat.row}열 ${seat.number}번 · ${formatBookingPrice(seat.price)}`}
-															onclick={() =>
-																onToggleSeat({
-																	id: seat.id,
-																	floorName: activeFloor.name,
-																	sectionName: section.name,
-																	row: seat.row,
-																	number: seat.number,
-																	price: seat.price
-																})}
-														>
-															{seat.number}
-														</button>
-													{/each}
-												</div>
-											</div>
-										{/each}
-									</div>
-								</div>
-							{/each}
-						</div>
-					{/if}
-				</div>
+		<!-- 본문 단계별 컴포넌트 렌더링 -->
+		{#if phase === 'loading'}
+			<div class="center-card">
+				<p class="center-title">예매 정보를 준비하는 중입니다...</p>
 			</div>
-
-			<!-- 우측(PC) / 하단(모바일) 선택 좌석 요약 -->
-			<aside class="summary-panel" aria-label="선택한 좌석">
-				<div class="summary-head">
-					<h2 class="summary-heading">선택한 좌석</h2>
-					<span class="summary-quota">{selectedSeats.length} / {maxSeats}매</span>
-				</div>
-
-				{#if selectedSeats.length === 0}
-					<p class="summary-empty">좌석 배치도에서 원하는 좌석을 선택해 주세요.</p>
-				{:else}
-					<ul class="picked-list">
-						{#each selectedSeats as seat (seat.id)}
-							<li class="picked-item">
-								<span class="picked-label">{formatSelectedSeatLabel(seat)}</span>
-								<span class="picked-right">
-									<span class="picked-price">{formatBookingPrice(seat.price)}</span>
-									<button
-										type="button"
-										class="picked-remove-btn"
-										aria-label="{formatSelectedSeatLabel(seat)} 선택 해제"
-										onclick={() => onRemoveSeat(seat.id)}
-									>
-										×
-									</button>
-								</span>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-
-				<div class="summary-total-row">
-					<span>총 결제 금액</span>
-					<strong class="summary-total-val">{formatBookingPrice(totalPrice)}</strong>
-				</div>
-
-				<FdButton
-					type="button"
-					fullWidth
-					setting={canSubmitSeats ? PRIMARY_BTN_SETTING : DISABLED_BTN_SETTING}
-					disabled={!canSubmitSeats}
-					class="booking-primary-fd-btn"
-					onclick={onCreateBooking}
-				>
-					{#if isCreatingBooking}
-						좌석 선점 중...
-					{:else}
-						좌석 선택 완료 · 결제하기
-					{/if}
-				</FdButton>
-			</aside>
-		</div>
-	{:else if phase === 'payment'}
-		<BookingPaymentStep
-			{mobile}
-			{selectedSeats}
-			{totalPrice}
-			{isCancellingHold}
-			{isMountingWidget}
-			{widgetError}
-			{isRequestingPayment}
-			{canSubmitPayment}
-			primaryBtnSetting={PRIMARY_BTN_SETTING}
-			disabledBtnSetting={DISABLED_BTN_SETTING}
-			{onReturnToSeats}
-			{onRetryWidget}
-			{onRequestPayment}
-		/>
-	{/if}
+		{:else if phase === 'error'}
+			<div class="center-card" role="alert">
+				<span class="center-icon" aria-hidden="true">
+					<TicketIcon size={24} strokeWidth={1.7} />
+				</span>
+				<p class="center-title">{errorMessage || '예매를 진행할 수 없습니다.'}</p>
+				<button type="button" class="soft-btn" onclick={onGoBack}>공연으로 돌아가기</button>
+			</div>
+		{:else if phase === 'queue'}
+			<BookingQueueStep {queueStatus} />
+		{:else if phase === 'seats'}
+			<BookingSeatStep
+				{mobile}
+				{concert}
+				{selectedSessionId}
+				{seatMap}
+				{isLoadingSeats}
+				{activeFloorId}
+				{selectedSeats}
+				{selectedSeatIds}
+				{maxSeats}
+				{totalPrice}
+				{isCreatingBooking}
+				{canSubmitSeats}
+				primaryBtnSetting={PRIMARY_BTN_SETTING}
+				disabledBtnSetting={DISABLED_BTN_SETTING}
+				{onSelectFloor}
+				{onChangeSession}
+				{onToggleSeat}
+				{onRemoveSeat}
+				{onRefreshSeats}
+				{onCreateBooking}
+			/>
+		{:else if phase === 'payment'}
+			<BookingPaymentStep
+				{mobile}
+				{selectedSeats}
+				{totalPrice}
+				{isCancellingHold}
+				{isMountingWidget}
+				{widgetError}
+				{isRequestingPayment}
+				{canSubmitPayment}
+				primaryBtnSetting={PRIMARY_BTN_SETTING}
+				disabledBtnSetting={DISABLED_BTN_SETTING}
+				{onReturnToSeats}
+				{onRetryWidget}
+				{onRequestPayment}
+			/>
+		{/if}
+	</div>
 </div>
 
 <style>
-	.booking-page {
-		width: 100%;
-		max-width: 1120px;
-		margin: 0 auto;
-		padding: 1.5rem 1.25rem 4rem;
-		display: flex;
-		flex-direction: column;
-		gap: 1.5rem;
+	@keyframes booking-fade-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 
-	.booking-page.is-mobile {
-		padding: 1rem 1rem 3rem;
-		gap: 1.15rem;
+	.booking-overlay {
+		position: fixed;
+		inset: 0;
+		z-index: 95;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		background: var(--bg);
+		-webkit-backdrop-filter: blur(0px);
+		backdrop-filter: blur(0px);
+		color: var(--fg);
+		box-sizing: border-box;
+		container-type: inline-size;
+		container-name: booking-flow;
+		animation: booking-fade-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+		transition:
+			background-color 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+			-webkit-backdrop-filter 0.36s ease,
+			backdrop-filter 0.36s ease;
+	}
+
+	.booking-overlay.is-glass {
+		background: var(--glass-bg);
+		-webkit-backdrop-filter: var(--glass-filter-2);
+		backdrop-filter: var(--glass-filter-2);
+	}
+
+	.booking-container {
+		width: 100%;
+		min-height: 100dvh;
+		max-width: var(--content-max-width);
+		margin: 0 auto;
+		padding: max(1.5rem, env(safe-area-inset-top, 0px)) var(--content-padding-x)
+			max(4.5rem, calc(2rem + env(safe-area-inset-bottom, 0px)));
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+	}
+
+	.booking-overlay.is-mobile .booking-container {
+		padding: max(0.75rem, env(safe-area-inset-top, 0px)) var(--content-padding-x-mobile)
+			max(3rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)));
+		gap: 1rem;
 	}
 
 	/* ── 헤더 ── */
 	.booking-header {
 		display: flex;
-		align-items: center;
+		align-items: flex-end;
+		justify-content: space-between;
 		gap: 1rem;
 		flex-wrap: wrap;
-		padding-bottom: 1rem;
-		border-bottom: var(--thin-border);
-	}
-
-	.back-btn {
-		height: 36px;
-		padding: 0 0.75rem;
-		border: var(--thin-border);
-		border-radius: 10px;
-		background: transparent;
-		color: var(--white-2);
-		font: inherit;
-		font-size: 0.84rem;
-		font-weight: var(--fw-medium);
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-		cursor: pointer;
-		flex-shrink: 0;
-		transition:
-			background-color 0.15s ease,
-			color 0.15s ease;
-	}
-
-	.back-btn:hover {
-		background: var(--surface);
-		color: var(--white);
+		margin-bottom: 0.25rem;
 	}
 
 	.header-meta {
@@ -481,15 +296,15 @@
 		min-width: 180px;
 		display: flex;
 		flex-direction: column;
-		gap: 0.2rem;
+		gap: 0.3rem;
 	}
 
 	.header-title {
 		margin: 0;
-		font-size: 1.15rem;
-		font-weight: var(--fw-bold);
+		font-size: clamp(1.4rem, 2.4cqi, 1.95rem);
+		font-weight: var(--fw-extrabold);
 		color: var(--white);
-		letter-spacing: -0.02em;
+		letter-spacing: -0.03em;
 	}
 
 	.header-sub {
@@ -539,57 +354,13 @@
 		color: inherit;
 	}
 
-	/* ── 스텝 바 ── */
-	.step-bar {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		align-items: center;
-		gap: 0.9rem;
-		flex-wrap: wrap;
-	}
-
-	.step-item {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.42rem;
-		font-size: 0.82rem;
-		color: var(--muted);
-	}
-
-	.step-item.is-active {
-		color: var(--white);
-		font-weight: var(--fw-semibold);
-	}
-
-	.step-item.is-done {
-		color: var(--white-2);
-	}
-
-	.step-num {
-		width: 22px;
-		height: 22px;
-		border-radius: 999px;
-		background: var(--surface-2);
-		color: var(--muted);
-		font-size: 0.74rem;
-		font-weight: var(--fw-bold);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.step-item.is-active .step-num {
-		background: var(--white);
-		color: var(--bg);
-	}
-
-	/* ── 중앙 카드 (로딩 · 에러 · 대기열) ── */
+	/* ── 중앙 카드 (로딩 · 에러) ── */
 	.center-card {
+		margin: auto 0;
 		padding: 3.25rem 1.5rem;
 		border-radius: 18px;
-		background: var(--surface);
+		background: color-mix(in srgb, var(--surface) 78%, transparent);
+		border: var(--thin-border);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -600,9 +371,9 @@
 	.center-icon {
 		width: 48px;
 		height: 48px;
-		border-radius: 999px;
+		border-radius: 14px;
 		background: var(--surface-2);
-		color: var(--muted);
+		color: var(--white-2);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -613,405 +384,6 @@
 		font-size: 1rem;
 		font-weight: var(--fw-semibold);
 		color: var(--white);
-	}
-
-	/* ── 좌석 선택 레이아웃 ── */
-	.seats-layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 320px;
-		gap: 1.5rem;
-		align-items: start;
-	}
-
-	.booking-page.is-mobile .seats-layout {
-		grid-template-columns: 1fr;
-	}
-
-	.seats-stage-col {
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-
-	.session-bar {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.45rem;
-	}
-
-	.session-pill {
-		padding: 0.45rem 0.78rem;
-		border: var(--thin-border);
-		border-radius: 10px;
-		background: var(--surface);
-		color: var(--fg);
-		font: inherit;
-		font-size: 0.8rem;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		cursor: pointer;
-	}
-
-	.session-pill.is-selected {
-		background: var(--white);
-		border-color: var(--white);
-		color: var(--bg);
-		font-weight: var(--fw-semibold);
-	}
-
-	.session-pill:disabled {
-		opacity: 0.42;
-		cursor: not-allowed;
-	}
-
-	.closed-tag {
-		font-size: 0.7rem;
-		opacity: 0.8;
-	}
-
-	.seat-toolbar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 0.75rem;
-	}
-
-	.floor-single-label {
-		font-size: 0.92rem;
-		font-weight: var(--fw-semibold);
-		color: var(--white);
-	}
-
-	.toolbar-right {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.75rem;
-		margin-left: auto;
-	}
-
-	.avail-count {
-		font-size: 0.82rem;
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.avail-count strong {
-		color: var(--white);
-	}
-
-	.refresh-seats-btn {
-		height: 32px;
-		padding: 0 0.7rem;
-		border: var(--thin-border);
-		border-radius: 9px;
-		background: transparent;
-		color: var(--white-2);
-		font: inherit;
-		font-size: 0.78rem;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-		cursor: pointer;
-	}
-
-	.refresh-seats-btn:hover:not(:disabled) {
-		background: var(--surface);
-		color: var(--white);
-	}
-
-	.seat-legend {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		font-size: 0.78rem;
-		color: var(--muted);
-	}
-
-	.legend-item {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.38rem;
-	}
-
-	.legend-dot {
-		width: 12px;
-		height: 12px;
-		border-radius: 4px;
-		display: inline-block;
-	}
-
-	.legend-dot.is-avail {
-		background: var(--surface-3);
-		border: 1px solid color-mix(in srgb, var(--white) 25%, transparent);
-	}
-
-	.legend-dot.is-selected {
-		background: var(--white);
-	}
-
-	.legend-dot.is-taken {
-		background: var(--surface-dim);
-		opacity: 0.45;
-	}
-
-	.seat-map-surface {
-		padding: 1.25rem;
-		border-radius: 16px;
-		background: var(--surface);
-		display: flex;
-		flex-direction: column;
-		gap: 1.25rem;
-	}
-
-	.stage-bar {
-		width: min(360px, 100%);
-		margin: 0 auto;
-		padding: 0.5rem 1rem;
-		border-radius: 999px;
-		background: var(--surface-2);
-		color: var(--muted);
-		font-size: 0.76rem;
-		font-weight: var(--fw-bold);
-		letter-spacing: 0.18em;
-		text-align: center;
-	}
-
-	.map-empty {
-		margin: 1.5rem 0;
-		text-align: center;
-		font-size: 0.86rem;
-		color: var(--muted);
-	}
-
-	.sections-grid {
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-
-	.section-box {
-		padding: 0.95rem 1rem;
-		border-radius: 12px;
-		background: var(--surface-dim);
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-	}
-
-	.section-box-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.section-name {
-		margin: 0;
-		font-size: 0.88rem;
-		font-weight: var(--fw-semibold);
-		color: var(--white);
-	}
-
-	.section-avail {
-		font-size: 0.76rem;
-		color: var(--muted);
-	}
-
-	.seat-rows {
-		display: flex;
-		flex-direction: column;
-		gap: 0.45rem;
-		overflow-x: auto;
-		padding-bottom: 0.2rem;
-	}
-
-	.seat-row {
-		display: flex;
-		align-items: center;
-		gap: 0.55rem;
-	}
-
-	.row-label {
-		width: 24px;
-		font-size: 0.74rem;
-		font-weight: var(--fw-semibold);
-		color: var(--muted);
-		text-align: center;
-		flex-shrink: 0;
-	}
-
-	.row-seats {
-		display: flex;
-		align-items: center;
-		gap: 0.32rem;
-		flex-wrap: nowrap;
-	}
-
-	.seat-btn {
-		min-width: 30px;
-		height: 30px;
-		padding: 0 0.25rem;
-		border-radius: 7px;
-		border: 1px solid transparent;
-		font: inherit;
-		font-size: 0.74rem;
-		font-weight: var(--fw-semibold);
-		font-variant-numeric: tabular-nums;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		cursor: pointer;
-		transition:
-			background-color 0.14s ease,
-			border-color 0.14s ease,
-			color 0.14s ease,
-			transform 0.12s ease;
-	}
-
-	.seat-btn.is-available {
-		background: var(--surface-2);
-		border-color: color-mix(in srgb, var(--white) 16%, transparent);
-		color: var(--white-2);
-	}
-
-	.seat-btn.is-available:hover {
-		background: var(--surface-3);
-		border-color: color-mix(in srgb, var(--white) 40%, transparent);
-		color: var(--white);
-		transform: translateY(-1px);
-	}
-
-	.seat-btn.is-selected {
-		background: var(--white);
-		border-color: var(--white);
-		color: var(--bg);
-	}
-
-	.seat-btn.is-taken {
-		background: var(--surface);
-		color: var(--muted);
-		opacity: 0.32;
-		cursor: not-allowed;
-	}
-
-	/* ── 요약 사이드바 ── */
-	.summary-panel {
-		position: sticky;
-		top: calc(var(--pc-header-height, 70px) + 1.25rem);
-		padding: 1.2rem;
-		border-radius: 16px;
-		background: var(--surface);
-		display: flex;
-		flex-direction: column;
-		gap: 0.9rem;
-	}
-
-	.booking-page.is-mobile .summary-panel {
-		position: static;
-	}
-
-	.summary-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.summary-heading {
-		margin: 0;
-		font-size: 0.96rem;
-		font-weight: var(--fw-bold);
-		color: var(--white);
-	}
-
-	.summary-quota {
-		font-size: 0.8rem;
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.summary-empty {
-		margin: 0.5rem 0;
-		font-size: 0.83rem;
-		color: var(--muted);
-	}
-
-	.picked-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.45rem;
-	}
-
-	.picked-item {
-		padding: 0.55rem 0.7rem;
-		border-radius: 10px;
-		background: var(--surface-dim);
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-		font-size: 0.82rem;
-	}
-
-	.picked-label {
-		color: var(--white-2);
-	}
-
-	.picked-right {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.45rem;
-	}
-
-	.picked-price {
-		color: var(--white);
-		font-weight: var(--fw-semibold);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.picked-remove-btn {
-		width: 22px;
-		height: 22px;
-		padding: 0;
-		border: none;
-		border-radius: 6px;
-		background: transparent;
-		color: var(--muted);
-		font-size: 1rem;
-		line-height: 1;
-		cursor: pointer;
-	}
-
-	.picked-remove-btn:hover {
-		background: var(--surface-2);
-		color: var(--white);
-	}
-
-	.summary-total-row {
-		padding-top: 0.85rem;
-		border-top: var(--thin-border);
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		font-size: 0.86rem;
-		color: var(--muted);
-	}
-
-	.summary-total-val {
-		font-size: 1.12rem;
-		font-weight: var(--fw-bold);
-		color: var(--white);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.booking-page :global(.fd-btn.booking-primary-fd-btn) {
-		height: 44px;
-		font-size: 0.9rem;
-		font-weight: var(--fw-bold);
 	}
 
 	.soft-btn {
@@ -1030,5 +402,12 @@
 	.soft-btn:hover:not(:disabled) {
 		background: var(--surface-3);
 		color: var(--white);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.booking-overlay {
+			animation: none;
+			transition: none;
+		}
 	}
 </style>

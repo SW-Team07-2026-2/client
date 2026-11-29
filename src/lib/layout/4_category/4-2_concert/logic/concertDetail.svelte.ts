@@ -306,6 +306,11 @@ export class ConcertDetailController {
 		void goto(url, { reset: false });
 	};
 
+	refreshMyBookings = (): void => {
+		if (this.currentId === null || !auth.isLoggedIn) return;
+		void this.fetchMyConcertBookings(this.currentId, this.loadToken);
+	};
+
 	openEntryQr = (): void => {
 		const booking = this.currentBookedBooking;
 		if (!booking) return;

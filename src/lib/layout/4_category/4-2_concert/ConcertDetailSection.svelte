@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { detailOverlay } from '#lib/common/logic';
 	import { ConcertDetailController } from './logic/concertDetail.svelte';
+	import { concertDetailState } from './logic/concertDetailState.svelte';
 	import ConcertDetail from './design/ConcertDetail.svelte';
 
 	interface Props {
@@ -14,10 +16,19 @@
 
 	const controller = new ConcertDetailController();
 	const waveActive = $derived(detailOverlay.getSlot('concert').phase === 'open');
+	let lastBookingRevision = untrack(() => concertDetailState.bookingRevision);
 
 	$effect(() => {
-		if (id !== null && id > 0) {
-			controller.load(id);
+		const currentId = id;
+		const rev = concertDetailState.bookingRevision;
+		if (currentId !== null && currentId > 0) {
+			untrack(() => {
+				controller.load(currentId);
+				if (rev !== lastBookingRevision) {
+					lastBookingRevision = rev;
+					controller.refreshMyBookings();
+				}
+			});
 		}
 	});
 </script>

@@ -3,6 +3,7 @@ import { api } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { qrDialog } from '#lib/common/logic/qrDialog.svelte';
 import { toast } from '#lib/common/logic/toast.svelte';
+import { concertDetailState } from '../../4-2_concert/logic/concertDetailState.svelte';
 
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | string;
 
@@ -553,6 +554,7 @@ export class TicketPartController {
 							? '예매 취소 및 환불이 완료되었습니다.'
 							: '예매가 취소되었습니다.'
 					);
+					concertDetailState.bumpBookingRevision();
 				} catch (err) {
 					console.error(`Failed to cancel booking #${booking.bookingId}:`, err);
 					const status = (err as { status?: number })?.status;

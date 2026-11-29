@@ -6,6 +6,11 @@ import type { CatalogConcert } from '#lib/common/catalog/concerts';
  */
 class ConcertDetailStateStore {
 	private cache = new Map<number, CatalogConcert>();
+	bookingRevision = $state(0);
+
+	bumpBookingRevision(): void {
+		this.bookingRevision += 1;
+	}
 
 	cacheConcert(concert: CatalogConcert): void {
 		this.cache.set(concert.id, concert);

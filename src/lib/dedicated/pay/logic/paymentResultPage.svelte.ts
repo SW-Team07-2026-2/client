@@ -8,6 +8,7 @@ import {
 	MYPAGE_SUB_ROUTES
 } from '#lib/config/routes';
 import { clearRememberedMyPageSection } from '#lib/layout/4_category/4-5_mypage/logic/myPageTree.svelte';
+import { concertDetailState } from '#lib/layout/4_category/4-2_concert/logic/concertDetailState.svelte';
 import {
 	clearBookingPaymentDraft,
 	loadBookingPaymentDraft
@@ -249,6 +250,7 @@ export class PaymentResultController {
 				};
 				this.status = 'succeeded';
 				clearBookingPaymentDraft();
+				concertDetailState.bumpBookingRevision();
 				return;
 			}
 
@@ -264,6 +266,7 @@ export class PaymentResultController {
 			if (code === 'ALREADY_PAID' || code === 'ALREADY_CONFIRMED') {
 				this.status = 'succeeded';
 				clearBookingPaymentDraft();
+				concertDetailState.bumpBookingRevision();
 				return;
 			}
 

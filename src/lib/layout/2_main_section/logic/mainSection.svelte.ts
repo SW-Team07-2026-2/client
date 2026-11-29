@@ -2,7 +2,12 @@ import { tick, untrack } from 'svelte';
 import { goto, preloadCode } from '$app/navigation';
 import { page } from '$app/state';
 import { catalogFeed, detailOverlay, isMobile } from '#lib/common/logic';
-import { isCartOrCheckoutRoute, parseMyPageSubRoute } from '#lib/config/routes';
+import {
+	isBookingRoute,
+	isCartOrCheckoutRoute,
+	parseBookingConcertId,
+	parseMyPageSubRoute
+} from '#lib/config/routes';
 import { FallbackCurtainHelper } from './fallbackCurtain';
 import { IdlePremountScheduler } from './idlePremount';
 import {
@@ -87,8 +92,8 @@ export class MainSectionController {
 	private swipeFallbackTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor() {
-		const initialKey = untrack(() => resolveMainSectionKey(page.url.pathname));
-		const initialDetailId = untrack(() => parseMainSectionDetailId(page.url.pathname));
+		const initialKey = untrack(() => this.activeSection);
+		const initialDetailId = untrack(() => this.activeDetailId);
 		if (initialKey) {
 			this.mountedSections[initialKey] = true;
 			this.sectionDetailIds[initialKey] = initialDetailId;
@@ -106,10 +111,13 @@ export class MainSectionController {
 	}
 
 	get activeSection(): MainSectionKey | null {
+		if (isBookingRoute(this.pathname)) return 'concert';
 		return resolveMainSectionKey(this.pathname);
 	}
 
 	get activeDetailId(): number | null {
+		const bookingConcertId = parseBookingConcertId(this.pathname);
+		if (bookingConcertId !== null) return bookingConcertId;
 		return parseMainSectionDetailId(this.pathname);
 	}
 

@@ -122,6 +122,8 @@ export class BookingPageController {
 	private paymentMethodsHandle: { destroy?: () => Promise<void> } | null = null;
 	private agreementHandle: { destroy?: () => Promise<void> } | null = null;
 	private destroyed = false;
+	private allowLeave = false;
+	private isConfirmingLeave = false;
 
 	get selectedSession(): ConcertBookingSession | null {
 		if (!this.concert) return null;
@@ -261,6 +263,8 @@ export class BookingPageController {
 		if (this.concertId === null || this.destroyed) return;
 		this.clearPollTimer();
 		this.phase = 'queue';
+		// 대기열 중 다음 단계 전환 렉 최소화를 위해 토스 결제 SDK를 백그라운드 프리로드
+		void loadTossPaymentsSdk().catch(() => {});
 
 		try {
 			const status = await api<QueueStatusDto>(`/api/concerts/${this.concertId}/queue`, {
@@ -652,7 +656,50 @@ export class BookingPageController {
 		}
 	};
 
-	goBackToConcert = (): void => {
+	shouldConfirmLeave = (): boolean => {
+		return (
+			!this.allowLeave &&
+			(this.phase === 'queue' || this.phase === 'seats' || this.phase === 'payment')
+		);
+	};
+
+	private confirmLeave = async (): Promise<boolean> => {
+		if (this.isConfirmingLeave) return false;
+		this.isConfirmingLeave = true;
+		try {
+			const description =
+				this.phase === 'payment'
+					? '결제를 중단하고 나가면 선점 중인 좌석이 해제되며 처음부터 다시 진행해야 합니다.'
+					: this.phase === 'queue'
+						? '대기열에서 나가면 현재 대기 순번이 초기화됩니다.'
+						: '현재 선택한 좌석 정보가 초기화됩니다.';
+
+			return await alertDialog.confirm({
+				title: '예매를 중단하고 나가시겠습니까?',
+				description,
+				confirmText: '나가기',
+				cancelText: '계속 예매',
+				closeOnOverlay: true
+			});
+		} finally {
+			this.isConfirmingLeave = false;
+		}
+	};
+
+	goBackToConcert = async (): Promise<void> => {
+		if (this.shouldConfirmLeave()) {
+			const confirmed = await this.confirmLeave();
+			if (!confirmed) return;
+		}
+		this.allowLeave = true;
+		const fallback = this.concertId !== null ? `/concert/${this.concertId}` : '/concert';
+		goBackOrFallback(fallback);
+	};
+
+	handlePopstateLeave = async (): Promise<void> => {
+		const confirmed = await this.confirmLeave();
+		if (!confirmed) return;
+		this.allowLeave = true;
 		const fallback = this.concertId !== null ? `/concert/${this.concertId}` : '/concert';
 		goBackOrFallback(fallback);
 	};

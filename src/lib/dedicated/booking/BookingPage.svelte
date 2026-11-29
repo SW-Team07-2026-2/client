@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { isMobile } from '#lib/common/logic';
 	import BookingPageView from './design/BookingPageView.svelte';
@@ -30,6 +31,17 @@
 				void ctrl.mountTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR);
 			}
 		});
+	});
+
+	beforeNavigate((nav) => {
+		if (
+			nav.type === 'popstate' &&
+			nav.to?.url.pathname !== page.url.pathname &&
+			ctrl.shouldConfirmLeave()
+		) {
+			nav.cancel();
+			void ctrl.handlePopstateLeave();
+		}
 	});
 
 	onDestroy(() => {

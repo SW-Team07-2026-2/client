@@ -67,6 +67,22 @@ export function isPaymentResultRoute(pathname?: string | null): boolean {
 	);
 }
 
+/** 공연 예매 전용 플로우 경로 여부 (`/booking/*`) */
+export function isBookingRoute(pathname?: string | null): boolean {
+	if (!pathname) return false;
+	const normalized = pathname.replace(/\/+$/, '') || '/';
+	return normalized.startsWith('/booking/');
+}
+
+/** `/booking/{id}` 경로에서 공연 ID 파싱 */
+export function parseBookingConcertId(pathname?: string | null): number | null {
+	if (!pathname) return null;
+	const match = pathname.replace(/\/+$/, '').match(/^\/booking\/(\d+)$/);
+	if (!match) return null;
+	const id = Number(match[1]);
+	return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 /** 장바구니 · 결제 · 결제 결과 · 공연 예매 등 독립 커머스 플로우 경로 여부 */
 export function isPayFlowRoute(pathname?: string | null): boolean {
 	if (!pathname) return false;

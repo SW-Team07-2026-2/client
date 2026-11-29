@@ -8,9 +8,11 @@
 		CART_ROUTE_PATH,
 		CHECKOUT_ROUTE_PATH,
 		isAlertRoute,
-		isPayFlowRoute
+		isPayFlowRoute,
+		parseBookingConcertId
 	} from '#lib/config/routes';
 	import { AlertPage } from '#lib/dedicated/alert';
+	import { BookingPage } from '#lib/dedicated/booking';
 	import { PayFlowStage, type PayFlowStep } from '#lib/dedicated/pay';
 	import { AppShell, mobileScrollVisibility } from '#lib/layout/1_app_shell';
 	import {
@@ -43,6 +45,7 @@
 	const activeSectionKey = $derived(resolveMainSectionKey(page.url.pathname));
 	const isDetailRoute = $derived(parseMainSectionDetailId(page.url.pathname) !== null);
 	const isPayRoute = $derived(isPayFlowRoute(page.url.pathname));
+	const bookingConcertId = $derived(parseBookingConcertId(page.url.pathname));
 	const isPcAlertRoute = $derived(!isMobile.current && isAlertRoute(page.url.pathname));
 	const payFlowStep = $derived.by<PayFlowStep | null>(() => {
 		const normalized = page.url.pathname.replace(/\/+$/, '') || '/';
@@ -244,6 +247,14 @@
 
 			{@render children()}
 		</MainSection>
+
+		{#snippet overlay()}
+			{#if bookingConcertId !== null}
+				{#key bookingConcertId}
+					<BookingPage concertId={bookingConcertId} />
+				{/key}
+			{/if}
+		{/snippet}
 
 		{#if isMobile.current}
 			<MbPullToRefreshIndicator
