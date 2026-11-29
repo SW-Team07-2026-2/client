@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Tabs, TabsContent, TabsContents } from '#lib/common/design/tabs';
+	import LegalFooter from '#lib/common/design/LegalFooter.svelte';
 	import { ALERT_ROUTE_PATH, CART_ROUTE_PATH } from '#lib/config/routes';
 	import {
 		MYPAGE_NAV_GROUPS,
@@ -157,15 +158,19 @@
 
 <!-- PC 전용 마이페이지 섹션: 좌측 Animate UI Docs 스타일 PcSidebar + 우측 공용 Part -->
 <div class="pc-mypage-layout">
-	<PcSidebar
-		groups={MYPAGE_NAV_GROUPS}
-		activeSectionId={ctrl.activeSectionId}
-		cartHref={CART_ROUTE_PATH}
-		alertHref={ALERT_ROUTE_PATH}
-		loggingOut={ctrl.loggingOut}
-		onSelectSection={ctrl.selectSection}
-		onLogout={ctrl.handleLogout}
-	/>
+	<div class="pc-mypage-side">
+		<PcSidebar
+			groups={MYPAGE_NAV_GROUPS}
+			activeSectionId={ctrl.activeSectionId}
+			cartHref={CART_ROUTE_PATH}
+			alertHref={ALERT_ROUTE_PATH}
+			loggingOut={ctrl.loggingOut}
+			onSelectSection={ctrl.selectSection}
+			onLogout={ctrl.handleLogout}
+		/>
+
+		<LegalFooter align="start" class="pc-mypage-legal" />
+	</div>
 
 	<div class="pc-mypage-stage">
 		<Tabs
@@ -199,6 +204,19 @@
 		gap: 1.75rem;
 		align-items: start;
 		width: 100%;
+	}
+
+	.pc-mypage-side {
+		position: sticky;
+		top: calc(var(--pc-header-height, 70px) + 1.5rem);
+		align-self: start;
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+
+	:global(.pc-mypage-legal) {
+		padding: 0 0.25rem;
 	}
 
 	.pc-mypage-stage {

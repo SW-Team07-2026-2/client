@@ -14,6 +14,7 @@
 		TruckIcon,
 		UserRoundIcon
 	} from '#lib/common/design/icon';
+	import LegalFooter from '#lib/common/design/LegalFooter.svelte';
 	import { prefersReducedMotion } from '#lib/common/type/spring';
 	import type { MyPageNavGroup, MyPageSectionId } from '../logic/myPageTree.svelte';
 
@@ -553,6 +554,8 @@
 					</ul>
 				</div>
 			</nav>
+
+			<LegalFooter class="mb-hub-legal" />
 		</div>
 
 		<!-- 하위 상세 페이지 (우측에서 슬라이드 진입 · 오른쪽 스와이프로 복귀) -->
@@ -579,6 +582,10 @@
 </div>
 
 <style>
+	:global(.mb-hub-legal) {
+		padding: 1.5rem 1rem 0.5rem;
+	}
+
 	.stack-panel {
 		position: relative;
 		width: 100%;

@@ -8,7 +8,7 @@
 	import QrDialogViewport from '#lib/common/design/dialog/QrDialogViewport.svelte';
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
 	import { isMobile, recordAppNavigation, useAnalytics } from '#lib/common/logic';
-	import { isPaymentResultRoute } from '#lib/config/routes';
+	import { isPaymentResultRoute, isTermsRoute } from '#lib/config/routes';
 	import { cleanupTossPaymentOverlays } from '#lib/dedicated/pay/logic/tossSdk';
 	import {
 		LoadingSplash,
@@ -19,7 +19,8 @@
 	let { children }: LayoutProps = $props();
 
 	type SplashWindow = Window & { __indigRootSplashDone?: boolean };
-	const skipInitialSplash = isPaymentResultRoute(page.url.pathname);
+	const skipInitialSplash =
+		isPaymentResultRoute(page.url.pathname) || isTermsRoute(page.url.pathname);
 	const initialSplash = skipInitialSplash
 		? false
 		: typeof window === 'undefined'

@@ -5,6 +5,20 @@ export const CHECKOUT_ROUTE_PATH = '/checkout';
 export const PAYMENT_SUCCESS_ROUTE_PATH = '/payments/success';
 export const PAYMENT_FAIL_ROUTE_PATH = '/payments/fail';
 
+/** 약관 전문 열람 공개 페이지 (비로그인 접근 가능) */
+export const TERMS_ROUTE_PATH = '/terms';
+
+/** 약관 전문 페이지 경로 생성 (code 미지정 시 기본 약관 탭) */
+export function buildTermsHref(code?: string | null): string {
+	return code ? `${TERMS_ROUTE_PATH}?code=${encodeURIComponent(code)}` : TERMS_ROUTE_PATH;
+}
+
+/** 약관 전문 페이지 경로 여부 */
+export function isTermsRoute(pathname?: string | null): boolean {
+	if (!pathname) return false;
+	return (pathname.replace(/\/+$/, '') || '/') === TERMS_ROUTE_PATH;
+}
+
 /** 마이페이지 기본 및 하위 섹션 경로 */
 export const MYPAGE_ROUTE_PATH = '/mypage';
 export const MYPAGE_SUB_ROUTES = {

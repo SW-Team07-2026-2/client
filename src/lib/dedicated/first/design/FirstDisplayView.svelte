@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { FdBgmPlayer, FdButton, FdTitle } from '#lib/common/design/fluid';
+	import LegalFooter from '#lib/common/design/LegalFooter.svelte';
 
 	interface Props {
 		skipIntro?: boolean;
@@ -81,7 +82,9 @@
 	</div>
 </main>
 
-<!-- 모달 또는 오버레이 요소가 전달되었을 때 화면 위에 렌더링 -->
+<!-- 약관 · 정책 미니 푸터 (비로그인 포함 항상 접근 가능) -->
+<LegalFooter class="first-legal-footer" />
+
 {#if children}
 	{@render children()}
 {/if}
@@ -94,6 +97,19 @@
 </div>
 
 <style>
+	:global(.first-legal-footer) {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+		z-index: 1;
+		pointer-events: none;
+	}
+
+	:global(.first-legal-footer a) {
+		pointer-events: auto;
+	}
+
 	.vinyl-bg {
 		position: fixed;
 		inset: 0;

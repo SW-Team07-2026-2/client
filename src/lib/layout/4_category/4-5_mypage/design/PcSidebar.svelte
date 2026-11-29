@@ -342,9 +342,6 @@
 
 <style>
 	.pc-docs-sidebar {
-		position: sticky;
-		top: calc(var(--pc-header-height, 70px) + 1.5rem);
-		align-self: start;
 		display: flex;
 		flex-direction: column;
 		border: var(--thin-border);
