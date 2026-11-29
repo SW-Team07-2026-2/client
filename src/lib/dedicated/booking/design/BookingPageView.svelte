@@ -1,11 +1,11 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { fade } from 'svelte/transition';
 	import DetailTopNav from '#lib/common/design/DetailTopNav.svelte';
-	import { TicketIcon } from '#lib/common/design/icon';
+	import { LoadingSpinner, TicketIcon } from '#lib/common/design/icon';
 	import { FluidSetting } from '#lib/common/type/fluid';
-	import {
-		formatBookingSessionDate,
-		formatTimerSeconds
-	} from '../logic/bookingPage.svelte';
+	import { formatBookingSessionDate } from '../logic/bookingPage.svelte';
 	import type {
 		BookingConcertMeta,
 		BookingCreatedDto,
@@ -18,6 +18,7 @@
 	import BookingPaymentStep from './part/BookingPaymentStep.svelte';
 	import BookingQueueStep from './part/BookingQueueStep.svelte';
 	import BookingSeatStep from './part/BookingSeatStep.svelte';
+	import BookingTimer from './part/BookingTimer.svelte';
 
 	interface Props {
 		mobile: boolean;
@@ -129,6 +130,26 @@
 	const canSubmitPayment = $derived(
 		Boolean(pendingBooking) && isWidgetReady && !isRequestingPayment && remainingSec !== 0
 	);
+	let reducedMotion = $state(false);
+	let isScrolled = $state(false);
+
+	function handleOverlayScroll(e: Event) {
+		const el = e.currentTarget as HTMLElement;
+		isScrolled = el.scrollTop > 2;
+	}
+
+	// 풀스크린 예매 오버레이가 떠 있는 동안 뒤쪽 배경 문서의 스크롤바 및 gutter 영역을 잠금
+	onMount(() => {
+		if (typeof window !== 'undefined') {
+			reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		}
+		if (typeof document === 'undefined') return;
+		const html = document.documentElement;
+		html.classList.add('no-scrollbar-gutter');
+		return () => {
+			html.classList.remove('no-scrollbar-gutter');
+		};
+	});
 </script>
 
 <!-- 콘서트 예매 전용 풀스크린 오버레이 (AppShell overlay 연결 · 대기열 반투명 블러 -> 본단계 검정 전환 · 순수 렌더링) -->
@@ -136,13 +157,31 @@
 	class="booking-overlay"
 	class:is-mobile={mobile}
 	class:is-glass={isGlassPhase}
+	onscroll={handleOverlayScroll}
+	in:fade={{ duration: reducedMotion ? 0 : 260, easing: cubicOut }}
+	out:fade={{ duration: reducedMotion ? 0 : 220, easing: cubicOut }}
 	role="dialog"
 	aria-modal="true"
 	aria-label={concert?.title ? `${concert.title} 예매` : '공연 예매'}
 >
+	<!-- 예매 전용 풀스크린 상단 고정 바 (대기열 외 단계에서만 배경 블러 + 스크롤 시 하단 border 표시) -->
+	<div
+		class="booking-top-bar"
+		class:has-blur={!isGlassPhase}
+		class:is-scrolled={!isGlassPhase && isScrolled}
+	>
+		<div class="booking-top-bar-inner">
+			<DetailTopNav {mobile} backLabel="이전" returnToPage={false} onBack={onGoBack}>
+				{#snippet actions()}
+					{#if remainingSec !== null && (phase === 'seats' || phase === 'payment')}
+						<BookingTimer seconds={remainingSec} urgent={remainingSec <= 60} />
+					{/if}
+				{/snippet}
+			</DetailTopNav>
+		</div>
+	</div>
+
 	<div class="booking-container">
-		<!-- 예매 전용 풀스크린 패널 기본 상단 이전 화살표 (대기열 포함 전 단계 공통) -->
-		<DetailTopNav {mobile} backLabel="이전" returnToPage={false} onBack={onGoBack} />
 
 		{#if !isGlassPhase && phase !== 'error'}
 			<header class="booking-header">
@@ -158,23 +197,17 @@
 						</p>
 					{/if}
 				</div>
-
-				{#if remainingSec !== null && (phase === 'seats' || phase === 'payment')}
-					<div class="timer-pill" class:is-urgent={remainingSec <= 60}>
-						<span class="timer-label">남은 시간</span>
-						<strong class="timer-val">{formatTimerSeconds(remainingSec)}</strong>
-					</div>
-				{/if}
 			</header>
 		{/if}
 
 		<!-- 본문 단계별 컴포넌트 렌더링 -->
 		{#if phase === 'loading'}
-			<div class="center-card">
+			<div class="center-loading" role="status" aria-live="polite">
+				<LoadingSpinner size={24} />
 				<p class="center-title">예매 정보를 준비하는 중입니다...</p>
 			</div>
 		{:else if phase === 'error'}
-			<div class="center-card" role="alert">
+			<div class="center-card is-error" role="alert">
 				<span class="center-icon" aria-hidden="true">
 					<TicketIcon size={24} strokeWidth={1.7} />
 				</span>
@@ -182,7 +215,7 @@
 				<button type="button" class="soft-btn" onclick={onGoBack}>공연으로 돌아가기</button>
 			</div>
 		{:else if phase === 'queue'}
-			<BookingQueueStep {queueStatus} />
+			<BookingQueueStep {mobile} {queueStatus} />
 		{:else if phase === 'seats'}
 			<BookingSeatStep
 				{mobile}
@@ -227,21 +260,13 @@
 </div>
 
 <style>
-	@keyframes booking-fade-in {
-		from {
-			opacity: 0;
-		}
-		to {
-			opacity: 1;
-		}
-	}
-
 	.booking-overlay {
 		position: fixed;
 		inset: 0;
 		z-index: 95;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		color-scheme: dark;
 		background: var(--bg);
 		-webkit-backdrop-filter: blur(0px);
 		backdrop-filter: blur(0px);
@@ -249,7 +274,6 @@
 		box-sizing: border-box;
 		container-type: inline-size;
 		container-name: booking-flow;
-		animation: booking-fade-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 		transition:
 			background-color 0.36s cubic-bezier(0.22, 1, 0.36, 1),
 			-webkit-backdrop-filter 0.36s ease,
@@ -262,12 +286,16 @@
 		backdrop-filter: var(--glass-filter-2);
 	}
 
+	.booking-overlay:not(.is-mobile) {
+		scrollbar-gutter: stable;
+	}
+
 	.booking-container {
 		width: 100%;
-		min-height: 100dvh;
+		min-height: calc(100dvh - 68px);
 		max-width: var(--content-max-width);
 		margin: 0 auto;
-		padding: max(1.5rem, env(safe-area-inset-top, 0px)) var(--content-padding-x)
+		padding: 0.75rem var(--content-padding-x)
 			max(4.5rem, calc(2rem + env(safe-area-inset-bottom, 0px)));
 		box-sizing: border-box;
 		display: flex;
@@ -276,9 +304,49 @@
 	}
 
 	.booking-overlay.is-mobile .booking-container {
-		padding: max(0.75rem, env(safe-area-inset-top, 0px)) var(--content-padding-x-mobile)
+		padding: 0.5rem var(--content-padding-x-mobile)
 			max(3rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)));
 		gap: 1rem;
+	}
+
+	.booking-top-bar {
+		position: sticky;
+		top: 0;
+		z-index: 20;
+		width: 100%;
+		border-bottom: var(--thin-border);
+		border-bottom-color: transparent;
+		transition:
+			border-bottom-color 0.24s ease,
+			background-color 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+			-webkit-backdrop-filter 0.36s ease,
+			backdrop-filter 0.36s ease;
+	}
+
+	.booking-top-bar.has-blur {
+		background: var(--glass-bg);
+		-webkit-backdrop-filter: var(--glass-filter);
+		backdrop-filter: var(--glass-filter);
+	}
+
+	.booking-top-bar.is-scrolled {
+		border-bottom: var(--thin-border);
+	}
+
+	.booking-top-bar-inner {
+		width: 100%;
+		max-width: var(--content-max-width);
+		margin: 0 auto;
+		padding: max(0.85rem, env(safe-area-inset-top, 0px)) var(--content-padding-x) 0.75rem;
+		box-sizing: border-box;
+	}
+
+	.booking-overlay.is-mobile .booking-top-bar-inner {
+		padding: max(0.65rem, env(safe-area-inset-top, 0px)) var(--content-padding-x-mobile) 0.6rem;
+	}
+
+	.booking-top-bar :global(.detail-top-nav) {
+		margin-bottom: 0;
 	}
 
 	/* ── 헤더 ── */
@@ -293,7 +361,8 @@
 
 	.header-meta {
 		flex: 1;
-		min-width: 180px;
+		min-width: 0;
+		width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: 0.3rem;
@@ -305,6 +374,9 @@
 		font-weight: var(--fw-extrabold);
 		color: var(--white);
 		letter-spacing: -0.03em;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.header-sub {
@@ -321,46 +393,23 @@
 		opacity: 0.5;
 	}
 
-	.timer-pill {
-		padding: 0.4rem 0.8rem;
-		border-radius: 999px;
-		background: var(--surface);
-		display: inline-flex;
+	/* ── 중앙 상태 (로딩 · 에러) ── */
+	.center-loading {
+		margin: auto 0;
+		padding: 2rem 1rem;
+		display: flex;
+		flex-direction: column;
 		align-items: center;
-		gap: 0.45rem;
-		font-size: 0.82rem;
-		flex-shrink: 0;
+		text-align: center;
+		gap: 0.85rem;
 	}
 
-	.timer-pill.is-urgent {
-		background: color-mix(in srgb, var(--toast-error-bg) 80%, transparent);
-		color: var(--toast-error-fg);
-	}
-
-	.timer-label {
-		color: var(--muted);
-	}
-
-	.timer-pill.is-urgent .timer-label {
-		color: inherit;
-	}
-
-	.timer-val {
-		color: var(--white);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.timer-pill.is-urgent .timer-val {
-		color: inherit;
-	}
-
-	/* ── 중앙 카드 (로딩 · 에러) ── */
 	.center-card {
 		margin: auto 0;
 		padding: 3.25rem 1.5rem;
 		border-radius: 18px;
-		background: color-mix(in srgb, var(--surface) 78%, transparent);
-		border: var(--thin-border);
+		border: none;
+		background: var(--surface);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -406,7 +455,6 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.booking-overlay {
-			animation: none;
 			transition: none;
 		}
 	}

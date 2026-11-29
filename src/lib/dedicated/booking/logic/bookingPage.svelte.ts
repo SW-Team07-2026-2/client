@@ -55,6 +55,12 @@ export function formatBookingSessionDate(iso?: string | null): string {
 	return KST_SESSION_FORMATTER.format(new Date(ms));
 }
 
+/** 대기열 이탈 시 순번 소멸 안내 문구 (PC: 창/페이지 이탈, 모바일·웹뷰: 앱 종료/전환) */
+export const QUEUE_LEAVE_WARNING = {
+	pc: '이 창을 닫거나 다른 페이지로 이동하면 대기 순번이 사라질 수 있습니다.',
+	mobile: '앱을 닫거나 다른 앱으로 전환하면 대기 순번이 사라질 수 있습니다.'
+} as const;
+
 export function formatBookingPrice(price: number): string {
 	return `${Math.max(0, Math.round(price)).toLocaleString('ko-KR')}원`;
 }
@@ -333,6 +339,15 @@ export class BookingPageController {
 			// 일시 오류 시 5초 뒤 재조회
 			this.pollTimer = setTimeout(() => void this.pollQueueStatus(), 5_000);
 		}
+	};
+
+	/**
+	 * 앱/탭이 백그라운드에서 복귀했을 때 대기열 폴링 재개
+	 * - 웹뷰·모바일 브라우저는 백그라운드에서 타이머가 멈추거나 지연될 수 있어 즉시 순번을 재조회
+	 */
+	resumeQueuePolling = (): void => {
+		if (this.destroyed || this.phase !== 'queue') return;
+		void this.pollQueueStatus();
 	};
 
 	private handleQueueStatus = async (status: QueueStatusDto): Promise<void> => {

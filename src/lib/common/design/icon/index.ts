@@ -15,6 +15,7 @@ export {
 	type ChevronUpDownIconAnimation
 } from './ChevronUpDownIcon.svelte';
 export { default as DotGridMenuIcon } from './DotGridMenuIcon.svelte';
+export { default as LoadingSpinner } from './LoadingSpinner.svelte';
 export { default as LogOutIcon, type LogOutIconAnimation } from './LogOutIcon.svelte';
 export { default as MapPinIcon, type MapPinIconAnimation } from './MapPinIcon.svelte';
 export { default as MapPinOffIcon } from './MapPinOffIcon.svelte';

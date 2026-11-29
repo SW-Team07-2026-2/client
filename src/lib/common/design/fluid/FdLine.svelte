@@ -18,6 +18,8 @@
 		baseHeight?: number;
 		/** 표시 비율 (0 ~ 1, 기본값 1). 캔버스 재할당 없이 양끝 수렴 형태를 유지하며 길이를 조절 */
 		progress?: number;
+		/** true면 기준선 양 끝단을 반원형으로 둥글게 처리 (예: 라운드 프로그레스 트랙과 매칭) */
+		rounded?: boolean;
 		/** 외부 래퍼 클래스 */
 		class?: string;
 		/** 외부 래퍼 인라인 스타일 */
@@ -31,6 +33,7 @@
 		thickness = 1,
 		baseHeight,
 		progress = 1,
+		rounded = false,
 		class: klass = '',
 		style,
 		...rest
@@ -103,9 +106,55 @@
 
 		let intensity = active ? 1 : 0;
 		let targetIntensity = active ? 1 : 0;
-		let phase = Math.random() * TAU;
 		let rafId = 0;
 		let lastTs = 0;
+		let clock = 0;
+
+		/**
+		 * 겹(layer)별 개별 랜덤 상태
+		 * - 시작 위상 · 회전 속도 변조 · 진폭 변조 · 파장 변조의 주기/위상을 마운트마다 무작위로 정해
+		 *   겹 사이의 속도 비율이 고정 규칙으로 보이지 않도록 함
+		 */
+		interface LayerMotion {
+			phase: number;
+			speedF1: number;
+			speedP1: number;
+			speedF2: number;
+			speedP2: number;
+			ampF: number;
+			ampP: number;
+			lenF: number;
+			lenP: number;
+		}
+		const layerMotions = new Map<number, LayerMotion>();
+		const rand = (min: number, max: number) => min + Math.random() * (max - min);
+
+		function getLayerMotion(idx: number): LayerMotion {
+			let m = layerMotions.get(idx);
+			if (!m) {
+				m = {
+					phase: Math.random() * TAU,
+					speedF1: rand(0.12, 0.4),
+					speedP1: Math.random() * TAU,
+					speedF2: rand(0.45, 1.05),
+					speedP2: Math.random() * TAU,
+					ampF: rand(0.18, 0.5),
+					ampP: Math.random() * TAU,
+					lenF: rand(0.1, 0.32),
+					lenP: Math.random() * TAU
+				};
+				layerMotions.set(idx, m);
+			}
+			return m;
+		}
+
+		/** 겹별 기본 속도 배율(뒤쪽이 빠름)에 시간에 따라 천천히 변하는 랜덤 변조를 곱함 */
+		function layerSpeedMul(idx: number, m: LayerMotion): number {
+			const base = 1 + idx * 0.14;
+			const jitter =
+				1 + 0.28 * Math.sin(clock * m.speedF1 + m.speedP1) + 0.14 * Math.sin(clock * m.speedF2 + m.speedP2);
+			return base * Math.max(0.35, jitter);
+		}
 
 		let fillColor = '#ffffff';
 		let waveColor = '#ffffff';
@@ -146,23 +195,29 @@
 			if (!ctx || curSpan < 2) return;
 
 			const isFront = layerIdx === 0;
+			const motion = getLayerMotion(layerIdx);
 			const baseRise = resolvedBaseHeight + layerIdx * Math.max(cfg.layerGap, 2.5);
 			const ampScale = isFront && cfg.staticFrontWave ? 0 : 1 + layerIdx * 0.35;
-			const amp = cfg.waveAmp * ampScale;
-			const waveLen = Math.max(24, cfg.waveLength);
+			const ampJitter = 1 + 0.14 * Math.sin(clock * motion.ampF + motion.ampP);
+			const amp = cfg.waveAmp * ampScale * ampJitter;
+			const lenJitter = 1 + 0.09 * Math.sin(clock * motion.lenF + motion.lenP);
+			const waveLen = Math.max(24, cfg.waveLength * lenJitter);
 			const k = TAU / waveLen;
 			const seed = 1.37 + layerIdx * 2.13;
-			const layerPhase = phase * (1 + layerIdx * 0.14) + layerIdx * 1.65;
+			const layerPhase = motion.phase + layerIdx * 1.65;
 
 			const segments = Math.max(24, Math.min(120, Math.round(curSpan / 6)));
 			const pts: Array<{ x: number; y: number }> = new Array(segments + 1);
 
 			const dir = direction;
 			const baseThickness = Math.max(0, thickness);
+			const useRoundCaps = rounded && dir === 'up' && baseThickness > 0 && curSpan > baseThickness;
+			const capR = useRoundCaps ? baseThickness * 0.5 : 0;
+			const waveSpan = useRoundCaps ? curSpan - baseThickness : curSpan;
 
 			for (let i = 0; i <= segments; i++) {
 				const t = i / segments;
-				const along = t * curSpan;
+				const along = capR + t * waveSpan;
 
 				// 양 끝단에서 0으로 부드럽게 수렴하는 벨(사인) 엔벨로프
 				const env = Math.pow(Math.sin(Math.PI * t), 0.85);
@@ -183,8 +238,10 @@
 
 			ctx.beginPath();
 
-			// 직선 기준선 시작점
-			if (dir === 'up') {
+			// 직선 기준선 시작점 (rounded일 때는 좌측 반원 캡)
+			if (useRoundCaps) {
+				ctx.arc(capR, curReach - capR, capR, Math.PI * 0.5, Math.PI * 1.5);
+			} else if (dir === 'up') {
 				ctx.moveTo(0, curReach);
 				ctx.lineTo(pts[0].x, pts[0].y);
 			} else if (dir === 'down') {
@@ -207,8 +264,10 @@
 			const last = pts[pts.length - 1];
 			ctx.lineTo(last.x, last.y);
 
-			// 직선 기준선 끝점으로 닫기
-			if (dir === 'up') {
+			// 직선 기준선 끝점으로 닫기 (rounded일 때는 우측 반원 캡)
+			if (useRoundCaps) {
+				ctx.arc(curSpan - capR, curReach - capR, capR, -Math.PI * 0.5, Math.PI * 0.5);
+			} else if (dir === 'up') {
 				ctx.lineTo(curSpan, curReach);
 			} else if (dir === 'down') {
 				ctx.lineTo(curSpan, 0);
@@ -299,8 +358,12 @@
 			}
 
 			if (!reducedMotion && intensity > 0.002) {
-				phase += dt * cfg.spin * 1.15;
-				if (Math.abs(phase) > TAU * 1000) phase %= TAU;
+				clock += dt;
+				const spinStep = dt * cfg.spin * 1.15;
+				for (const [idx, m] of layerMotions) {
+					m.phase += spinStep * layerSpeedMul(idx, m);
+					if (Math.abs(m.phase) > TAU * 1000) m.phase %= TAU;
+				}
 			}
 
 			render();

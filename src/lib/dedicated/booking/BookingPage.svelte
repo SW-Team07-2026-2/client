@@ -3,6 +3,7 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { isMobile } from '#lib/common/logic';
+	import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 	import BookingPageView from './design/BookingPageView.svelte';
 	import { BookingPageController } from './logic/bookingPage.svelte';
 
@@ -34,6 +35,11 @@
 	});
 
 	beforeNavigate((nav) => {
+		if (nav.type === 'popstate' && alertDialog.current) {
+			nav.cancel();
+			alertDialog.handleCancel(true);
+			return;
+		}
 		if (
 			nav.type === 'popstate' &&
 			nav.to?.url.pathname !== page.url.pathname &&
@@ -47,7 +53,16 @@
 	onDestroy(() => {
 		ctrl.cleanup();
 	});
+
+	// 웹뷰/모바일 앱이 백그라운드에서 복귀하면 대기열 순번을 즉시 재조회
+	function handleVisibilityChange() {
+		if (document.visibilityState === 'visible') {
+			ctrl.resumeQueuePolling();
+		}
+	}
 </script>
+
+<svelte:document onvisibilitychange={handleVisibilityChange} />
 
 <!-- 콘서트 예매 전용 페이지 Shell -->
 <BookingPageView

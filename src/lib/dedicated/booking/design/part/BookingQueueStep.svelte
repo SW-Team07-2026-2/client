@@ -1,11 +1,24 @@
 <script lang="ts">
+	import FdLine from '#lib/common/design/fluid/FdLine.svelte';
 	import type { QueueStatusDto } from '../../logic/types';
+	import { QUEUE_LEAVE_WARNING } from '../../logic/bookingPage.svelte';
 
 	interface Props {
+		mobile: boolean;
 		queueStatus: QueueStatusDto | null;
 	}
 
-	let { queueStatus }: Props = $props();
+	let { mobile, queueStatus }: Props = $props();
+
+	const QUEUE_PROGRESS_SETTING = {
+		color: 'var(--white)',
+		waveColor: 'var(--white-2)',
+		layers: 2,
+		layerGap: 4,
+		waveAmp: 4.2,
+		waveLength: 48,
+		spin: -3.4
+	};
 
 	function formatEta(etaSeconds?: number | null): string {
 		if (typeof etaSeconds !== 'number' || !Number.isFinite(etaSeconds) || etaSeconds <= 0) {
@@ -38,12 +51,23 @@
 			</p>
 
 			{#if typeof queueStatus?.rank === 'number' && typeof queueStatus?.total === 'number' && queueStatus.total > 0}
-				{@const progress = Math.max(
-					4,
-					Math.min(100, Math.round(((queueStatus.total - queueStatus.rank + 1) / queueStatus.total) * 100))
+				{@const progressRatio = Math.max(
+					0.04,
+					Math.min(1, (queueStatus.total - queueStatus.rank + 1) / queueStatus.total)
 				)}
-				<div class="queue-progress-track" aria-hidden="true">
-					<div class="queue-progress-fill" style:width="{progress}%"></div>
+				<div class="queue-progress-wrap" aria-hidden="true">
+					<div class="queue-progress-track"></div>
+					<div class="queue-progress-line">
+						<FdLine
+							active={true}
+							direction="up"
+							thickness={4}
+							baseHeight={5}
+							progress={progressRatio}
+							rounded={true}
+							setting={QUEUE_PROGRESS_SETTING}
+						/>
+					</div>
 				</div>
 				<p class="queue-meta">
 					전체 대기 {queueStatus.total.toLocaleString('ko-KR')}명 · 예상 대기 {formatEta(queueStatus.etaSeconds)}
@@ -51,7 +75,7 @@
 			{/if}
 
 			<div class="queue-warning" role="note">
-				화면을 나가거나 앱을 백그라운드로 전환하면 대기 순번이 사라집니다.
+				{mobile ? QUEUE_LEAVE_WARNING.mobile : QUEUE_LEAVE_WARNING.pc}
 			</div>
 		{/if}
 	</div>
@@ -107,19 +131,28 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.queue-progress-track {
+	.queue-progress-wrap {
+		position: relative;
 		width: min(320px, 100%);
-		height: 8px;
-		border-radius: 999px;
-		background: var(--surface-2);
-		overflow: hidden;
+		height: 16px;
 	}
 
-	.queue-progress-fill {
-		height: 100%;
+	/* 목표(100%) 지점까지 보이도록 하는 어두운 회색 배경 트랙 (FdLine thickness=4와 동일 두께) */
+	.queue-progress-track {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 4px;
 		border-radius: 999px;
-		background: var(--white);
-		transition: width 0.35s ease;
+		background: var(--surface-2);
+	}
+
+	.queue-progress-line {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: flex-end;
 	}
 
 	.queue-meta {
