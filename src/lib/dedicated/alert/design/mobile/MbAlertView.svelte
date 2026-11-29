@@ -72,6 +72,7 @@
 					<button
 						type="button"
 						class="mark-all-btn"
+						data-ai-target="alert-read-all"
 						tabindex={unreadCount > 0 ? 0 : -1}
 						disabled={unreadCount === 0}
 						onclick={onMarkAllRead}

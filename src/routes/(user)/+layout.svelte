@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
-	import { goto, replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { auth } from '#lib/auth';
 	import { isMobile } from '#lib/common/logic';
@@ -112,6 +112,16 @@
 		contentCtrl.syncActiveCategoryToFeed(activeSectionKey);
 	});
 
+	// 모바일 필터 열림/닫힘과 브라우저 뒤로가기 히스토리(page.state.mobileFilterOpen) 동기화
+	$effect(() => {
+		if (!isRouterMounted) return;
+		const stateSession = page.state.mobileFilterOpen;
+		const mobile = isMobile.current;
+		untrack(() => {
+			contentCtrl.syncMobileFilterFromPageState(stateSession, mobile);
+		});
+	});
+
 	// 목록 페이지 URL 쿼리 파라미터(q, mode) -> 검색어·피드 모드 즉시 동기화
 	$effect.pre(() => {
 		const isListRoute = isFilterableCategory(activeSectionKey) && !isDetailRoute;
@@ -140,10 +150,10 @@
 		if (nextUrlKey === currentUrlKey) return;
 
 		lastSyncedListUrl = nextUrlKey;
-		replaceState(
-			nextUrlKey,
-			untrack(() => page.state)
-		);
+		void goto(nextUrlKey, {
+			replaceState: true,
+			reset: false
+		});
 	});
 
 	onMount(() => {

@@ -1,8 +1,17 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 	import AlertDialog from './AlertDialog.svelte';
 
 	const active = $derived(alertDialog.current);
+
+	$effect(() => {
+		const stateSession = page.state.alertDialogOpen;
+		untrack(() => {
+			alertDialog.syncFromPageState(stateSession);
+		});
+	});
 </script>
 
 <!-- 전역 AlertDialog 뷰포트 (ToastViewport와 동일하게 루트 레이아웃에 1회 마운트) -->

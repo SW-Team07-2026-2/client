@@ -11,7 +11,7 @@
 
 <!-- 모바일 알림 전용 상단 헤더 (우측은 단일 BellIcon 액터 도착 도크 슬롯, 순수 렌더링) -->
 <header class="mb-alert-header">
-	<button type="button" class="back-btn" onclick={onClose} aria-label="뒤로가기">
+	<button type="button" class="back-btn" data-ai-target="alert-close" onclick={onClose} aria-label="뒤로가기">
 		<ChevronLeftIcon size={22} />
 	</button>
 

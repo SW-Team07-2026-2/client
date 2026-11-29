@@ -251,6 +251,7 @@
 		type="button"
 		class="artist-bell-btn"
 		class:is-following={following}
+		data-ai-target="artist-follow"
 		aria-pressed={following}
 		aria-disabled={loading || undefined}
 		aria-busy={loading || undefined}

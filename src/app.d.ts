@@ -9,6 +9,9 @@ declare global {
 			botOpen?: boolean;
 			mobileOverlay?: 'chatbot' | 'notifications' | null;
 			postcodeModalOpen?: boolean;
+			mobileFilterOpen?: number;
+			alertDialogOpen?: number;
+			qrDialogOpen?: number;
 		}
 		// interface Platform {}
 	}

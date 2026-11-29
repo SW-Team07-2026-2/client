@@ -88,7 +88,7 @@
 			</div>
 		{/if}
 
-		<div class="nickname-field-block">
+		<div class="nickname-field-block" data-ai-target="mypage-nickname-input">
 			<LetterLimitInput
 				mode="slim"
 				value={nicknameDraft}

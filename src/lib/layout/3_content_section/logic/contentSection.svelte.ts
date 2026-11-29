@@ -1,4 +1,6 @@
 import { getContext, setContext } from 'svelte';
+import { pushState, replaceState } from '$app/navigation';
+import { page } from '$app/state';
 import type { CatalogFeedMode } from '#lib/common/catalog/catalogFeed';
 import {
 	ALBUM_FORM_OPTIONS,
@@ -24,7 +26,7 @@ import {
 	saveCategoryFilter,
 	saveFollowSort
 } from '#lib/common/logic/contentFilterStorage';
-import { catalogFeed } from '#lib/common/logic';
+import { catalogFeed, isMobile } from '#lib/common/logic';
 import type { SegmentOption } from '#lib/common/design/fluid/FdSegmentedControl.svelte';
 import type { MainSectionKey } from '../../2_main_section/logic/sectionRegistry';
 
@@ -110,11 +112,16 @@ function loadInitialFilter(key: FilterableCategoryKey, sort: string): ContentFil
  *   필터 열림/닫힘, 새로고침 트리거를 관리합니다.
  * - design/ 컴포넌트들은 이 컨트롤러가 내려주는 순수 데이터와 콜백만 받아 렌더링합니다.
  */
+const FILTER_HISTORY_SESSION_ID = Date.now();
+
 export class ContentSectionController {
 	searchQuery = $state('');
 	feedMode = $state<string>(catalogFeed.feedMode);
 	filterOpen = $state(false);
 	refreshTick = $state(0);
+
+	private filterHistorySynced = false;
+	private closingFilterViaHistory = false;
 
 	private lastStandardFeedMode: 'recommend' | 'popular' =
 		catalogFeed.feedMode === 'popular' ? 'popular' : 'recommend';
@@ -157,12 +164,85 @@ export class ContentSectionController {
 
 	toggleFilter = (key: MainSectionKey | null): void => {
 		if (!isFilterableCategory(key)) return;
-		this.filterOpen = !this.filterOpen;
+		this.setFilterOpen(key, !this.filterOpen);
 	};
 
 	setFilterOpen = (key: MainSectionKey | null, open: boolean): void => {
 		if (!isFilterableCategory(key)) return;
-		this.filterOpen = open;
+		if (this.filterOpen === open) return;
+
+		if (open) {
+			this.closingFilterViaHistory = false;
+			this.filterOpen = true;
+			if (isMobile.current && typeof window !== 'undefined') {
+				if (page.state.mobileFilterOpen === FILTER_HISTORY_SESSION_ID) {
+					this.filterHistorySynced = true;
+				} else {
+					this.filterHistorySynced = false;
+					try {
+						pushState('', { ...page.state, mobileFilterOpen: FILTER_HISTORY_SESSION_ID });
+					} catch {
+						// 무시
+					}
+				}
+			}
+			return;
+		}
+
+		this.filterHistorySynced = false;
+		this.filterOpen = false;
+		if (
+			typeof window !== 'undefined' &&
+			page.state.mobileFilterOpen === FILTER_HISTORY_SESSION_ID
+		) {
+			this.closingFilterViaHistory = true;
+			window.history.back();
+		}
+	};
+
+	/**
+	 * 모바일 필터 시트의 `page.state.mobileFilterOpen` 동기화
+	 * - 브라우저 뒤로가기 시 페이지 이동 대신 필터만 닫힘 (filterHistorySynced 안착 이후에만 반응)
+	 * - 앞으로 가기로 닫힌 필터 유령 엔트리에 진입 시 즉시 복귀해 히스토리 꼬임 방지
+	 */
+	syncMobileFilterFromPageState = (stateSession: number | undefined, mobile: boolean): void => {
+		if (stateSession === FILTER_HISTORY_SESSION_ID) {
+			if (!mobile) {
+				if (typeof window !== 'undefined') {
+					try {
+						replaceState('', { ...page.state, mobileFilterOpen: undefined });
+					} catch {
+						// 무시
+					}
+				}
+				return;
+			}
+			if (this.filterOpen) {
+				this.filterHistorySynced = true;
+				return;
+			}
+			if (!this.closingFilterViaHistory && typeof window !== 'undefined') {
+				this.closingFilterViaHistory = true;
+				window.history.back();
+			}
+			return;
+		}
+
+		const wasSynced = this.filterHistorySynced;
+		this.filterHistorySynced = false;
+		this.closingFilterViaHistory = false;
+
+		if (stateSession !== undefined && typeof window !== 'undefined') {
+			try {
+				replaceState('', { ...page.state, mobileFilterOpen: undefined });
+			} catch {
+				// 무시
+			}
+		}
+
+		if (wasSynced && mobile && this.filterOpen) {
+			this.filterOpen = false;
+		}
 	};
 
 	setSearchQuery = (next: string): void => {

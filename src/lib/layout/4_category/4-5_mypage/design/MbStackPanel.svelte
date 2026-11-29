@@ -212,7 +212,7 @@
 		busy = false;
 	}
 
-	async function runPop(fromX = 0) {
+	async function runPop(fromX = 0, notifyBack = true) {
 		if (!isRenderedDetail || busy) return;
 		const seq = ++animSeq;
 		cancelActiveAnimations();
@@ -223,7 +223,7 @@
 		if (prefersReducedMotion()) {
 			isRenderedDetail = false;
 			dragX = 0;
-			onBackToHub();
+			if (notifyBack) onBackToHub();
 			await tick();
 			restoreOpenerFocus(hadFocus);
 			return;
@@ -275,7 +275,7 @@
 		cancelActiveAnimations();
 		dragX = 0;
 		isRenderedDetail = false;
-		onBackToHub();
+		if (notifyBack) onBackToHub();
 		await tick();
 		if (seq !== animSeq) return;
 
@@ -404,10 +404,14 @@
 	$effect(() => {
 		const targetOpen = detailOpen;
 		untrack(() => {
-			if (!busy && targetOpen !== isRenderedDetail) {
-				isRenderedDetail = targetOpen;
-				dragX = 0;
+			if (busy || targetOpen === isRenderedDetail) return;
+			if (!targetOpen && isRenderedDetail) {
+				// 브라우저 뒤로가기(popstate) 등으로 외부에서 닫힐 때도 버튼 클릭과 동일한 슬라이드 복귀 모션 재생
+				void runPop(0, false);
+				return;
 			}
+			isRenderedDetail = targetOpen;
+			dragX = 0;
 		});
 	});
 
@@ -447,6 +451,7 @@
 				bind:this={backBtnEl}
 				type="button"
 				class="stack-back-btn"
+				data-ai-target="mypage-back"
 				onclick={() => void runPop(0)}
 				in:fade={{ duration: 180 }}
 				out:fade={{ duration: 150 }}
@@ -490,6 +495,7 @@
 										class="docs-nav-item"
 										class:is-active={item.id === activeSectionId}
 										data-stack-row={item.id}
+										data-ai-target="mypage-menu-{item.id}"
 										onclick={(e) => {
 											const labelEl = e.currentTarget.querySelector<HTMLElement>('.docs-item-label');
 											void runPush(item.id, labelEl);
@@ -521,7 +527,7 @@
 				<div class="docs-group docs-quick-group">
 					<ul class="docs-group-list">
 						<li>
-							<a href={cartHref} class="docs-nav-item" data-sveltekit-reset="false">
+							<a href={cartHref} class="docs-nav-item" data-ai-target="nav-cart" data-sveltekit-reset="false">
 								<span class="docs-item-leading">
 									<ShoppingBagIcon size={17} class="docs-leading-icon" />
 									<span class="docs-item-label">장바구니</span>
@@ -533,6 +539,7 @@
 							<button
 								type="button"
 								class="docs-nav-item"
+								data-ai-target="mypage-logout"
 								disabled={loggingOut}
 								onclick={onLogout}
 							>

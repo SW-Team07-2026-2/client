@@ -1,4 +1,4 @@
-import { pushState } from '$app/navigation';
+import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
 import { api } from '#lib/auth/auth.svelte';
 import { CONCERT_API } from '#lib/config/endpoints';
@@ -92,6 +92,7 @@ const EXIT_DURATION_MS = 220;
 const QR_REFRESH_LEAD_MS = 10_000;
 const QR_REFRESH_MAX_INTERVAL_MS = 20_000;
 const QR_REFRESH_MIN_DELAY_MS = 2_000;
+const QR_HISTORY_SESSION_ID = Date.now();
 
 function formatKstSession(iso?: string | null): string {
 	if (!iso) return '';
@@ -173,11 +174,26 @@ class QrDialogManager {
 	private refreshTimer: ReturnType<typeof setTimeout> | null = null;
 	private exitTimer: ReturnType<typeof setTimeout> | null = null;
 	private visibilityBound = false;
-	private popstateBound = false;
-	private hasHistoryEntry = false;
+	private historySynced = false;
+	private closingViaHistory = false;
+
+	private pushHistoryEntry(): void {
+		if (typeof window === 'undefined') return;
+		if (page.state.qrDialogOpen === QR_HISTORY_SESSION_ID) {
+			this.historySynced = true;
+			return;
+		}
+		this.historySynced = false;
+		try {
+			pushState('', { ...page.state, qrDialogOpen: QR_HISTORY_SESSION_ID });
+		} catch {
+			// 무시
+		}
+	}
 
 	open(options: QrDialogOpenOptions): void {
 		this.clearAllTimers();
+		this.closingViaHistory = false;
 
 		const id = ++this.nextId;
 		this.serverNowMs = Date.now() + this.serverOffsetMs;
@@ -201,15 +217,8 @@ class QrDialogManager {
 			qrError: null
 		};
 
-		// 브라우저 뒤로가기 시 QR 다이얼로그가 자연스럽게 닫히도록 얕은 히스토리 엔트리 1건 추가
-		if (typeof window !== 'undefined' && !this.hasHistoryEntry) {
-			try {
-				pushState('', { ...page.state });
-				this.hasHistoryEntry = true;
-			} catch {
-				this.hasHistoryEntry = false;
-			}
-		}
+		// 브라우저 뒤로가기 시 QR 다이얼로그만 닫히도록 SvelteKit shallow state 1건 추가
+		this.pushHistoryEntry();
 
 		if (typeof requestAnimationFrame === 'function') {
 			requestAnimationFrame(() => {
@@ -223,13 +232,13 @@ class QrDialogManager {
 
 		this.startTicker();
 		this.attachVisibilityListener();
-		this.attachPopstateListener();
 		void this.loadBookingAndQr(id, options.bookingId);
 	}
 
 	/** 테스트/프리뷰 전용: 백엔드 호출 없이 지정한 상태로 실제 QrDialog를 열어 확인 */
 	openPreview(options: QrDialogPreviewOptions): void {
 		this.clearAllTimers();
+		this.closingViaHistory = false;
 
 		const id = ++this.nextId;
 		const now = Date.now();
@@ -262,14 +271,7 @@ class QrDialogManager {
 			qrError: null
 		};
 
-		if (typeof window !== 'undefined' && !this.hasHistoryEntry) {
-			try {
-				pushState('', { ...page.state });
-				this.hasHistoryEntry = true;
-			} catch {
-				this.hasHistoryEntry = false;
-			}
-		}
+		this.pushHistoryEntry();
 
 		if (typeof requestAnimationFrame === 'function') {
 			requestAnimationFrame(() => {
@@ -282,23 +284,25 @@ class QrDialogManager {
 		}
 
 		this.startTicker();
-		this.attachPopstateListener();
 	}
 
-	close(fromPopstate = false): void {
+	close(fromHistoryPop = false): void {
 		if (!this.current || this.current.phase === 'exiting') return;
 		this.stopQrRefresh();
 		this.stopTicker();
 		this.detachVisibilityListener();
-		this.detachPopstateListener();
 
-		const shouldPopHistory = !fromPopstate && this.hasHistoryEntry;
-		this.hasHistoryEntry = false;
+		const shouldPopHistory =
+			!fromHistoryPop &&
+			typeof window !== 'undefined' &&
+			page.state.qrDialogOpen === QR_HISTORY_SESSION_ID;
 
+		this.historySynced = false;
 		const closingId = this.current.id;
 		this.current = { ...this.current, phase: 'exiting', qrToken: null };
 
-		if (shouldPopHistory && typeof window !== 'undefined') {
+		if (shouldPopHistory) {
+			this.closingViaHistory = true;
 			window.history.back();
 		}
 
@@ -308,6 +312,42 @@ class QrDialogManager {
 				this.current = null;
 			}
 		}, EXIT_DURATION_MS);
+	}
+
+	/**
+	 * SvelteKit `page.state.qrDialogOpen` 변화에 맞춰 QR 다이얼로그 상태 동기화
+	 * - 브라우저 뒤로가기: 다이얼로그만 닫기 (historySynced가 true로 안착된 뒤에만 반응)
+	 * - 브라우저 앞으로 가기로 이미 닫힌 QR 유령 엔트리에 진입: 즉시 1칸 뒤로 정리해 이력 꼬임 차단
+	 * - 새로고침 후 이전 세션의 잔여 플래그: replaceState로 정리
+	 */
+	syncFromPageState(stateSession: number | undefined): void {
+		if (stateSession === QR_HISTORY_SESSION_ID) {
+			if (this.current && this.current.phase !== 'exiting') {
+				this.historySynced = true;
+				return;
+			}
+			if (!this.closingViaHistory && typeof window !== 'undefined') {
+				this.closingViaHistory = true;
+				window.history.back();
+			}
+			return;
+		}
+
+		const wasSynced = this.historySynced;
+		this.historySynced = false;
+		this.closingViaHistory = false;
+
+		if (stateSession !== undefined && typeof window !== 'undefined') {
+			try {
+				replaceState('', { ...page.state, qrDialogOpen: undefined });
+			} catch {
+				// 무시
+			}
+		}
+
+		if (wasSynced && this.current && this.current.phase !== 'exiting') {
+			this.close(true);
+		}
 	}
 
 	retry(): void {
@@ -514,24 +554,6 @@ class QrDialogManager {
 		if (typeof document === 'undefined' || !this.visibilityBound) return;
 		document.removeEventListener('visibilitychange', this.onVisibilityChange);
 		this.visibilityBound = false;
-	}
-
-	private onPopState = (): void => {
-		if (this.current && this.current.phase !== 'exiting') {
-			this.close(true);
-		}
-	};
-
-	private attachPopstateListener(): void {
-		if (typeof window === 'undefined' || this.popstateBound) return;
-		window.addEventListener('popstate', this.onPopState);
-		this.popstateBound = true;
-	}
-
-	private detachPopstateListener(): void {
-		if (typeof window === 'undefined' || !this.popstateBound) return;
-		window.removeEventListener('popstate', this.onPopState);
-		this.popstateBound = false;
 	}
 }
 

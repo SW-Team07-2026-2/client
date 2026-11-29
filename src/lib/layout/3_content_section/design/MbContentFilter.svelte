@@ -53,6 +53,7 @@
 				<button
 					type="button"
 					class="mb-filter-reset-btn"
+					data-ai-target="filter-reset"
 					onclick={() => onReset?.()}
 					transition:fade={{ duration: 150 }}
 				>

@@ -57,8 +57,99 @@ function isElementVisible(el: HTMLElement): boolean {
 	return rect.right > 0 && rect.left < window.innerWidth;
 }
 
+function normalizeMatchText(raw: string | null | undefined): string {
+	return (raw ?? '').replace(/\s+/g, '').toLowerCase();
+}
+
+function findDynamicTarget(targetId: string): HTMLElement | null {
+	if (typeof document === 'undefined') return null;
+
+	// 1) 동적 카드 선택: card:<키워드> (빈 값 또는 'first'면 첫 번째 표시 카드, 품절 상품 자동 후순위)
+	if (targetId.startsWith('card:')) {
+		const keyword = normalizeMatchText(targetId.slice(5));
+		const allowSoldOut = keyword.includes('품절');
+		const scope = document.querySelector('main') ?? document.body;
+		const candidates = scope.querySelectorAll<HTMLElement>(
+			'a[href^="/artist/"], a[href^="/concert/"], a[href^="/album/"], a[href^="/goods/"], article a, article button'
+		);
+		const visibleCards: HTMLElement[] = [];
+		for (const node of candidates) {
+			if (!isElementVisible(node)) continue;
+			const rect = node.getBoundingClientRect();
+			if (rect.width < 60 && rect.height < 60) continue;
+			visibleCards.push(node);
+		}
+		const isSoldOutCard = (card: HTMLElement): boolean => {
+			if (card.matches(':disabled, [aria-disabled="true"]')) return true;
+			if (card.closest('.is-sold-out, .sold-out')) return true;
+			const text = normalizeMatchText(card.closest('article')?.textContent || card.textContent);
+			return text.includes('품절');
+		};
+		const orderedCards = allowSoldOut
+			? visibleCards
+			: [
+					...visibleCards.filter((c) => !isSoldOutCard(c)),
+					...visibleCards.filter((c) => isSoldOutCard(c))
+				];
+
+		if (!keyword || keyword === 'first') {
+			return orderedCards[0] ?? null;
+		}
+		for (const card of orderedCards) {
+			const hay = normalizeMatchText(
+				card.closest('article')?.textContent || card.textContent || card.getAttribute('aria-label')
+			);
+			if (hay.includes(keyword)) return card;
+		}
+		return null;
+	}
+
+	// 2) 동적 필터 칩 / 피드 탭 / 드롭다운 옵션 선택: chip:<라벨> 또는 option:<라벨>
+	if (targetId.startsWith('chip:') || targetId.startsWith('option:')) {
+		const query = normalizeMatchText(targetId.slice(targetId.indexOf(':') + 1));
+		if (!query) return null;
+		const selector = targetId.startsWith('option:')
+			? '[role="option"], [role="menuitem"], button'
+			: 'button, [role="tab"], [role="option"], [role="radio"], [role="switch"]';
+		const nodes = document.querySelectorAll<HTMLElement>(selector);
+		let partialMatch: HTMLElement | null = null;
+		for (const node of nodes) {
+			if (!isElementVisible(node)) continue;
+			// AI 정지 버튼이나 챗봇 내부 버튼은 제외
+			if (node.closest('.ai-stop-dock, .morph-chat-panel, .embedded-chat-root')) continue;
+			const text = normalizeMatchText(node.textContent || node.getAttribute('aria-label'));
+			if (!text) continue;
+			if (text === query) return node;
+			if (!partialMatch && text.includes(query)) {
+				partialMatch = node;
+			}
+		}
+		return partialMatch;
+	}
+
+	return null;
+}
+
+function resolveClickableElement(el: HTMLElement): HTMLElement {
+	if (el.matches('button, a, input, label, [role="button"], [role="menuitem"], [role="tab"], [role="option"]')) {
+		return el;
+	}
+	return (
+		el.querySelector<HTMLElement>(
+			'button:not(:disabled), a[href], [role="button"], [role="option"]'
+		) ?? el
+	);
+}
+
 function findVisibleTarget(targetId: string): HTMLElement | null {
 	if (typeof document === 'undefined') return null;
+	if (
+		targetId.startsWith('card:') ||
+		targetId.startsWith('chip:') ||
+		targetId.startsWith('option:')
+	) {
+		return findDynamicTarget(targetId);
+	}
 	const nodes = document.querySelectorAll<HTMLElement>(`[data-ai-target="${CSS.escape(targetId)}"]`);
 	for (const node of nodes) {
 		if (isElementVisible(node)) return node;
@@ -215,7 +306,7 @@ class AiUiDriver {
 
 	async runSequence(
 		steps: AiUiStep[],
-		options: { closeMobileChat?: () => void } = {}
+		options: { closeChat?: () => void } = {}
 	): Promise<AiUiRunResult> {
 		const totalSteps = steps?.length ?? 0;
 		if (typeof window === 'undefined' || totalSteps === 0) {
@@ -249,9 +340,9 @@ class AiUiDriver {
 
 		try {
 			const mobile = isMobile.current;
-			if (mobile && options.closeMobileChat) {
-				options.closeMobileChat();
-				await sleep(340, signal);
+			if (options.closeChat) {
+				options.closeChat();
+				await sleep(mobile ? 340 : 300, signal);
 			}
 			if (signal.aborted) {
 				return {
@@ -291,16 +382,30 @@ class AiUiDriver {
 						const mRect = menuTrigger.getBoundingClientRect();
 						await this.moveTo(mRect.left + mRect.width / 2, mRect.top + mRect.height / 2, signal);
 						if (signal.aborted) break;
-						this.setHighlightFromElement(menuTrigger);
 						await this.triggerClickEffect(
 							mRect.left + mRect.width / 2,
 							mRect.top + mRect.height / 2,
 							signal
 						);
 						menuTrigger.click();
+						menuTrigger.blur();
 						await sleep(280, signal);
 						el = await waitForTarget(step.target, 1400, signal);
 					}
+				}
+
+				if (!el && !mobile && step.target === 'alert-close') {
+					el = findVisibleTarget('detail-back');
+				}
+
+				if (!el && mobile && step.target === 'nav-cart') {
+					await goto('/cart');
+					await sleep(340, signal);
+					if (!signal.aborted) {
+						completedSteps += 1;
+						details.push(step.caption || '장바구니 이동');
+					}
+					continue;
 				}
 
 				if (!el) {
@@ -327,12 +432,10 @@ class AiUiDriver {
 				await this.moveTo(cx, cy, signal);
 				if (signal.aborted) break;
 
-				this.setHighlightFromElement(el);
-				await sleep(120, signal);
-				if (signal.aborted) break;
-
 				if (step.type === 'highlight') {
+					this.setHighlightFromElement(el);
 					await sleep(1500, signal);
+					this.highlightRect = null;
 					if (!signal.aborted) {
 						completedSteps += 1;
 						details.push(step.caption || `${step.target} 강조 안내`);
@@ -340,13 +443,36 @@ class AiUiDriver {
 					continue;
 				}
 
+				this.highlightRect = null;
+				await sleep(90, signal);
+				if (signal.aborted) break;
+
 				if (step.type === 'click') {
+					const beforePath = window.location.pathname;
 					await this.triggerClickEffect(cx, cy, signal);
 					if (signal.aborted) break;
-					el.click();
+					const clickable = resolveClickableElement(el);
+					clickable.click();
+					clickable.blur();
+					if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+						document.activeElement.blur();
+					}
+					await sleep(400, signal);
+					if (signal.aborted) break;
+
+					// 카드 클릭 후 상세 페이지가 실제로 열렸는지 검증 (품절/비활성 카드 오작동 방지)
+					if (step.target.startsWith('card:')) {
+						const openedDetail =
+							window.location.pathname !== beforePath || Boolean(findVisibleTarget('detail-back'));
+						if (!openedDetail) {
+							failedError = `'${step.target}' 카드를 클릭했지만 상세 페이지가 열리지 않았습니다 (품절 또는 비활성 항목일 수 있습니다).`;
+							details.push(`${step.caption || step.target} 상세 진입 실패`);
+							break;
+						}
+					}
+
 					completedSteps += 1;
 					details.push(step.caption || `${step.target} 클릭`);
-					await sleep(340, signal);
 					continue;
 				}
 

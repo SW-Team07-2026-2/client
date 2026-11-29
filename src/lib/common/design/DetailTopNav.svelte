@@ -39,6 +39,7 @@
 		type="button"
 		class="nav-icon-btn is-back"
 		class:is-hovered={backHovered}
+		data-ai-target="detail-back"
 		onclick={onBack}
 		onpointerenter={() => (backHovered = true)}
 		onpointerleave={() => (backHovered = false)}
@@ -65,6 +66,7 @@
 					type="button"
 					class="nav-icon-btn is-share"
 					class:is-hovered={shareHovered}
+					data-ai-target="detail-share"
 					onclick={onShare}
 					onpointerenter={() => (shareHovered = true)}
 					onpointerleave={() => (shareHovered = false)}

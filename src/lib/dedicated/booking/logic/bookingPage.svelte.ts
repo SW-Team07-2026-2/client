@@ -5,7 +5,11 @@ import { goBackOrFallback } from '#lib/common/logic';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { TOSS_CLIENT_KEY } from '#lib/config/pay';
 import { PAYMENT_FAIL_ROUTE_PATH, PAYMENT_SUCCESS_ROUTE_PATH } from '#lib/config/routes';
-import { loadTossPaymentsSdk, type TossPaymentWidgets } from '#lib/dedicated/pay/logic/tossSdk';
+import {
+	cleanupTossPaymentOverlays,
+	loadTossPaymentsSdk,
+	type TossPaymentWidgets
+} from '#lib/dedicated/pay/logic/tossSdk';
 import { saveBookingPaymentDraft } from './bookingDraft';
 import type {
 	BookingConcertMeta,
@@ -654,6 +658,7 @@ export class BookingPageController {
 	};
 
 	private async destroyTossWidgets(): Promise<void> {
+		cleanupTossPaymentOverlays();
 		try {
 			await this.paymentMethodsHandle?.destroy?.();
 			await this.agreementHandle?.destroy?.();

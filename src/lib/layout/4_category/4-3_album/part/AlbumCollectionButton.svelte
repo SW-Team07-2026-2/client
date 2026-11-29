@@ -77,7 +77,7 @@
 </script>
 
 <!-- 보유 음반 북마크+체크 아이콘 전용 FdButton (호버 띠용+물결 · 클릭 체크 드로우/해제, 순수 렌더링) -->
-<div class="collection-btn-wrap" role="presentation" onpointerenter={handlePointerEnter}>
+<div class="collection-btn-wrap" data-ai-target="album-collection" role="presentation" onpointerenter={handlePointerEnter}>
 	<FdButton
 		setting={BUTTON_SETTING}
 		{disabled}

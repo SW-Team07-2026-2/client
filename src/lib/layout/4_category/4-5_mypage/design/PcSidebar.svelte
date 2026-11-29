@@ -212,6 +212,7 @@
 								type="button"
 								class="docs-nav-item"
 								class:is-active={isActive}
+								data-ai-target="mypage-menu-{item.id}"
 								aria-current={isActive ? 'page' : undefined}
 								onpointerenter={() => (hoveredId = item.id)}
 								onfocus={() => (hoveredId = item.id)}

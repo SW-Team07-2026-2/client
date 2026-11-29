@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { qrDialog } from '#lib/common/logic/qrDialog.svelte';
 	import QrDialog from './QrDialog.svelte';
 
@@ -6,6 +8,13 @@
 	const qrValid = $derived.by(() => {
 		void qrDialog.serverNowMs;
 		return qrDialog.isQrValid();
+	});
+
+	$effect(() => {
+		const stateSession = page.state.qrDialogOpen;
+		untrack(() => {
+			qrDialog.syncFromPageState(stateSession);
+		});
 	});
 </script>
 

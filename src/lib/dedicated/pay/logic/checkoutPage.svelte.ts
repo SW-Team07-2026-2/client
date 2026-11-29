@@ -14,7 +14,11 @@ import {
 } from '#lib/config/routes';
 import { loadCheckoutDraft, saveCheckoutDraft } from './checkoutDraft';
 import { closeDaumPostcode, openDaumPostcode } from './daumPostcode';
-import { loadTossPaymentsSdk, type TossPaymentWidgets } from './tossSdk';
+import {
+	cleanupTossPaymentOverlays,
+	loadTossPaymentsSdk,
+	type TossPaymentWidgets
+} from './tossSdk';
 import type {
 	CartViewResponse,
 	CheckoutItemSnapshot,
@@ -259,6 +263,7 @@ export class CheckoutPageController {
 
 	destroyTossWidget = async (): Promise<void> => {
 		closeDaumPostcode();
+		cleanupTossPaymentOverlays();
 		this.widgetReady = false;
 		try {
 			await this.paymentMethodsHandle?.destroy?.();

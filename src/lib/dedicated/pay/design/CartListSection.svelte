@@ -89,7 +89,7 @@
 {:else}
 	<section class="cart-list-col" aria-label="장바구니 상품 목록">
 		<div class="cart-toolbar">
-			<label class="select-all-label">
+			<label class="select-all-label" data-ai-target="cart-select-all">
 				<AnimatedCheckbox
 					checked={isAllSelected}
 					indeterminate={!isAllSelected && selectedCount > 0}
@@ -108,6 +108,7 @@
 			<button
 				type="button"
 				class="text-action-btn"
+				data-ai-target="cart-clear-all"
 				disabled={clearing || items.length === 0}
 				onclick={onClearCart}
 			>

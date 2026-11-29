@@ -8,6 +8,8 @@
 		max?: number;
 		disabled?: boolean;
 		ariaLabel?: string;
+		minusTarget?: string;
+		plusTarget?: string;
 		onStep: (delta: number) => void;
 	}
 
@@ -17,6 +19,8 @@
 		max = 10,
 		disabled = false,
 		ariaLabel = '수량 선택',
+		minusTarget,
+		plusTarget,
 		onStep
 	}: Props = $props();
 
@@ -139,6 +143,7 @@
 		type="button"
 		class="stp-btn"
 		class:is-limit={isAtMin}
+		data-ai-target={minusTarget}
 		{disabled}
 		aria-label="수량 감소"
 		aria-disabled={disabled || isAtMin}
@@ -158,6 +163,7 @@
 		type="button"
 		class="stp-btn"
 		class:is-limit={isAtMax}
+		data-ai-target={plusTarget}
 		{disabled}
 		aria-label="수량 증가"
 		aria-disabled={disabled || isAtMax}

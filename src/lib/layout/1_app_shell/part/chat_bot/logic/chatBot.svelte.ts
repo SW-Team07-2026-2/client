@@ -799,12 +799,16 @@ export class ChatBotController {
 				pushBotStep('답변을 생각하고 있어요', 'thinking');
 			}
 
-			const buildClientContext = (): ChatClientContext => ({
-				nickname: auth.user?.nickname ?? null,
-				current_path: page.url?.pathname || '/',
-				device: isMobile.current ? 'mobile' : 'pc',
-				bgm_playing: bgm.isPlaying
-			});
+			const buildClientContext = (): ChatClientContext => {
+				const mobile = isMobile.current;
+				return {
+					nickname: auth.user?.nickname ?? null,
+					current_path: page.url?.pathname || '/',
+					device: mobile ? 'mobile' : 'pc',
+					chat_presentation: mobile ? 'fullscreen_pane' : 'floating_panel',
+					bgm_playing: bgm.isPlaying
+				};
+			};
 
 			const streamCallbacks = {
 				onStatus: (
@@ -930,8 +934,12 @@ export class ChatBotController {
 				this.setBotState('thinking');
 				this.setStatus('화면을 직접 조작하고 있어요...');
 				const uiResult = await aiUiDriver.runSequence(uiSeq.steps, {
-					closeMobileChat: () => this.callbacks.onOpenChange?.(false)
+					closeChat: () => this.callbacks.onOpenChange?.(false)
 				});
+
+				// 조작 완료/중단 후 PC(패널 재확장)·모바일(챗봇 화면 복귀) 모두 자동으로 챗봇을 다시 열어 마무리 안내 표시
+				this.callbacks.onOpenChange?.(true);
+				void this.callbacks.onScrollToBottom?.(false);
 
 				if (uiSeq.awaitResult && !userAborted) {
 					doneStatus = null;

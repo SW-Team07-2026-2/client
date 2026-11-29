@@ -133,6 +133,7 @@
 				class="mb-filter-btn"
 				class:is-open={filterOpen}
 				class:has-active={hasActiveFilters}
+				data-ai-target="filter-toggle"
 				aria-expanded={filterOpen}
 				aria-label={filterOpen ? '필터 닫기' : '필터 열기'}
 				onclick={() => onFilterToggle?.()}
@@ -196,6 +197,7 @@
 				bind:this={searchInputEl}
 				type="search"
 				class="mb-search-input"
+				data-ai-target="search-input"
 				value={searchQuery}
 				placeholder={searchPlaceholder}
 				aria-label={searchPlaceholder}
@@ -207,6 +209,7 @@
 			<button
 				type="button"
 				class="mb-search-clear"
+				data-ai-target="search-clear"
 				onclick={() => onSearchChange?.('')}
 				aria-label="검색어 지우기"
 			>
@@ -217,7 +220,7 @@
 		{/if}
 	</form>
 
-	<div class="mb-feed-slot" aria-hidden={filterOpen || undefined} inert={filterOpen || undefined}>
+	<div class="mb-feed-slot" data-ai-target="feed-option" aria-hidden={filterOpen || undefined} inert={filterOpen || undefined}>
 		<MbFeedOptionButton
 			{feedMode}
 			searchActive={searchQuery.trim().length > 0}

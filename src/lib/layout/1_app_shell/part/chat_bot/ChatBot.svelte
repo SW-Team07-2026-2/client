@@ -26,6 +26,8 @@
 		embedded?: boolean;
 		/** 닫기 이벤트 핸들러 */
 		onClose?: () => void;
+		/** 열기 이벤트 핸들러 (모바일 3-패널 재진입 등) */
+		onOpen?: () => void;
 		/** AI 챗봇 백엔드 스트리밍 엔드포인트 URL */
 		apiUrl?: string;
 		/** 봇 이름 */
@@ -39,6 +41,7 @@
 		botState = $bindable<BotState>('idle'),
 		embedded = false,
 		onClose,
+		onOpen,
 		apiUrl = DEFAULT_CHAT_API_URL,
 		botName = '딘디',
 		class: className = ''
@@ -111,8 +114,11 @@
 		onOpenChange: (nextOpen) => {
 			if (!nextOpen) {
 				handleClose();
+			} else if (embedded) {
+				onOpen?.();
 			} else {
 				open = true;
+				void scrollToBottom(false);
 			}
 		}
 	});

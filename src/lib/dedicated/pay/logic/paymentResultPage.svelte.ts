@@ -1,11 +1,13 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
-import { cartState, type CartViewDto } from '#lib/common/logic';
+import { cartState, isMobile, type CartViewDto } from '#lib/common/logic';
 import {
 	CART_ROUTE_PATH,
 	CHECKOUT_ROUTE_PATH,
+	MYPAGE_ROUTE_PATH,
 	MYPAGE_SUB_ROUTES
 } from '#lib/config/routes';
+import { clearRememberedMyPageSection } from '#lib/layout/4_category/4-5_mypage/logic/myPageTree.svelte';
 import {
 	clearBookingPaymentDraft,
 	loadBookingPaymentDraft
@@ -68,6 +70,26 @@ export class PaymentResultController {
 	private ticketConcertId: number | null = null;
 	private catalogOrderId: number | null = null;
 	private confirmToken = 0;
+	private isLeaving = false;
+
+	/**
+	 * 결제 결과 페이지를 버튼으로 벗어날 때 `/payments/*` 이력을 히스토리에서 완전히 제거
+	 * - intermediatePath가 있으면 `/payments/*` 자리를 안전 경로(예: `/mypage`)로 `replaceState` 이동한 뒤 목표 페이지로 push
+	 *   -> 예매/주문 내역에서 뒤로가기 시 결제 완료나 토스 위젯이 아니라 마이페이지로 자연 복귀하며 앞으로 가기도 정상 유지
+	 * - 없으면 `/payments/*` 자리를 목표 경로로 직접 `replaceState` 교체
+	 */
+	private leavePaymentResult = async (target: string, intermediatePath?: string): Promise<void> => {
+		if (this.isLeaving) return;
+		this.isLeaving = true;
+
+		if (intermediatePath) {
+			await goto(intermediatePath, { replaceState: true, reset: false });
+			await goto(target, { reset: false });
+			return;
+		}
+
+		await goto(target, { replaceState: true, reset: false });
+	};
 
 	initialize = async (mode: PaymentResultMode, query: PaymentResultQuery): Promise<void> => {
 		this.lastQuery = query;
@@ -138,33 +160,43 @@ export class PaymentResultController {
 	};
 
 	goToOrders = (): void => {
+		const intermediatePath = isMobile.current
+			? MYPAGE_ROUTE_PATH
+			: this.isTicketFlow
+				? '/concert'
+				: '/artist';
+
+		if (isMobile.current) {
+			clearRememberedMyPageSection();
+		}
+
 		if (this.isTicketFlow) {
 			const target = this.ticketBookingId
 				? `${MYPAGE_SUB_ROUTES.ticket}?bookingId=${this.ticketBookingId}`
 				: MYPAGE_SUB_ROUTES.ticket;
-			void goto(target, { reset: false });
+			void this.leavePaymentResult(target, intermediatePath);
 			return;
 		}
 		const target = this.catalogOrderId
 			? `${MYPAGE_SUB_ROUTES.order}?orderId=${this.catalogOrderId}`
 			: MYPAGE_SUB_ROUTES.order;
-		void goto(target, { reset: false });
+		void this.leavePaymentResult(target, intermediatePath);
 	};
 
 	goToCart = (): void => {
-		void goto(CART_ROUTE_PATH, { reset: false });
+		void this.leavePaymentResult(CART_ROUTE_PATH);
 	};
 
 	goToCheckout = (): void => {
 		if (this.isTicketFlow && this.ticketConcertId !== null) {
-			void goto(`/booking/${this.ticketConcertId}`, { reset: false });
+			void this.leavePaymentResult(`/booking/${this.ticketConcertId}`);
 			return;
 		}
-		void goto(CHECKOUT_ROUTE_PATH, { reset: false });
+		void this.leavePaymentResult(CHECKOUT_ROUTE_PATH);
 	};
 
 	goHome = (): void => {
-		void goto(this.isTicketFlow ? '/concert' : '/artist', { reset: false });
+		void this.leavePaymentResult(this.isTicketFlow ? '/concert' : '/artist');
 	};
 
 	private async confirmTicketBooking(query: PaymentResultQuery): Promise<void> {

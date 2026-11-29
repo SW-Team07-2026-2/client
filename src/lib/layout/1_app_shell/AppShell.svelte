@@ -148,6 +148,7 @@
 					open={ctrl.activeMobilePane === 'left'}
 					bind:botState
 					onClose={ctrl.closeMobileOverlay}
+					onOpen={() => ctrl.openMobileOverlay('chatbot')}
 				/>
 			{/snippet}
 

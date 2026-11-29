@@ -33,7 +33,11 @@
 
 	$effect(() => {
 		if (!active) return;
-		ctrl.ensureSubRouteUrl(page.url.pathname, isMobile.current);
+		const pathname = page.url.pathname;
+		const mobile = isMobile.current;
+		untrack(() => {
+			ctrl.ensureSubRouteUrl(pathname, mobile);
+		});
 	});
 
 	$effect(() => {

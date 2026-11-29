@@ -99,7 +99,11 @@
 				<SlidingPrice value={totalPrice} />
 			</div>
 
-			<div class="summary-cta-wrap" bind:clientWidth={ctaBtnWidth}>
+			<div
+				class="summary-cta-wrap"
+				data-ai-target={ctaLabel.includes('결제') ? 'checkout-pay-btn' : 'cart-checkout-btn'}
+				bind:clientWidth={ctaBtnWidth}
+			>
 				<FdButton
 					setting={ctaSetting}
 					fullWidth

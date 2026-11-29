@@ -54,6 +54,7 @@ export interface ChatClientContext {
 	nickname?: string | null;
 	current_path: string;
 	device: 'pc' | 'mobile';
+	chat_presentation?: 'floating_panel' | 'fullscreen_pane';
 	bgm_playing?: boolean;
 }
 

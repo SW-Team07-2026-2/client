@@ -48,7 +48,11 @@
 			</span>
 			<SlidingPrice value={totalPrice} />
 		</div>
-		<div class="mobile-cta-btn-wrap" bind:clientWidth={ctaBtnWidth}>
+		<div
+			class="mobile-cta-btn-wrap"
+			data-ai-target={step === 'cart' ? 'cart-checkout-btn' : 'checkout-pay-btn'}
+			bind:clientWidth={ctaBtnWidth}
+		>
 			<FdButton
 				setting={ctaSetting}
 				fullWidth

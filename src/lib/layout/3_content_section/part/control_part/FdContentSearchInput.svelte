@@ -699,6 +699,7 @@
 						<button
 							type="button"
 							class="cmd-clear-btn"
+							data-ai-target="search-clear"
 							aria-label="검색어 지우기"
 							in:clearPop|local={{ mode: 'in' }}
 							out:clearPop|local={{ mode: 'out' }}

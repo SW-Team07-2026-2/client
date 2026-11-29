@@ -86,3 +86,54 @@ export function loadTossPaymentsSdk(): Promise<TossPaymentsConstructor> {
 
 	return sdkLoadPromise;
 }
+
+const TOSS_OVERLAY_URL_RE = /tosspayments\.com|pay\.toss\.im|toss\.im/i;
+const TOSS_OVERLAY_ATTR_RE = /tosspayments/i;
+
+/**
+ * 토스페이먼츠 SDK가 `document.body` 직계 자식으로 주입한 풀스크린 결제창 오버레이/iframe을 정리합니다.
+ * - BFCache 복원이나 SPA 뒤로가기(`/checkout` -> `/cart` 등) 시 고아 결제창이 화면 위에 떠 남는 현상을 방지합니다.
+ * - 앱 루트(마운트 컨테이너) 및 위젯 슬롯(`#indig-toss-*`)은 건드리지 않습니다.
+ */
+export function cleanupTossPaymentOverlays(): boolean {
+	if (typeof document === 'undefined' || !document.body) return false;
+
+	let removed = false;
+	for (const child of Array.from(document.body.children)) {
+		if (!(child instanceof HTMLElement)) continue;
+		// 앱 루트 컨테이너 보호
+		if (
+			child.querySelector(
+				'#indig-toss-payment-methods, #indig-toss-agreement, [data-category], main'
+			)
+		) {
+			continue;
+		}
+
+		const idOrClass = `${child.id ?? ''} ${typeof child.className === 'string' ? child.className : ''}`;
+		const isTossIframe =
+			child.tagName === 'IFRAME' &&
+			TOSS_OVERLAY_URL_RE.test((child as HTMLIFrameElement).src || '');
+		const hasTossIframe =
+			!isTossIframe &&
+			Array.from(child.querySelectorAll('iframe')).some((iframe) =>
+				TOSS_OVERLAY_URL_RE.test(iframe.src || '')
+			);
+
+		if (TOSS_OVERLAY_ATTR_RE.test(idOrClass) || isTossIframe || hasTossIframe) {
+			child.remove();
+			removed = true;
+		}
+	}
+
+	if (removed) {
+		if (document.body.style.overflow === 'hidden') {
+			document.body.style.overflow = '';
+		}
+		if (document.documentElement.style.overflow === 'hidden') {
+			document.documentElement.style.overflow = '';
+		}
+	}
+
+	return removed;
+}

@@ -1,3 +1,6 @@
+import { pushState, replaceState } from '$app/navigation';
+import { page } from '$app/state';
+
 export type AlertDialogFrom = 'top' | 'bottom' | 'left' | 'right';
 export type AlertDialogSize = 'default' | 'sm';
 export type AlertDialogVariant = 'default' | 'danger' | 'warning';
@@ -49,6 +52,7 @@ export interface AlertDialogEntry {
 }
 
 const EXIT_DURATION_MS = 220;
+const ALERT_HISTORY_SESSION_ID = Date.now();
 
 function normalizeOptions(
 	input: string | AlertDialogOptions,
@@ -84,6 +88,22 @@ class AlertDialogManager {
 	private nextId = 0;
 	private queue: AlertDialogEntry[] = [];
 	private exitTimer: ReturnType<typeof setTimeout> | null = null;
+	private historySynced = false;
+	private closingViaHistory = false;
+
+	private pushHistoryEntry(): void {
+		if (typeof window === 'undefined') return;
+		if (page.state.alertDialogOpen === ALERT_HISTORY_SESSION_ID) {
+			this.historySynced = true;
+			return;
+		}
+		this.historySynced = false;
+		try {
+			pushState('', { ...page.state, alertDialogOpen: ALERT_HISTORY_SESSION_ID });
+		} catch {
+			// 무시
+		}
+	}
 
 	/** 옵션 기반으로 다이얼로그 열기 (확인: true, 취소/닫기: false) */
 	open(options: AlertDialogOptions): Promise<boolean> {
@@ -169,20 +189,35 @@ class AlertDialogManager {
 	}
 
 	/** 취소·닫기 액션 처리 */
-	handleCancel(): void {
+	handleCancel(fromHistoryPop = false): void {
 		const target = this.current;
 		if (!target || target.phase === 'exiting' || target.busy) return;
 		target.onCancel?.();
-		this.close(false);
+		this.close(false, fromHistoryPop);
 	}
 
 	/** 현재 다이얼로그 닫기 */
-	close(confirmed: boolean = false): void {
+	close(confirmed: boolean = false, fromHistoryPop = false): void {
 		const target = this.current;
 		if (!target || target.phase === 'exiting') return;
 
 		target.phase = 'exiting';
 		const closingId = target.id;
+
+		// 대기열이 비어 있고 UI 액션으로 닫힐 때만 shallow 히스토리 엔트리를 즉시 정리
+		// (resolve는 EXIT_DURATION_MS 뒤 실행되므로 후속 goto()와 충돌하지 않음)
+		if (this.queue.length === 0) {
+			this.historySynced = false;
+		}
+		if (
+			!fromHistoryPop &&
+			this.queue.length === 0 &&
+			typeof window !== 'undefined' &&
+			page.state.alertDialogOpen === ALERT_HISTORY_SESSION_ID
+		) {
+			this.closingViaHistory = true;
+			window.history.back();
+		}
 
 		if (this.exitTimer) {
 			clearTimeout(this.exitTimer);
@@ -203,6 +238,41 @@ class AlertDialogManager {
 		}, EXIT_DURATION_MS);
 	}
 
+	/**
+	 * SvelteKit `page.state.alertDialogOpen` 변화에 맞춰 다이얼로그 상태 동기화
+	 * - 브라우저 뒤로가기: 페이지 이동 대신 다이얼로그만 닫기
+	 * - 앞으로 가기로 이미 닫힌 유령 엔트리에 진입: 즉시 1칸 복귀해 히스토리 꼬임 방지
+	 */
+	syncFromPageState(stateSession: number | undefined): void {
+		if (stateSession === ALERT_HISTORY_SESSION_ID) {
+			if (this.current && this.current.phase !== 'exiting') {
+				this.historySynced = true;
+				return;
+			}
+			if (!this.closingViaHistory && typeof window !== 'undefined') {
+				this.closingViaHistory = true;
+				window.history.back();
+			}
+			return;
+		}
+
+		const wasSynced = this.historySynced;
+		this.historySynced = false;
+		this.closingViaHistory = false;
+
+		if (stateSession !== undefined && typeof window !== 'undefined') {
+			try {
+				replaceState('', { ...page.state, alertDialogOpen: undefined });
+			} catch {
+				// 무시
+			}
+		}
+
+		if (wasSynced && this.current && this.current.phase !== 'exiting' && !this.current.busy) {
+			this.handleCancel(true);
+		}
+	}
+
 	/** 대기열 포함 모든 다이얼로그 강제 초기화 */
 	clear(): void {
 		if (this.exitTimer) {
@@ -217,10 +287,16 @@ class AlertDialogManager {
 		while (this.queue.length > 0) {
 			this.queue.shift()?.resolve(false);
 		}
+		if (typeof window !== 'undefined' && page.state.alertDialogOpen === ALERT_HISTORY_SESSION_ID) {
+			this.closingViaHistory = true;
+			window.history.back();
+		}
 	}
 
 	private activate(entry: AlertDialogEntry): void {
+		this.closingViaHistory = false;
 		this.current = entry;
+		this.pushHistoryEntry();
 		if (typeof requestAnimationFrame === 'function') {
 			requestAnimationFrame(() => {
 				if (this.current?.id === entry.id && this.current.phase === 'entering') {

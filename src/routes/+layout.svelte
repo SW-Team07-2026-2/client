@@ -9,6 +9,7 @@
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
 	import { isMobile, recordAppNavigation, useAnalytics } from '#lib/common/logic';
 	import { isPaymentResultRoute } from '#lib/config/routes';
+	import { cleanupTossPaymentOverlays } from '#lib/dedicated/pay/logic/tossSdk';
 	import {
 		LoadingSplash,
 		setRootSplashContext,
@@ -71,6 +72,20 @@
 		document.documentElement.classList.toggle('is-pc', !isMobile.current);
 	});
 
+	// BFCache 복원(뒤로가기) 시 토스페이먼츠 고아 결제창 오버레이가 body에 떠 남는 현상 차단
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const onPageShow = (e: PageTransitionEvent) => {
+			if (e.persisted) {
+				cleanupTossPaymentOverlays();
+			}
+		};
+		window.addEventListener('pageshow', onPageShow);
+		return () => {
+			window.removeEventListener('pageshow', onPageShow);
+		};
+	});
+
 	// GA4 user_id(회원 번호) · 상세 조회 · 머문 시간 — 운영 주소에서만 (#lib/common/logic/useAnalytics)
 	useAnalytics();
 
@@ -78,8 +93,18 @@
 	const LOGO_TRANSITION_PATHS = new Set(['/', '/welcome']);
 
 	onNavigate((navigation) => {
-		// 앱 내부 SPA 히스토리 깊이 기록 (공용 goBackOrFallback 기준)
-		recordAppNavigation(navigation.type, 'delta' in navigation ? navigation.delta : null);
+		const fromPath = navigation.from?.url.pathname ?? '';
+		const toPath = navigation.to?.url.pathname ?? '';
+
+		// 앱 내부 SPA 히스토리 깊이 기록 (같은 pathname의 쿼리 replaceState 동기화는 제외)
+		if (fromPath !== toPath || navigation.type === 'popstate') {
+			recordAppNavigation(navigation.type, 'delta' in navigation ? navigation.delta : null);
+		}
+
+		// 라우트가 바뀌면 body에 남아 있을 수 있는 토스페이먼츠 외부 결제창 오버레이 정리
+		if (fromPath !== toPath) {
+			cleanupTossPaymentOverlays();
+		}
 
 		// SPA 내부 이동이 한 번이라도 발생하면 이후 '/' 진입 시 초기 스플래시를 다시 띄우지 않음
 		(window as SplashWindow).__indigRootSplashDone = true;
@@ -89,8 +114,6 @@
 
 		if (!document.startViewTransition) return;
 
-		const fromPath = navigation.from?.url.pathname ?? '';
-		const toPath = navigation.to?.url.pathname ?? '';
 		if (fromPath === toPath) return;
 
 		// 일반 메뉴 탭(/artist, /concert, /album, /goods 등) 간 이동 시에는 즉시 전환되도록 스킵

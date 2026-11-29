@@ -52,6 +52,7 @@
 				type="button"
 				class="pc-mark-all-btn"
 				class:is-visible={unreadCount > 0}
+				data-ai-target="alert-read-all"
 				tabindex={unreadCount > 0 ? 0 : -1}
 				disabled={unreadCount === 0}
 				aria-hidden={unreadCount === 0 || undefined}

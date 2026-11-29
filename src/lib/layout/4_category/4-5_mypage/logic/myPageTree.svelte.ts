@@ -117,6 +117,11 @@ export const DEFAULT_MYPAGE_SECTION_ID: MyPageSectionId = 'account';
 /** 모바일에서 다른 카테고리·라우트로 이동했다가 `/mypage`로 돌아올 때 직전 하위 화면을 복원하기 위한 메모리 상태 */
 let rememberedMobileSectionId: MyPageSectionId | null = null;
 
+/** 결제 완료 등 외부 플로우에서 `/mypage` 허브를 거쳐 하위 섹션으로 진입하기 전 직전 기억 상태를 초기화 */
+export function clearRememberedMyPageSection(): void {
+	rememberedMobileSectionId = null;
+}
+
 function normalizePathname(pathname?: string | null): string {
 	if (!pathname) return '/';
 	return pathname.replace(/\/+$/, '') || '/';
@@ -202,7 +207,8 @@ export class MyPageTreeController {
 	ensureSubRouteUrl = (pathname?: string | null, mobile = false): void => {
 		if (normalizePathname(pathname) !== MYPAGE_ROUTE_PATH) return;
 		if (mobile) {
-			if (!this.narrowDetailOpen || !rememberedMobileSectionId) return;
+			// 허브에서 사용자가 직접 메뉴를 눌러 push 이동 중일 때는 replaceState로 `/mypage` 히스토리를 덮어쓰지 않음
+			if (this.enteredSubFromHub || !this.narrowDetailOpen || !rememberedMobileSectionId) return;
 			const targetPath = MYPAGE_SUB_ROUTES[rememberedMobileSectionId];
 			void goto(targetPath, { replaceState: true, reset: false });
 			return;

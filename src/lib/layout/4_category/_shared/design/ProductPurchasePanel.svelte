@@ -122,7 +122,7 @@
 <div class="product-purchase-panel">
 	<div class="selector-grid" class:has-primary={hasPrimary}>
 		{#if hasPrimary}
-			<div class="selector-group">
+			<div class="selector-group" data-ai-target="detail-primary-option">
 				<span class="selector-label">{primaryLabel}</span>
 				<SpringDropdown
 					label="{primaryLabel} 선택"
@@ -133,7 +133,7 @@
 			</div>
 		{/if}
 
-		<div class="selector-group">
+		<div class="selector-group" data-ai-target="detail-option-select">
 			<span class="selector-label">{optionLabel}</span>
 			{#if optionsLoading && options.length === 0}
 				<div
@@ -154,13 +154,15 @@
 			{/if}
 		</div>
 
-		<div class="selector-group is-qty">
+		<div class="selector-group is-qty" data-ai-target="detail-qty-stepper">
 			<span class="selector-label">수량</span>
 			<SpringNumberStepper
 				value={qty}
 				min={minQty}
 				max={maxQty}
 				disabled={soldOut}
+				minusTarget="detail-qty-minus"
+				plusTarget="detail-qty-plus"
 				onStep={onStepQty}
 			/>
 		</div>
@@ -173,12 +175,13 @@
 
 		<div class="cart-cta-group" class:is-split={showBothCta} bind:clientWidth={ctaGroupWidth}>
 			{#if showGoCartOnly && onGoToCart}
-				<div class="go-cart-slot is-solo" in:fade={{ duration: 160 }}>
+				<div class="go-cart-slot is-solo" data-ai-target="detail-go-cart" in:fade={{ duration: 160 }}>
 					<GoToCartButton variant="primary" onclick={onGoToCart} />
 				</div>
 			{:else}
 				<div
 					class="primary-cart-wrap"
+					data-ai-target="detail-add-cart"
 					role="presentation"
 					bind:clientWidth={cartBtnWidth}
 					onpointerenter={handleAddPointerEnter}
@@ -214,7 +217,7 @@
 						aria-hidden={!showBothCta || undefined}
 						inert={!showBothCta || undefined}
 					>
-						<div class="go-cart-slot">
+						<div class="go-cart-slot" data-ai-target="detail-go-cart">
 							<GoToCartButton variant="outlined" onclick={onGoToCart} />
 						</div>
 					</div>
