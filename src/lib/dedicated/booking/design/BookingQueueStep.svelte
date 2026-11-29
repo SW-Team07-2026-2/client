@@ -1,7 +1,7 @@
 <script lang="ts">
 	import FdLine from '#lib/common/design/fluid/FdLine.svelte';
-	import type { QueueStatusDto } from '../../logic/types';
-	import { QUEUE_LEAVE_WARNING } from '../../logic/bookingPage.svelte';
+	import type { QueueStatusDto } from '../logic/types';
+	import { QUEUE_LEAVE_WARNING } from '../logic/bookingPage.svelte';
 
 	interface Props {
 		mobile: boolean;

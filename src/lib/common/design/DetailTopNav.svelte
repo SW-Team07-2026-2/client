@@ -17,6 +17,8 @@
 		shareLabel?: string;
 		/** 우측 추가 액션 슬롯 (선택) */
 		actions?: Snippet;
+		/** 좌측 이전 버튼과 우측 액션 사이 중앙 슬롯 (선택) */
+		center?: Snippet;
 	}
 
 	let {
@@ -26,7 +28,8 @@
 		onBack,
 		onShare,
 		shareLabel = '링크 공유',
-		actions
+		actions,
+		center
 	}: Props = $props();
 
 	let backHovered = $state(false);
@@ -54,6 +57,12 @@
 			<ArrowLeftIcon size={22} hovered={backHovered} />
 		{/if}
 	</button>
+
+	{#if center}
+		<div class="nav-center-slot">
+			{@render center()}
+		</div>
+	{/if}
 
 	{#if onShare || actions}
 		<div class="nav-right-actions">
@@ -101,7 +110,13 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 0.5rem;
 		margin-bottom: 1.5rem;
+	}
+
+	.nav-center-slot {
+		flex: 1;
+		min-width: 0;
 	}
 
 	.nav-right-actions {

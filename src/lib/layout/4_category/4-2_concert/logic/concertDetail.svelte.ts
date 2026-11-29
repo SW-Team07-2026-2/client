@@ -125,6 +125,7 @@ function formatDateTime(raw?: string | null): string {
  */
 export class ConcertDetailController {
 	isLoading = $state(false);
+	isRefreshing = $state(false);
 	errorMessage = $state<string | null>(null);
 
 	title = $state('');
@@ -311,6 +312,23 @@ export class ConcertDetailController {
 		void this.fetchMyConcertBookings(this.currentId, this.loadToken);
 	};
 
+	refreshDetail = async (): Promise<void> => {
+		if (this.currentId === null || this.isRefreshing) return;
+		const concertId = this.currentId;
+		const token = this.loadToken;
+		this.isRefreshing = true;
+		try {
+			await Promise.all([
+				this.fetchDetail(concertId, token, true),
+				auth.isLoggedIn ? this.fetchMyConcertBookings(concertId, token) : Promise.resolve()
+			]);
+		} finally {
+			if (token === this.loadToken) {
+				this.isRefreshing = false;
+			}
+		}
+	};
+
 	openEntryQr = (): void => {
 		const booking = this.currentBookedBooking;
 		if (!booking) return;
@@ -350,13 +368,15 @@ export class ConcertDetailController {
 		});
 	};
 
-	private async fetchDetail(concertId: number, token: number): Promise<void> {
+	private async fetchDetail(concertId: number, token: number, forceFresh = false): Promise<void> {
 		if (!this.title) {
 			this.isLoading = true;
 		}
 
 		try {
-			const dto = await fetchDetailWithPrefetch<ConcertDetailDto>(`/api/concerts/${concertId}`);
+			const dto = forceFresh
+				? await api<ConcertDetailDto>(`/api/concerts/${concertId}`)
+				: await fetchDetailWithPrefetch<ConcertDetailDto>(`/api/concerts/${concertId}`);
 			if (token !== this.loadToken || !dto) return;
 
 			this.title = dto.title?.trim() || this.title;
@@ -393,7 +413,11 @@ export class ConcertDetailController {
 					};
 				});
 			const firstAvailable = this.sessions.find((s) => !s.isClosed) ?? null;
-			this.selectedSessionId = firstAvailable?.id ?? null;
+			const preserved =
+				this.selectedSessionId !== null
+					? (this.sessions.find((s) => s.id === this.selectedSessionId && !s.isClosed) ?? null)
+					: null;
+			this.selectedSessionId = preserved?.id ?? firstAvailable?.id ?? null;
 
 			this.artists = Array.isArray(dto.artists)
 				? dto.artists

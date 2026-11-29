@@ -36,6 +36,7 @@
 <!-- 4-2_concert 상세 진입점(Shell): ConcertDetailController와 ConcertDetail 뷰 조립 -->
 <ConcertDetail
 	isLoading={controller.isLoading}
+	isRefreshing={controller.isRefreshing}
 	errorMessage={controller.errorMessage}
 	title={controller.title}
 	typeLabel={controller.typeLabel}
@@ -70,6 +71,7 @@
 	onGoToArtist={controller.goToArtist}
 	onSelectSession={controller.selectSession}
 	onStartBooking={controller.startBooking}
+	onRefreshStatus={() => void controller.refreshDetail()}
 	onGoToTicketHistory={controller.goToTicketHistory}
 	onOpenEntryQr={controller.openEntryQr}
 	onShareLink={controller.shareLink}

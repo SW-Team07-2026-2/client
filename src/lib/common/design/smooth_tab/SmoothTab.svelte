@@ -19,6 +19,8 @@
 		onChange?: (tabId: string) => void;
 		/** 탭 리스트 정렬 */
 		align?: 'start' | 'center';
+		/** 탭 바 외형 ('pill': 캡슐형 기본값, 'rect': 둥근 사각형) */
+		variant?: 'pill' | 'rect';
 		/** 접근성 탭 리스트 라벨 */
 		label?: string;
 		/** 패널 카드 표시 및 스와이프 활성화 여부 (panel 스니펫이 있을 때 기본 true) */
@@ -35,6 +37,7 @@
 		value,
 		onChange,
 		align = 'start',
+		variant = 'pill',
 		label = '탭 목록',
 		swipeable = true,
 		class: klass = '',
@@ -164,7 +167,8 @@
 		if (overlayEl && r) {
 			const right = Math.max(0, listSize.width - r.left - r.width);
 			const bottom = Math.max(0, listSize.height - r.top - r.height);
-			overlayEl.style.clipPath = `inset(${r.top.toFixed(2)}px ${right.toFixed(2)}px ${bottom.toFixed(2)}px ${r.left.toFixed(2)}px round ${(r.height / 2).toFixed(2)}px)`;
+			const clipRadius = variant === 'rect' ? 7 : r.height / 2;
+			overlayEl.style.clipPath = `inset(${r.top.toFixed(2)}px ${right.toFixed(2)}px ${bottom.toFixed(2)}px ${r.left.toFixed(2)}px round ${clipRadius.toFixed(2)}px)`;
 		}
 	}
 
@@ -434,7 +438,13 @@
 <!-- Kokonut UI SmoothTab v2.0.0 스펙 기반 공용 스와이프 탭 (클립-패스 인디케이터 · 스프링 물리 · 러버밴드 스와이프) -->
 <div class="smooth-tab {klass}">
 	<div class="smooth-tab-bar-scroll" class:is-center={align === 'center'}>
-		<div bind:this={tablistEl} class="smooth-tablist" role="tablist" aria-label={label}>
+		<div
+			bind:this={tablistEl}
+			class="smooth-tablist"
+			class:is-rect={variant === 'rect'}
+			role="tablist"
+			aria-label={label}
+		>
 			{#each items as item, i (item.id)}
 				{@const isSelected = i === selected}
 				<button
@@ -547,6 +557,15 @@
 		border-radius: 999px;
 		background: var(--surface);
 		flex-shrink: 0;
+	}
+
+	.smooth-tablist.is-rect {
+		border-radius: 10px;
+	}
+
+	.smooth-tablist.is-rect .smooth-tab-btn,
+	.smooth-tablist.is-rect .smooth-tab-overlay-item {
+		border-radius: 7px;
 	}
 
 	.smooth-tab-btn,

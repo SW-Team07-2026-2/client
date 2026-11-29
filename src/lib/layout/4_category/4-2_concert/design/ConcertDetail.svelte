@@ -2,7 +2,7 @@
 	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { Accordion, AccordionItem } from '#lib/common/design/accordion';
-	import { ChevronRightIcon, QrCodeIcon } from '#lib/common/design/icon';
+	import { ChevronRightIcon, QrCodeIcon, RefreshCcwIcon } from '#lib/common/design/icon';
 	import MarkdownViewer from '#lib/common/design/MarkdownViewer.svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import FdImage from '#lib/common/design/fluid/FdImage.svelte';
@@ -31,6 +31,7 @@
 
 	interface Props {
 		isLoading: boolean;
+		isRefreshing?: boolean;
 		errorMessage: string | null;
 		title: string;
 		typeLabel: string;
@@ -65,6 +66,7 @@
 		onGoToArtist: (artistId: number) => void;
 		onSelectSession?: (sessionId: number) => void;
 		onStartBooking: () => void;
+		onRefreshStatus?: () => void;
 		onGoToTicketHistory?: () => void;
 		onOpenEntryQr?: () => void;
 		onShareLink: () => void;
@@ -73,6 +75,7 @@
 
 	let {
 		isLoading,
+		isRefreshing = false,
 		errorMessage,
 		title,
 		typeLabel,
@@ -107,6 +110,7 @@
 		onGoToArtist,
 		onSelectSession,
 		onStartBooking,
+		onRefreshStatus,
 		onGoToTicketHistory,
 		onOpenEntryQr,
 		onShareLink,
@@ -119,6 +123,7 @@
 	let extractedWaveColor = $state('');
 	let heroMediaWidth = $state(320);
 	let ctaBtnWidth = $state(240);
+	let refreshBtnHovered = $state(false);
 	let qrBtnHovered = $state(false);
 
 	const QR_ICON_BTN_SETTING = new FluidSetting({
@@ -154,6 +159,8 @@
 			? false
 			: !isOnSale || (sessions.length > 1 && selectedSessionId === null)
 	);
+	const showRefreshSlot = $derived(!isCurrentSessionBooked && !isOnSale && !isClosed);
+	const showRightActionSlot = $derived(isCurrentSessionBooked || showRefreshSlot);
 	const activeCtaLabel = $derived(isCurrentSessionBooked ? '예매 내역 보기' : ctaLabel);
 
 	function handlePrimaryCtaClick() {
@@ -322,27 +329,48 @@
 
 				<div
 					class="booking-qr-wrap"
-					class:is-open={isCurrentSessionBooked}
-					aria-hidden={!isCurrentSessionBooked || undefined}
+					class:is-open={showRightActionSlot}
+					aria-hidden={!showRightActionSlot || undefined}
 					role="presentation"
 					onpointerenter={(e) => {
-						if (e.pointerType !== 'touch') qrBtnHovered = true;
+						if (e.pointerType !== 'touch') {
+							if (isCurrentSessionBooked) qrBtnHovered = true;
+							else if (showRefreshSlot) refreshBtnHovered = true;
+						}
 					}}
 					onpointerleave={() => {
 						qrBtnHovered = false;
+						refreshBtnHovered = false;
 					}}
 				>
-					<FdButton
-						setting={QR_ICON_BTN_SETTING}
-						class="concert-qr-fd-btn"
-						disabled={!isCurrentSessionBooked}
-						tabindex={isCurrentSessionBooked ? 0 : -1}
-						aria-label="입장 QR 코드 보기"
-						title="입장 QR 코드 보기"
-						onclick={() => onOpenEntryQr?.()}
-					>
-						<QrCodeIcon size={20} strokeWidth={1.9} hovered={qrBtnHovered} />
-					</FdButton>
+					{#if isCurrentSessionBooked}
+						<FdButton
+							setting={QR_ICON_BTN_SETTING}
+							class="concert-qr-fd-btn"
+							tabindex={showRightActionSlot ? 0 : -1}
+							aria-label="입장 QR 코드 보기"
+							title="입장 QR 코드 보기"
+							onclick={() => onOpenEntryQr?.()}
+						>
+							<QrCodeIcon size={20} strokeWidth={1.9} hovered={qrBtnHovered} />
+						</FdButton>
+					{:else}
+						<FdButton
+							setting={QR_ICON_BTN_SETTING}
+							class="concert-qr-fd-btn"
+							disabled={!showRefreshSlot || isRefreshing}
+							tabindex={showRefreshSlot ? 0 : -1}
+							aria-label="예매 상태 새로고침"
+							title="예매 상태 새로고침"
+							onclick={() => onRefreshStatus?.()}
+						>
+							<RefreshCcwIcon
+								size={20}
+								strokeWidth={1.9}
+								hovered={refreshBtnHovered || isRefreshing}
+							/>
+						</FdButton>
+					{/if}
 				</div>
 			</div>
 
