@@ -117,10 +117,20 @@
 		const targetId = highlightedBookingId;
 		if (targetId == null || !rootEl) return;
 		const container = rootEl;
+		const isMb = mobile;
 		let cancelled = false;
-		void tick().then(() => {
+		let rafId = 0;
+
+		const scrollWhenReady = (startedAt: number) => {
 			if (cancelled) return;
-			requestAnimationFrame(() => {
+			// 모바일 3-패널(MbShellStage) 슬라이드 전환 중(.is-locked)에는 window 스크롤이 잠겨 있으므로 해제 후 스크롤
+			const stageLocked = Boolean(container.closest('.mb-shell-stage.is-locked'));
+			if (stageLocked && performance.now() - startedAt < 700) {
+				rafId = requestAnimationFrame(() => scrollWhenReady(startedAt));
+				return;
+			}
+			// 잠금 해제 직후 lockedScrollY 복원 프레임을 1프레임 넘긴 뒤 정확히 window 스크롤
+			rafId = requestAnimationFrame(() => {
 				if (cancelled) return;
 				const candidates = container.querySelectorAll<HTMLElement>(
 					`[data-booking-id="${targetId}"]`
@@ -128,11 +138,22 @@
 				const el =
 					Array.from(candidates).find((node) => node.getClientRects().length > 0) ??
 					candidates[0];
-				el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+				if (!el) return;
+				const rect = el.getBoundingClientRect();
+				const topOffset = isMb ? 76 : 96;
+				const targetY = Math.max(0, window.scrollY + rect.top - topOffset);
+				window.scrollTo({ top: targetY, behavior: 'smooth' });
 			});
+		};
+
+		void tick().then(() => {
+			if (cancelled) return;
+			rafId = requestAnimationFrame(() => scrollWhenReady(performance.now()));
 		});
+
 		return () => {
 			cancelled = true;
+			if (rafId) cancelAnimationFrame(rafId);
 		};
 	});
 </script>
@@ -171,12 +192,9 @@
 	{:else if totalCount === 0}
 		<div class="state-box">
 			<span class="empty-icon" aria-hidden="true">
-				<TicketIcon size={24} strokeWidth={1.7} />
+				<TicketIcon size={28} strokeWidth={1.7} />
 			</span>
 			<p class="state-title">공연 예매 내역이 없습니다</p>
-			<p class="state-desc">
-				공연을 예매하시면 이곳에서 회차 정보와 입장 QR을 확인하실 수 있어요.
-			</p>
 			<div class="state-action">
 				<FdButton
 					type="button"
@@ -549,9 +567,8 @@
 
 	/* ── 빈 / 에러 상태 ── */
 	.state-box {
+		min-height: 260px;
 		padding: 3rem 1.25rem;
-		border-radius: 16px;
-		background: var(--surface-dim);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -561,19 +578,16 @@
 	}
 
 	.state-box.is-compact {
+		min-height: 180px;
 		padding: 2.25rem 1.25rem;
 	}
 
 	.empty-icon {
-		width: 48px;
-		height: 48px;
-		border-radius: 999px;
-		background: var(--surface-1);
 		color: var(--muted);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 0.2rem;
+		margin-bottom: 0.15rem;
 	}
 
 	.state-title {
@@ -581,15 +595,6 @@
 		font-size: 0.96rem;
 		font-weight: var(--fw-semibold);
 		color: var(--white-2);
-	}
-
-	.state-desc {
-		margin: 0;
-		max-width: 340px;
-		font-size: 0.84rem;
-		color: var(--muted);
-		line-height: 1.5;
-		word-break: keep-all;
 	}
 
 	.state-action {

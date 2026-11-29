@@ -305,7 +305,7 @@
 					onclick={() => fileInputEl?.click()}
 					{disabled}
 					aria-label="파일 첨부 (이미지, 음원, 영상, 문서)"
-					title="파일 첨부 (이미지, 음원, 영상, 문서 / 최대 20MB)"
+					title="파일 첨부 (이미지, 음원, 영상, 문서 / 최대 1MB)"
 				>
 					<svg
 						width="16"

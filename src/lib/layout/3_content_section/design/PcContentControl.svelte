@@ -381,7 +381,7 @@
 	}
 
 	.filter-toggle-slot {
-		margin-left: -14px;
+		margin-left: -7px;
 	}
 
 	:global(.fd-wrap.filter-pill-wrap .fd-body.filter-pill-body) {
@@ -521,6 +521,7 @@
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
+		margin-right: 10px;
 		transition:
 			color 0.18s ease,
 			background-color 0.18s ease;

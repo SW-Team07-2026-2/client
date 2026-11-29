@@ -1,7 +1,8 @@
+import { GATEWAY_MAX_UPLOAD_BYTES } from './chatStream';
 import type { ChatAttachment, MediaCategory } from './types';
 
-/** 최대 업로드 가능 파일 크기: 20MB (chat-ai 규약) */
-export const MAX_FILE_SIZE = 20 * 1024 * 1024;
+/** 최대 업로드 가능 파일 크기: 1MB (Gateway 본문 한도와 통일) */
+export const MAX_FILE_SIZE = GATEWAY_MAX_UPLOAD_BYTES;
 
 export const CHAT_FILE_ACCEPT =
 	'image/*,audio/*,video/*,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.rtf,.py,.js,.ts,.html,.css,.sh';
@@ -83,7 +84,7 @@ export function createAttachmentsFromFiles(files: FileList | File[]): ChatAttach
 	for (const file of Array.from(files)) {
 		if (file.size > MAX_FILE_SIZE) {
 			alert(
-				`'${file.name}' 파일의 크기(${formatFileSize(file.size)})가 20MB를 초과하여 첨부할 수 없습니다.`
+				`'${file.name}' 파일의 크기(${formatFileSize(file.size)})가 1MB를 초과하여 첨부할 수 없습니다.`
 			);
 			continue;
 		}

@@ -41,7 +41,7 @@ export const MAIN_SECTIONS: readonly MainSectionDescriptor[] = [
 		documentTitle: 'INDIG - 아티스트',
 		title: 'Artist',
 		englishTitle: 'ARTIST',
-		description: '인디 씬의 개성 넘치는 아티스트와 추천 피드를 만나보세요.',
+		description: '인디 아티스트를 탐색하고 팔로우해 앨범 · 공연 · 굿즈 소식을 한눈에 모아보세요.',
 		searchPlaceholder: '아티스트를 검색하세요...',
 		supportsOptions: true,
 		supportsDetail: true
@@ -54,7 +54,7 @@ export const MAIN_SECTIONS: readonly MainSectionDescriptor[] = [
 		documentTitle: 'INDIG - 공연',
 		title: 'Concert',
 		englishTitle: 'CONCERT',
-		description: '라이브 공연과 페스티벌 일정 및 예매 정보를 확인하세요.',
+		description: '공연과 페스티벌 일정을 확인하고 회차 선택부터 좌석 예매, 입장 QR까지 관리하세요.',
 		searchPlaceholder: '공연을 검색하세요...',
 		supportsOptions: true,
 		supportsDetail: true
@@ -67,7 +67,7 @@ export const MAIN_SECTIONS: readonly MainSectionDescriptor[] = [
 		documentTitle: 'INDIG - 음반∙LP',
 		title: 'Album',
 		englishTitle: 'ALBUM & VINYL',
-		description: '인디 음반 및 한정판 바이닐(LP) 발매와 재고 현황을 확인하세요.',
+		description: 'LP · CD · 카세트 음반을 둘러보고 구매하거나 내 보유 음반으로 기록해 보세요.',
 		searchPlaceholder: '앨범을 검색하세요...',
 		supportsOptions: true,
 		supportsDetail: true
@@ -80,7 +80,7 @@ export const MAIN_SECTIONS: readonly MainSectionDescriptor[] = [
 		documentTitle: 'INDIG - 굿즈',
 		title: 'Merchandise',
 		englishTitle: 'MERCHANDISE',
-		description: '아티스트 공식 굿즈와 한정 머천다이즈를 둘러보세요.',
+		description: '아티스트 공식 굿즈와 한정 머천다이즈를 둘러보고 옵션을 선택해 간편하게 주문하세요.',
 		searchPlaceholder: '굿즈를 검색하세요...',
 		supportsOptions: true,
 		supportsDetail: true
@@ -93,7 +93,7 @@ export const MAIN_SECTIONS: readonly MainSectionDescriptor[] = [
 		documentTitle: 'INDIG - 마이페이지',
 		title: 'My Page',
 		englishTitle: 'MY PAGE',
-		description: '관심 아티스트, 위시리스트, 예매 내역 및 계정 설정을 관리하세요.',
+		description: '계정 설정, 보유 음반, 주문 · 배송 및 공연 예매 내역과 배송지를 한곳에서 관리하세요.',
 		supportsOptions: false,
 		supportsDetail: false
 	}

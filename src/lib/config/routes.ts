@@ -42,6 +42,17 @@ export function isCartOrCheckoutRoute(pathname?: string | null): boolean {
 	return normalized === CART_ROUTE_PATH || normalized === CHECKOUT_ROUTE_PATH;
 }
 
+/** 결제 완료/실패 콜백 경로 여부 (외부 PG 리다이렉트 복귀 경로) */
+export function isPaymentResultRoute(pathname?: string | null): boolean {
+	if (!pathname) return false;
+	const normalized = pathname.replace(/\/+$/, '') || '/';
+	return (
+		normalized === PAYMENT_SUCCESS_ROUTE_PATH ||
+		normalized === PAYMENT_FAIL_ROUTE_PATH ||
+		normalized.startsWith('/payments/')
+	);
+}
+
 /** 장바구니 · 결제 · 결제 결과 · 공연 예매 등 독립 커머스 플로우 경로 여부 */
 export function isPayFlowRoute(pathname?: string | null): boolean {
 	if (!pathname) return false;

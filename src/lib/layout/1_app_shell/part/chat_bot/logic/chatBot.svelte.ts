@@ -19,11 +19,8 @@ function cleanStepLabel(text: string): string {
 	return text.replace(/\.+$/, '').trim();
 }
 
-function normalizeDetailLines(detail?: string | string[], tool?: string): string[] {
+function normalizeDetailLines(detail?: string | string[]): string[] {
 	const lines: string[] = [];
-	if (tool && tool.trim()) {
-		lines.push(`tool: ${tool.trim()}`);
-	}
 	if (typeof detail === 'string') {
 		const trimmed = detail.trim();
 		if (trimmed) lines.push(trimmed);
@@ -432,11 +429,11 @@ export class ChatBotController {
 		const pushBotStep = (
 			rawLabel: string,
 			kind: 'upload' | 'thinking' | 'tool_calling' = 'thinking',
-			tool?: string,
+			_tool?: string,
 			detail?: string | string[]
 		) => {
 			const label = cleanStepLabel(rawLabel) || '답변을 생각하고 있어요';
-			const extraLines = normalizeDetailLines(detail, tool);
+			const extraLines = normalizeDetailLines(detail);
 
 			updateBotMessage((m) => {
 				const prevSteps: AgentStep[] = m.steps ? [...m.steps] : [];

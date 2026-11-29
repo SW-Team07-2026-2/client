@@ -3,10 +3,12 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 	import { onNavigate } from '$app/navigation';
+	import { page } from '$app/state';
 	import AlertDialogViewport from '#lib/common/design/dialog/AlertDialogViewport.svelte';
 	import QrDialogViewport from '#lib/common/design/dialog/QrDialogViewport.svelte';
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
 	import { isMobile, useAnalytics } from '#lib/common/logic';
+	import { isPaymentResultRoute } from '#lib/config/routes';
 	import {
 		LoadingSplash,
 		setRootSplashContext,
@@ -16,8 +18,16 @@
 	let { children }: LayoutProps = $props();
 
 	type SplashWindow = Window & { __indigRootSplashDone?: boolean };
-	const initialSplash =
-		typeof window === 'undefined' ? true : !(window as SplashWindow).__indigRootSplashDone;
+	const skipInitialSplash = isPaymentResultRoute(page.url.pathname);
+	const initialSplash = skipInitialSplash
+		? false
+		: typeof window === 'undefined'
+			? true
+			: !(window as SplashWindow).__indigRootSplashDone;
+
+	if (skipInitialSplash && typeof window !== 'undefined') {
+		(window as SplashWindow).__indigRootSplashDone = true;
+	}
 
 	let showSplash = $state(initialSplash);
 	let titleRevealed = $state(!initialSplash);

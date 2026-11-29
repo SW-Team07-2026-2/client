@@ -2,6 +2,7 @@ export { default as ArrowLeftIcon, type ArrowLeftIconAnimation } from './ArrowLe
 export { default as ArrowRightIcon, type ArrowRightIconAnimation } from './ArrowRightIcon.svelte';
 export { default as BellIcon } from './BellIcon.svelte';
 export { default as BookmarkIcon, type BookmarkIconAnimation } from './BookmarkIcon.svelte';
+export { default as BookmarkOffIcon } from './BookmarkOffIcon.svelte';
 export { default as CheckIcon } from './CheckIcon.svelte';
 export { default as ChevronLeftIcon, type ChevronLeftIconAnimation } from './ChevronLeftIcon.svelte';
 export {
@@ -15,6 +16,7 @@ export {
 export { default as DotGridMenuIcon } from './DotGridMenuIcon.svelte';
 export { default as LogOutIcon, type LogOutIconAnimation } from './LogOutIcon.svelte';
 export { default as MapPinIcon, type MapPinIconAnimation } from './MapPinIcon.svelte';
+export { default as MapPinOffIcon } from './MapPinOffIcon.svelte';
 export {
 	default as PanelBottomCloseIcon,
 	type PanelBottomCloseIconAnimation

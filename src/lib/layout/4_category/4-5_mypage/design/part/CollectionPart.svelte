@@ -1,7 +1,7 @@
 <script lang="ts">
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import { FluidSetting } from '#lib/common/type/fluid';
-	import { BookmarkIcon } from '#lib/common/design/icon';
+	import { BookmarkOffIcon } from '#lib/common/design/icon';
 	import type {
 		AlbumCardGroup,
 		AlbumSelectPayload
@@ -101,12 +101,9 @@
 	{:else if groups.length === 0}
 		<div class="state-box">
 			<span class="empty-icon" aria-hidden="true">
-				<BookmarkIcon size={24} strokeWidth={1.7} />
+				<BookmarkOffIcon size={28} strokeWidth={1.7} />
 			</span>
 			<p class="state-title">보유 중인 음반이 없습니다</p>
-			<p class="state-desc">
-				앨범 상세 페이지에서 보유 음반으로 등록하거나 구매하면 이곳에 자동으로 모여요.
-			</p>
 			<div class="state-action">
 				<FdButton
 					type="button"
@@ -114,7 +111,7 @@
 					class="collection-fd-btn"
 					onclick={onBrowseAlbums}
 				>
-					음반 둘러보기
+					앨범 둘러보기
 				</FdButton>
 			</div>
 		</div>
@@ -210,48 +207,33 @@
 	}
 
 	.state-box {
-		min-height: 280px;
-		padding: 2.5rem 1.25rem;
-		border-radius: 16px;
-		background: var(--surface-dim);
+		min-height: 260px;
+		padding: 3rem 1.25rem;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
 		text-align: center;
-		gap: 0.55rem;
+		gap: 0.65rem;
 	}
 
 	.empty-icon {
-		width: 48px;
-		height: 48px;
-		border-radius: 999px;
-		background: var(--surface-1);
 		color: var(--muted);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		margin-bottom: 0.25rem;
+		margin-bottom: 0.15rem;
 	}
 
 	.state-title {
 		margin: 0;
 		font-size: 0.96rem;
 		font-weight: var(--fw-semibold);
-		color: var(--white);
-	}
-
-	.state-desc {
-		margin: 0;
-		max-width: 340px;
-		font-size: 0.83rem;
-		line-height: 1.55;
-		color: var(--muted);
-		word-break: keep-all;
+		color: var(--white-2);
 	}
 
 	.state-action {
-		margin-top: 0.65rem;
+		margin-top: 0.55rem;
 	}
 
 	.load-more-row {

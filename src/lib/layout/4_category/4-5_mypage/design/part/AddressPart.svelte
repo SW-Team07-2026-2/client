@@ -5,7 +5,7 @@
 	import AnimatedCheckbox from '#lib/common/design/AnimatedCheckbox.svelte';
 	import { ShippingAddressCard, ShippingAddressForm } from '#lib/common/design/address';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
-	import { ChevronUpDownIcon, MapPinIcon, PencilIcon, Trash2Icon } from '#lib/common/design/icon';
+	import { ChevronUpDownIcon, MapPinOffIcon, PencilIcon, Trash2Icon } from '#lib/common/design/icon';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import { SHIPPING_ADDRESS_MAX_COUNT } from '#lib/config/pay';
 	import type { ShippingAddress, ShippingFormInput } from '#lib/dedicated/pay/logic/types';
@@ -452,7 +452,7 @@
 		{:else if addresses.length === 0}
 			<div class="empty-surface">
 				<span class="empty-icon" aria-hidden="true">
-					<MapPinIcon size={20} strokeWidth={1.8} />
+					<MapPinOffIcon size={20} strokeWidth={1.8} />
 				</span>
 				<p class="empty-text">등록된 배송지가 없습니다. 아래에서 새 배송지를 추가해 보세요.</p>
 			</div>
