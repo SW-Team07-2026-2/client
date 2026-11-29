@@ -2,6 +2,7 @@
 	import PullToRefreshIndicator from '#lib/common/design/PullToRefreshIndicator.svelte';
 	import { PulseDotsSpinner } from '#lib/common/design/icon/spinner';
 	import type { PullToRefreshState } from '#lib/common/logic/pullToRefresh';
+	import { scrollReveal } from '#lib/common/logic/scrollReveal';
 	import { formatAlertTime, type AlertItem } from '../../logic/alert.svelte';
 	import MbAlertHeader from './MbAlertHeader.svelte';
 
@@ -34,6 +35,14 @@
 		onMarkAllRead,
 		onLoadMore
 	}: Props = $props();
+
+	let lastUnreadDisplay = $state(0);
+
+	$effect(() => {
+		if (unreadCount > 0) {
+			lastUnreadDisplay = unreadCount;
+		}
+	});
 </script>
 
 <!-- 모바일 우측 알림 패널 뷰 (순수 렌더링) -->
@@ -52,12 +61,26 @@
 	{/if}
 
 	<div bind:this={scrollEl} class="mb-alert-body">
-		{#if unreadCount > 0}
-			<div class="mb-alert-toolbar">
-				<span class="unread-meta">읽지 않음 {unreadCount}</span>
-				<button type="button" class="mark-all-btn" onclick={onMarkAllRead}>모두 읽음</button>
+		<div
+			class="mb-alert-toolbar-wrap"
+			class:is-open={unreadCount > 0}
+			aria-hidden={unreadCount === 0 || undefined}
+		>
+			<div class="mb-alert-toolbar-inner">
+				<div class="mb-alert-toolbar">
+					<span class="unread-meta">읽지 않음 {unreadCount > 0 ? unreadCount : lastUnreadDisplay}</span>
+					<button
+						type="button"
+						class="mark-all-btn"
+						tabindex={unreadCount > 0 ? 0 : -1}
+						disabled={unreadCount === 0}
+						onclick={onMarkAllRead}
+					>
+						모두 읽음
+					</button>
+				</div>
 			</div>
-		{/if}
+		</div>
 
 		{#if loading && items.length === 0}
 			<div class="alert-skeleton-list" role="status" aria-busy="true">
@@ -76,7 +99,10 @@
 		{:else}
 			<ul class="alert-list">
 				{#each items as item (item.id)}
-					<li>
+					<li
+						class="mb-scroll-reveal"
+						use:scrollReveal={{ root: scrollEl, topMargin: 8, bottomMargin: 12, threshold: 0.08 }}
+					>
 						<button
 							type="button"
 							class="alert-card"
@@ -84,9 +110,12 @@
 							onclick={() => onItemClick(item)}
 						>
 							<div class="alert-card-row">
-								{#if !item.isRead}
-									<span class="unread-dot" aria-label="읽지 않음"></span>
-								{/if}
+								<span
+									class="unread-dot"
+									class:is-visible={!item.isRead}
+									aria-hidden={item.isRead || undefined}
+									aria-label={!item.isRead ? '읽지 않음' : undefined}
+								></span>
 								<p class="alert-msg">{item.message}</p>
 							</div>
 							<span class="alert-time">{formatAlertTime(item.createdAt)}</span>
@@ -129,11 +158,34 @@
 		padding: 1rem var(--content-padding-x-mobile) 2rem;
 	}
 
+	.mb-alert-toolbar-wrap {
+		display: grid;
+		grid-template-rows: 0fr;
+		opacity: 0;
+		margin-bottom: 0;
+		pointer-events: none;
+		transition:
+			grid-template-rows 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.22s ease,
+			margin-bottom 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.mb-alert-toolbar-wrap.is-open {
+		grid-template-rows: 1fr;
+		opacity: 1;
+		margin-bottom: 0.75rem;
+		pointer-events: auto;
+	}
+
+	.mb-alert-toolbar-inner {
+		overflow: hidden;
+		min-height: 0;
+	}
+
 	.mb-alert-toolbar {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-bottom: 0.75rem;
 	}
 
 	.unread-meta {
@@ -190,8 +242,8 @@
 		width: 100%;
 		padding: 0.9rem 1rem;
 		border-radius: 14px;
-		border: var(--thin-border);
-		background: var(--surface);
+		border: none;
+		background: var(--surface-dim);
 		color: var(--fg);
 		font: inherit;
 		text-align: left;
@@ -199,11 +251,11 @@
 		flex-direction: column;
 		gap: 0.4rem;
 		cursor: pointer;
-		transition: background-color 0.16s ease;
+		transition: background-color 0.24s ease;
 	}
 
 	.alert-card.is-unread {
-		background: var(--surface-3);
+		background: var(--surface-1);
 	}
 
 	.alert-card:active {
@@ -213,16 +265,37 @@
 	.alert-card-row {
 		display: flex;
 		align-items: flex-start;
-		gap: 0.5rem;
 	}
 
 	.unread-dot {
-		width: 7px;
+		width: 0;
 		height: 7px;
 		margin-top: 0.42rem;
+		margin-right: 0;
 		border-radius: 999px;
 		background: var(--white);
 		flex-shrink: 0;
+		opacity: 0;
+		transform: scale(0.3);
+		transition:
+			width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			margin-right 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.2s ease,
+			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.unread-dot.is-visible {
+		width: 7px;
+		margin-right: 0.5rem;
+		opacity: 1;
+		transform: scale(1);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mb-alert-toolbar-wrap,
+		.unread-dot {
+			transition: none;
+		}
 	}
 
 	.alert-msg {

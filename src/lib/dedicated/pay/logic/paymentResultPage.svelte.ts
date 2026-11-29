@@ -16,6 +16,7 @@ import type { PaymentConfirmStatus, PaymentResultMode, PaymentView } from './typ
 export interface PaymentResultQuery {
 	paymentKey?: string | null;
 	orderId?: string | null;
+	catalogOrderId?: string | null;
 	amount?: string | null;
 	code?: string | null;
 	message?: string | null;
@@ -96,11 +97,14 @@ export class PaymentResultController {
 					: `${ticketDraft.concertTitle} 티켓`;
 		} else {
 			const draft = loadCheckoutDraft();
-			const draftOrderId = draft?.pendingOrder?.orderId;
+			const queryOrderId = query.catalogOrderId ? Number(query.catalogOrderId) : NaN;
+			const draftOrderId = draft?.pendingOrder?.orderId != null ? Number(draft.pendingOrder.orderId) : NaN;
 			this.catalogOrderId =
-				typeof draftOrderId === 'number' && Number.isInteger(draftOrderId) && draftOrderId > 0
-					? draftOrderId
-					: null;
+				Number.isInteger(queryOrderId) && queryOrderId > 0
+					? queryOrderId
+					: Number.isInteger(draftOrderId) && draftOrderId > 0
+						? draftOrderId
+						: null;
 			if (draft?.pendingOrder?.orderName) {
 				this.orderName = draft.pendingOrder.orderName;
 			}

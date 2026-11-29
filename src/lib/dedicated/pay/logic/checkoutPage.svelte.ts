@@ -351,13 +351,15 @@ export class CheckoutPageController {
 				}
 			});
 
-			// 3) 토스 결제창 호출
+			// 3) 토스 결제창 호출 (결제 성공 후 주문 상세 자동 포커스를 위해 catalogOrderId 쿼리 전달)
 			const origin = typeof window !== 'undefined' ? window.location.origin : '';
+			const catalogOrderQs =
+				order.orderId != null ? `?catalogOrderId=${encodeURIComponent(String(order.orderId))}` : '';
 			await this.widgets.requestPayment({
 				orderId: order.pgOrderId,
 				orderName: this.orderName,
-				successUrl: `${origin}${PAYMENT_SUCCESS_ROUTE_PATH}`,
-				failUrl: `${origin}${PAYMENT_FAIL_ROUTE_PATH}`,
+				successUrl: `${origin}${PAYMENT_SUCCESS_ROUTE_PATH}${catalogOrderQs}`,
+				failUrl: `${origin}${PAYMENT_FAIL_ROUTE_PATH}${catalogOrderQs}`,
 				customerName: normalizedShipping.recipientName,
 				customerMobilePhone: normalizedShipping.phone.replace(/\D/g, '')
 			});

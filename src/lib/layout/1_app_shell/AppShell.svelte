@@ -3,6 +3,7 @@
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import BellIcon from '#lib/common/design/icon/BellIcon.svelte';
+	import { auth } from '#lib/auth';
 	import { isMobile } from '#lib/common/logic';
 	import { AlertPanel } from '#lib/dedicated/alert';
 	import { getRootSplashContext } from '#lib/dedicated/loading';
@@ -53,6 +54,16 @@
 	const isMobileHeaderHidden = $derived(
 		!mobileHeaderAlwaysVisible && ctrl.isMobileHeaderHidden
 	);
+
+	// 모바일 로그인 상태일 때만 안 읽은 알림 배지(점) 동기화
+	$effect(() => {
+		const isMb = mobile;
+		const loggedIn = auth.isLoggedIn;
+		if (!loggedIn) {
+			return untrack(() => ctrl.syncMobileAlertBadge(false));
+		}
+		return untrack(() => ctrl.syncMobileAlertBadge(isMb));
+	});
 
 	// SvelteKit shallow routing state 및 직접 /alert 진입과 모바일 3-패널 동기화
 	$effect(() => {
@@ -197,9 +208,14 @@
 					type="button"
 					class="mb-actor-btn"
 					onclick={() => handleMobileBellActorClick(pane)}
-					aria-label="알림"
+					aria-label={ctrl.hasUnreadAlert ? '읽지 않은 알림 있음' : '알림'}
 				>
 					<BellIcon bind:this={mobileBellRef} size={22} strokeWidth={2} />
+					<span
+						class="mb-bell-dot"
+						class:is-visible={ctrl.hasUnreadAlert}
+						aria-hidden="true"
+					></span>
 				</button>
 			{/snippet}
 		</MbShellStage>
@@ -264,6 +280,7 @@
 	}
 
 	.mb-actor-btn {
+		position: relative;
 		width: 34px;
 		height: 34px;
 		padding: 0;
@@ -278,6 +295,34 @@
 		cursor: pointer;
 		transition: transform 0.15s ease;
 		-webkit-tap-highlight-color: transparent;
+	}
+
+	.mb-bell-dot {
+		position: absolute;
+		top: 5px;
+		right: 5px;
+		width: 7px;
+		height: 7px;
+		border-radius: 999px;
+		background: var(--danger);
+		box-shadow: 0 0 0 1.5px var(--bg);
+		pointer-events: none;
+		opacity: 0;
+		transform: scale(0.35);
+		transition:
+			opacity 0.18s ease,
+			transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.mb-bell-dot.is-visible {
+		opacity: 1;
+		transform: scale(1);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mb-bell-dot {
+			transition: none;
+		}
 	}
 
 	.mb-actor-btn:not(.is-bot):active {

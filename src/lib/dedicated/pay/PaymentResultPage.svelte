@@ -19,6 +19,7 @@
 		void ctrl.initialize(mode, {
 			paymentKey: params.get('paymentKey'),
 			orderId: params.get('orderId'),
+			catalogOrderId: params.get('catalogOrderId'),
 			amount: params.get('amount'),
 			code: params.get('code'),
 			message: params.get('message'),

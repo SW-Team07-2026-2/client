@@ -18,10 +18,21 @@ export interface HorizontalRailController {
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
+const MAX_OVERSCROLL_PX = 52;
+const OVERSCROLL_SPRING_K = 320;
+const OVERSCROLL_SPRING_DAMPING = 24;
+
+function applyRubberBand(rawDelta: number): number {
+	const sign = rawDelta < 0 ? -1 : 1;
+	const abs = Math.abs(rawDelta);
+	return sign * (MAX_OVERSCROLL_PX * (1 - Math.exp(-abs / 120)));
+}
+
 /**
  * 공용 가로 스크롤 레일(HorizontalItemRail) 인터랙션 · 에지 리빌 모션 바인더
  * - PC: 영역 위 마우스 휠 시 페이지 세로 스크롤을 차단(preventDefault)하고 관성 보간 가로 스크롤로 전환
  * - 모바일: 터치 각도가 상하(|dy| > |dx|)면 가로 모션을 무시하고 페이지 세로 스크롤 허용, 좌우면 레일이 스와이프 전담
+ * - 모바일 끝단 탄성(러버밴드): 스크롤 끝 도달 또는 스크롤 불가(아이템 1개 등) 상태에서 좌우 스와이프 시 저항감 있게 이동 후 스프링 탄성 복귀
  * - 시각 효과: 좌우 가장자리에서 진입/퇴장하는 아이템에 부드러운 스케일·투명도·방향성 슬라이드 적용
  */
 export function attachHorizontalRailMotion(
@@ -37,16 +48,76 @@ export function attachHorizontalRailMotion(
 		let lastCanLeft = false;
 		let lastCanRight = false;
 
-		// 모바일 터치 각도 판별 상태
+		// 모바일 터치 각도 판별 & 끝단 러버밴드(탄성) 상태
 		let touchStartX = 0;
 		let touchStartY = 0;
+		let touchLastX = 0;
 		let touchAxis: 'x' | 'y' | null = null;
+		let overscrollAnchorX: number | null = null;
+		let overscrollPx = 0;
+		let overscrollVel = 0;
+		let overscrollSpringRaf = 0;
+		let overscrollLastTs = 0;
+		let hadOverscrollInTouch = false;
 
 		// PC 드래그 스크롤 상태
 		let isMouseDragging = false;
 		let mouseStartX = 0;
 		let mouseStartScrollLeft = 0;
 		let suppressNextClick = false;
+
+		function getTrackEl(): HTMLElement {
+			return scroller.querySelector<HTMLElement>(':scope > [data-rail-track]') ?? scroller;
+		}
+
+		function applyOverscrollTransform(px: number) {
+			const track = getTrackEl();
+			if (Math.abs(px) < 0.05) {
+				track.style.transform = '';
+			} else {
+				track.style.transform = `translate3d(${px.toFixed(2)}px, 0px, 0)`;
+			}
+		}
+
+		function cancelOverscrollSpring() {
+			if (overscrollSpringRaf) {
+				cancelAnimationFrame(overscrollSpringRaf);
+				overscrollSpringRaf = 0;
+			}
+		}
+
+		function startOverscrollSpring() {
+			cancelOverscrollSpring();
+			if (Math.abs(overscrollPx) < 0.2) {
+				overscrollPx = 0;
+				overscrollVel = 0;
+				applyOverscrollTransform(0);
+				return;
+			}
+			overscrollLastTs = performance.now();
+
+			const step = (now: number) => {
+				const dt = Math.min(0.032, Math.max(0.004, (now - overscrollLastTs) / 1000));
+				overscrollLastTs = now;
+
+				const force = -OVERSCROLL_SPRING_K * overscrollPx - OVERSCROLL_SPRING_DAMPING * overscrollVel;
+				overscrollVel += force * dt;
+				overscrollPx += overscrollVel * dt;
+
+				if (Math.abs(overscrollPx) < 0.25 && Math.abs(overscrollVel) < 4) {
+					overscrollPx = 0;
+					overscrollVel = 0;
+					overscrollSpringRaf = 0;
+					applyOverscrollTransform(0);
+					return;
+				}
+
+				applyOverscrollTransform(overscrollPx);
+				overscrollSpringRaf = requestAnimationFrame(step);
+			};
+
+			overscrollSpringRaf = requestAnimationFrame(step);
+		}
 
 		function getMaxScroll(): number {
 			return Math.max(0, scroller.scrollWidth - scroller.clientWidth);
@@ -68,7 +139,7 @@ export function attachHorizontalRailMotion(
 			revealRaf = 0;
 			emitEdgeState();
 
-			const items = scroller.querySelectorAll<HTMLElement>(':scope > [data-rail-item]');
+			const items = scroller.querySelectorAll<HTMLElement>('[data-rail-item]');
 			if (items.length === 0) return;
 
 			if (!animateItems || prefersReducedMotion()) {
@@ -177,35 +248,108 @@ export function attachHorizontalRailMotion(
 			}
 		}
 
-		/** 모바일 터치 각도 판별: 세로 스와이프면 모션 무시, 가로 스와이프면 상위 페이지 스와이프 차단 */
+		/** 모바일 터치 각도 판별 + 끝단/스크롤불가 구간 러버밴드 탄성 처리 */
 		function handleTouchStart(e: TouchEvent) {
 			if (e.touches.length !== 1) return;
 			if (wheelRaf) {
 				cancelAnimationFrame(wheelRaf);
 				wheelRaf = 0;
 			}
+			cancelOverscrollSpring();
+			if (overscrollPx !== 0) {
+				overscrollPx = 0;
+				overscrollVel = 0;
+				applyOverscrollTransform(0);
+			}
 			touchStartX = e.touches[0].clientX;
 			touchStartY = e.touches[0].clientY;
+			touchLastX = touchStartX;
 			touchAxis = null;
+			overscrollAnchorX = null;
+			hadOverscrollInTouch = false;
 		}
 
 		function handleTouchMove(e: TouchEvent) {
 			if (e.touches.length !== 1) return;
-			const dx = Math.abs(e.touches[0].clientX - touchStartX);
-			const dy = Math.abs(e.touches[0].clientY - touchStartY);
+			const curX = e.touches[0].clientX;
+			const curY = e.touches[0].clientY;
+			const dx = Math.abs(curX - touchStartX);
+			const dy = Math.abs(curY - touchStartY);
 
 			if (touchAxis === null && (dx > 6 || dy > 6)) {
 				// 상하 각도가 우세하면 가로 스와이프 개입 없이 페이지 세로 스크롤에 위임
 				touchAxis = dy > dx * 1.15 ? 'y' : 'x';
 			}
 
-			if (touchAxis === 'x') {
-				e.stopPropagation();
+			if (touchAxis !== 'x') {
+				touchLastX = curX;
+				return;
+			}
+
+			e.stopPropagation();
+
+			if (prefersReducedMotion()) {
+				touchLastX = curX;
+				return;
+			}
+
+			const maxScroll = getMaxScroll();
+			const left = scroller.scrollLeft;
+			const stepDx = curX - touchLastX;
+			touchLastX = curX;
+
+			const noOverflow = maxScroll <= 1;
+			const atLeftEdge = left <= 1;
+			const atRightEdge = maxScroll - left <= 1;
+
+			if (overscrollAnchorX === null) {
+				const pullingPastLeft = atLeftEdge && stepDx > 0;
+				const pullingPastRight = atRightEdge && stepDx < 0;
+				if (noOverflow || pullingPastLeft || pullingPastRight) {
+					// 현재 손가락 위치를 0점으로 잡아 점프 없이 부드럽게 탄성 이동 시작
+					overscrollAnchorX = curX - stepDx;
+				}
+			}
+
+			if (overscrollAnchorX !== null) {
+				const rawDelta = curX - overscrollAnchorX;
+				const stillOverscrolling =
+					noOverflow ||
+					(atLeftEdge && rawDelta > 0) ||
+					(atRightEdge && rawDelta < 0);
+
+				if (stillOverscrolling) {
+					const nextPx = applyRubberBand(rawDelta);
+					overscrollPx = nextPx;
+					if (Math.abs(nextPx) > 4) {
+						hadOverscrollInTouch = true;
+					}
+					applyOverscrollTransform(nextPx);
+					if (e.cancelable) {
+						e.preventDefault();
+					}
+				} else {
+					overscrollAnchorX = null;
+					overscrollPx = 0;
+					applyOverscrollTransform(0);
+				}
 			}
 		}
 
 		function handleTouchEnd() {
 			touchAxis = null;
+			overscrollAnchorX = null;
+			if (hadOverscrollInTouch) {
+				suppressNextClick = true;
+				setTimeout(() => {
+					suppressNextClick = false;
+				}, 0);
+				hadOverscrollInTouch = false;
+			}
+			if (overscrollPx !== 0) {
+				overscrollVel = 0;
+				startOverscrollSpring();
+			}
 		}
 
 		/** PC 마우스 드래그 스크롤 (포인터 타입이 mouse일 때만) */
@@ -263,7 +407,7 @@ export function attachHorizontalRailMotion(
 		scroller.addEventListener('wheel', handleWheel, { passive: false });
 		scroller.addEventListener('scroll', handleScroll, { passive: true });
 		scroller.addEventListener('touchstart', handleTouchStart, { passive: true });
-		scroller.addEventListener('touchmove', handleTouchMove, { passive: true });
+		scroller.addEventListener('touchmove', handleTouchMove, { passive: false });
 		scroller.addEventListener('touchend', handleTouchEnd, { passive: true });
 		scroller.addEventListener('touchcancel', handleTouchEnd, { passive: true });
 		scroller.addEventListener('pointerdown', handlePointerDown);
@@ -280,7 +424,7 @@ export function attachHorizontalRailMotion(
 			typeof MutationObserver !== 'undefined'
 				? new MutationObserver(() => scheduleReveal())
 				: null;
-		mo?.observe(scroller, { childList: true });
+		mo?.observe(getTrackEl(), { childList: true });
 
 		function scrollBy(deltaPx: number) {
 			const maxScroll = getMaxScroll();
@@ -310,6 +454,8 @@ export function attachHorizontalRailMotion(
 				destroy() {
 					if (wheelRaf) cancelAnimationFrame(wheelRaf);
 					if (revealRaf) cancelAnimationFrame(revealRaf);
+					cancelOverscrollSpring();
+					applyOverscrollTransform(0);
 					scroller.removeEventListener('wheel', handleWheel);
 					scroller.removeEventListener('scroll', handleScroll);
 					scroller.removeEventListener('touchstart', handleTouchStart);

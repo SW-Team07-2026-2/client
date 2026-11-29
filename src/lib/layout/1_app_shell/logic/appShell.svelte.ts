@@ -3,6 +3,7 @@ import { page } from '$app/state';
 import { auth } from '#lib/auth';
 import { catalogFeed } from '#lib/common/logic';
 import { ALERT_ROUTE_PATH, isAlertRoute } from '#lib/config/routes';
+import { alertBadge } from '#lib/dedicated/alert/logic/alert.svelte';
 import {
 	cancelSmoothScroll,
 	handleSameRouteScrollTop,
@@ -124,6 +125,33 @@ export class AppShellController {
 		if (this.activeMobileOverlay === 'notifications') return 'right';
 		return 'center';
 	}
+
+	get hasUnreadAlert(): boolean {
+		return auth.isLoggedIn && alertBadge.hasUnread;
+	}
+
+	/** 모바일 로그인 상태에서 안 읽은 알림 배지 조회 (로그아웃/PC 시 비활성) */
+	syncMobileAlertBadge = (mobile: boolean): (() => void) | void => {
+		if (!mobile || !auth.isLoggedIn) {
+			if (!auth.isLoggedIn) {
+				alertBadge.clear();
+			}
+			return;
+		}
+
+		void alertBadge.refresh();
+
+		if (typeof document === 'undefined') return;
+		const handleVisibility = () => {
+			if (document.visibilityState === 'visible' && auth.isLoggedIn) {
+				void alertBadge.refresh();
+			}
+		};
+		document.addEventListener('visibilitychange', handleVisibility);
+		return () => {
+			document.removeEventListener('visibilitychange', handleVisibility);
+		};
+	};
 
 	/* ── PC 네비게이션 액션 ── */
 

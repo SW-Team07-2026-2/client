@@ -133,11 +133,13 @@
 			class="h-rail-scroller"
 			data-no-page-swipe
 		>
-			{#each items as entry, idx (getKey(entry, idx))}
-				<div class="h-rail-item" data-rail-item>
-					{@render item(entry, idx)}
-				</div>
-			{/each}
+			<div class="h-rail-track" data-rail-track>
+				{#each items as entry, idx (getKey(entry, idx))}
+					<div class="h-rail-item" data-rail-item>
+						{@render item(entry, idx)}
+					</div>
+				{/each}
+			</div>
 		</div>
 
 		{#if showControls}
@@ -242,6 +244,14 @@
 
 	.h-rail-scroller::-webkit-scrollbar {
 		display: none;
+	}
+
+	.h-rail-track {
+		display: flex;
+		align-items: stretch;
+		gap: var(--rail-gap, 1rem);
+		min-width: max-content;
+		will-change: transform;
 	}
 
 	.h-rail-item {

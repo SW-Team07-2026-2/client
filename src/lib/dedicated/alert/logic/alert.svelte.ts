@@ -2,6 +2,7 @@ import { goto } from '$app/navigation';
 import { api } from '#lib/auth';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { MEMBER_API } from '#lib/config/endpoints';
+import { MYPAGE_SUB_ROUTES } from '#lib/config/routes';
 
 export type AlertTargetType =
 	| 'ALBUM'
@@ -28,6 +29,54 @@ interface AlertCursorResponse {
 	hasNext?: boolean;
 }
 
+interface AlertBadgeResponse {
+	count?: number | null;
+}
+
+/**
+ * 전역 안 읽은 알림 배지 상태 (모바일 헤더 알림 점 표시 및 알림함 읽음 처리와 실시간 동기화)
+ */
+class AlertBadgeState {
+	unreadCount = $state(0);
+	private inflight: Promise<void> | null = null;
+
+	get hasUnread(): boolean {
+		return this.unreadCount > 0;
+	}
+
+	refresh = async (): Promise<void> => {
+		if (this.inflight) return this.inflight;
+		this.inflight = (async () => {
+			try {
+				const res = await api<AlertBadgeResponse>(MEMBER_API.notificationsBadge);
+				const count = typeof res?.count === 'number' && Number.isFinite(res.count) ? res.count : 0;
+				this.unreadCount = Math.max(0, Math.floor(count));
+			} catch {
+				// 배지 조회 실패 시 기존 상태 유지
+			} finally {
+				this.inflight = null;
+			}
+		})();
+		return this.inflight;
+	};
+
+	setCount = (count: number): void => {
+		this.unreadCount = Math.max(0, Math.floor(count));
+	};
+
+	decrement = (): void => {
+		if (this.unreadCount > 0) {
+			this.unreadCount -= 1;
+		}
+	};
+
+	clear = (): void => {
+		this.unreadCount = 0;
+	};
+}
+
+export const alertBadge = new AlertBadgeState();
+
 /** 알림 target/targetId를 앱 내부 경로로 매핑 */
 function resolveAlertHref(item: AlertItem): string | null {
 	const id = item.targetId;
@@ -40,8 +89,13 @@ function resolveAlertHref(item: AlertItem): string | null {
 		case 'GOODS':
 			return id ? `/goods/${id}` : '/goods';
 		case 'ORDER':
+			return id ? `${MYPAGE_SUB_ROUTES.order}?orderId=${id}` : MYPAGE_SUB_ROUTES.order;
 		case 'BOOKING':
-			return '/mypage';
+			return id ? `${MYPAGE_SUB_ROUTES.ticket}?bookingId=${id}` : MYPAGE_SUB_ROUTES.ticket;
+		case 'ARTIST': {
+			const artistId = id ?? item.artistId;
+			return artistId ? `/artist/${artistId}` : '/artist';
+		}
 		default:
 			return item.artistId ? `/artist/${item.artistId}` : null;
 	}
@@ -79,6 +133,14 @@ export class AlertController {
 			this.nextCursor = res?.nextCursor ?? null;
 			this.hasNext = Boolean(res?.hasNext && this.nextCursor);
 			this.loaded = true;
+
+			if (!this.hasNext) {
+				alertBadge.setCount(this.unreadCount);
+			} else if (this.unreadCount > 0) {
+				alertBadge.setCount(Math.max(alertBadge.unreadCount, this.unreadCount));
+			} else {
+				void alertBadge.refresh();
+			}
 		} catch (err) {
 			console.error('Failed to load notifications:', err);
 			this.errorMessage = '알림을 불러오지 못했습니다.';
@@ -111,6 +173,7 @@ export class AlertController {
 	handleItemClick = async (item: AlertItem): Promise<void> => {
 		if (!item.isRead) {
 			this.items = this.items.map((it) => (it.id === item.id ? { ...it, isRead: true } : it));
+			alertBadge.decrement();
 			try {
 				await api(`${MEMBER_API.notifications}/${item.id}/read`, { method: 'POST' });
 			} catch (err) {
@@ -133,12 +196,15 @@ export class AlertController {
 
 		this.isMarkingAll = true;
 		const prev = this.items;
+		const prevBadgeCount = alertBadge.unreadCount;
 		this.items = this.items.map((it) => ({ ...it, isRead: true }));
+		alertBadge.clear();
 		try {
 			await api(MEMBER_API.notificationsRead, { method: 'POST' });
 		} catch (err) {
 			console.error('Failed to mark all notifications read:', err);
 			this.items = prev;
+			alertBadge.setCount(prevBadgeCount);
 			toast.error('전체 읽음 처리에 실패했습니다.');
 		} finally {
 			this.isMarkingAll = false;

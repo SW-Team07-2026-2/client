@@ -1,6 +1,7 @@
 <script lang="ts">
 	import DetailTopNav from '#lib/common/design/DetailTopNav.svelte';
 	import { PulseDotsSpinner } from '#lib/common/design/icon/spinner';
+	import { scrollReveal } from '#lib/common/logic/scrollReveal';
 	import { formatAlertTime, type AlertItem } from '../../logic/alert.svelte';
 
 	interface Props {
@@ -38,16 +39,26 @@
 		<header class="pc-alert-header">
 			<div class="pc-alert-title-group">
 				<h1 class="pc-alert-title">알림함</h1>
-				{#if unreadCount > 0}
-					<span class="pc-unread-pill">{unreadCount}</span>
-				{/if}
+				<span
+					class="pc-unread-pill"
+					class:is-visible={unreadCount > 0}
+					aria-hidden={unreadCount === 0 || undefined}
+				>
+					{unreadCount}
+				</span>
 			</div>
 
-			{#if unreadCount > 0}
-				<button type="button" class="pc-mark-all-btn" onclick={onMarkAllRead}>
-					모두 읽음 처리
-				</button>
-			{/if}
+			<button
+				type="button"
+				class="pc-mark-all-btn"
+				class:is-visible={unreadCount > 0}
+				tabindex={unreadCount > 0 ? 0 : -1}
+				disabled={unreadCount === 0}
+				aria-hidden={unreadCount === 0 || undefined}
+				onclick={onMarkAllRead}
+			>
+				모두 읽음 처리
+			</button>
 		</header>
 
 		{#if loading && items.length === 0}
@@ -67,7 +78,10 @@
 		{:else}
 			<ul class="pc-alert-list">
 				{#each items as item (item.id)}
-					<li>
+					<li
+						class="mb-scroll-reveal"
+						use:scrollReveal={{ topMargin: 76, bottomMargin: 24, threshold: 0.08 }}
+					>
 						<button
 							type="button"
 							class="pc-alert-card"
@@ -75,9 +89,12 @@
 							onclick={() => onItemClick(item)}
 						>
 							<div class="pc-alert-card-main">
-								{#if !item.isRead}
-									<span class="pc-unread-dot" aria-label="읽지 않음"></span>
-								{/if}
+								<span
+									class="pc-unread-dot"
+									class:is-visible={!item.isRead}
+									aria-hidden={item.isRead || undefined}
+									aria-label={!item.isRead ? '읽지 않음' : undefined}
+								></span>
 								<p class="pc-alert-msg">{item.message}</p>
 							</div>
 							<span class="pc-alert-time">{formatAlertTime(item.createdAt)}</span>
@@ -159,6 +176,17 @@
 		font-size: 0.78rem;
 		font-weight: var(--fw-bold);
 		font-variant-numeric: tabular-nums;
+		opacity: 0;
+		transform: scale(0.8);
+		pointer-events: none;
+		transition:
+			opacity 0.22s ease,
+			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.pc-unread-pill.is-visible {
+		opacity: 1;
+		transform: scale(1);
 	}
 
 	.pc-mark-all-btn {
@@ -172,9 +200,20 @@
 		font-size: 0.82rem;
 		font-weight: var(--fw-semibold);
 		cursor: pointer;
+		opacity: 0;
+		transform: translateY(-2px) scale(0.95);
+		pointer-events: none;
 		transition:
+			opacity 0.22s ease,
+			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
 			background-color 0.16s ease,
 			color 0.16s ease;
+	}
+
+	.pc-mark-all-btn.is-visible {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+		pointer-events: auto;
 	}
 
 	.pc-mark-all-btn:hover {
@@ -219,8 +258,8 @@
 		width: 100%;
 		padding: 1.05rem 1.2rem;
 		border-radius: 16px;
-		border: var(--thin-border);
-		background: var(--surface);
+		border: none;
+		background: var(--surface-dim);
 		color: var(--fg);
 		font: inherit;
 		text-align: left;
@@ -230,12 +269,12 @@
 		gap: 1rem;
 		cursor: pointer;
 		transition:
-			background-color 0.16s ease,
+			background-color 0.24s ease,
 			transform 0.14s ease;
 	}
 
 	.pc-alert-card.is-unread {
-		background: var(--surface-3);
+		background: var(--surface-1);
 	}
 
 	.pc-alert-card:hover {
@@ -245,18 +284,32 @@
 	.pc-alert-card-main {
 		display: flex;
 		align-items: flex-start;
-		gap: 0.6rem;
 		min-width: 0;
 		flex: 1;
 	}
 
 	.pc-unread-dot {
-		width: 7px;
+		width: 0;
 		height: 7px;
 		margin-top: 0.45rem;
+		margin-right: 0;
 		border-radius: 999px;
 		background: var(--white);
 		flex-shrink: 0;
+		opacity: 0;
+		transform: scale(0.3);
+		transition:
+			width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			margin-right 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.2s ease,
+			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.pc-unread-dot.is-visible {
+		width: 7px;
+		margin-right: 0.6rem;
+		opacity: 1;
+		transform: scale(1);
 	}
 
 	.pc-alert-msg {

@@ -20,6 +20,7 @@ export const MEMBER_API = {
 	follows: '/api/members/follows',
 	follow: (artistId: number | string) => `/api/members/follows/${artistId}`,
 	notifications: '/api/members/notifications',
+	notificationsBadge: '/api/members/notifications/badge',
 	notificationsRead: '/api/members/notifications/read',
 	collections: '/api/members/collections',
 	collection: (id: number | string) => `/api/members/collections/${id}`
