@@ -1,4 +1,4 @@
-import { api, auth } from '#lib/auth';
+import { api, auth, isSignupFlowActive } from '#lib/auth';
 import type { CatalogCategoryKey, CatalogFeedMode } from '#lib/common/catalog/catalogFeed';
 import {
 	ANALYTICS_HOSTS,
@@ -27,6 +27,32 @@ export type MetricTargetType =
 
 type MetricProperties = Record<string, string | number | boolean>;
 
+/**
+ * GA4 에만 보내는 퍼널 이벤트 - Member 메트릭으로는 보내지 않는다 (담기, 주문, 예매는 서버가 이미 기록)
+ * login 은 카카오 로그인 완료(첫 가입 포함), 나머지는 해당 API 성공 뒤에만 보낸다
+ */
+export type GaEventName =
+	'login' | 'sign_up' | 'add_to_cart' | 'begin_checkout' | 'purchase' | 'join_queue' | 'hold_seats';
+
+/** item_id - 굿즈, 음반은 option-{옵션 id}, 공연은 concert-{공연 id} */
+interface GaItem {
+	item_id: string;
+	quantity: number;
+}
+
+/**
+ * GA4 로 보내는 값은 이 필드만 허용한다 - 이름, 연락처, 주소, 결제 키(paymentKey)는 넣지 않는다
+ * transaction_id - 화면에 보이는 주문 번호(PG 주문 번호)
+ */
+interface GaEventParams {
+	method?: 'kakao';
+	order_type?: 'GOODS' | 'TICKET';
+	transaction_id?: string;
+	concert_id?: number;
+	value?: number;
+	items?: GaItem[];
+}
+
 interface MetricEvent {
 	metricId: string;
 	targetType: MetricTargetType;
@@ -52,6 +78,11 @@ let gaUserId: string | null = null;
 let buffer: MetricEvent[] = [];
 let sending = false;
 let detail: { targetType: MetricTargetType; targetId: number; since: number | null } | null = null;
+let loginPending = false; // 카카오 로그인에서 돌아온 화면이면 회원 확인 뒤 login 을 한 번 보낸다
+
+// 검색어 같은 자유 입력에 섞인 메일, 전화, 카드 번호는 GA4 로 보내지 않는다 (Member 메트릭은 그대로)
+const EMAIL_PATTERN = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
+const LONG_NUMBER_PATTERN = /\d[\d\s-]{7,}\d/g;
 
 function currentUserId(): string | null {
 	return auth.user?.userId || null;
@@ -78,8 +109,18 @@ function start(): boolean {
 		dataLayer.push(arguments);
 	};
 	gaUserId = currentUserId();
+	try {
+		loginPending = isSignupFlowActive();
+	} catch {
+		loginPending = false; // sessionStorage 를 막은 브라우저
+	}
 	w.gtag('js', new Date());
-	w.gtag('config', GA_MEASUREMENT_ID, gaUserId ? { user_id: gaUserId } : {});
+	w.gtag('config', GA_MEASUREMENT_ID, {
+		...(gaUserId ? { user_id: gaUserId } : {}),
+		// 광고 신호, 광고 맞춤 설정 끔 - 수집 목적은 분석, 추천뿐 (개인정보처리방침 v4)
+		allow_google_signals: false,
+		allow_ad_personalization_signals: false
+	});
 
 	const script = document.createElement('script');
 	script.async = true;
@@ -109,10 +150,15 @@ function start(): boolean {
 export function setAnalyticsUser(userId: string | null): void {
 	if (!start()) return;
 	const id = userId || null;
-	if (id === gaUserId) return;
-	buffer = [];
-	gaUserId = id;
-	gtag('set', { user_id: id });
+	if (id !== gaUserId) {
+		buffer = [];
+		gaUserId = id;
+		gtag('set', { user_id: id });
+	}
+	if (id && loginPending && auth.isVerified) {
+		loginPending = false;
+		gtag('event', 'login', { method: 'kakao' });
+	}
 }
 
 /**
@@ -133,7 +179,7 @@ export function track(
 		target_type: targetType,
 		target_id: targetId,
 		metric_value: metricValue,
-		...properties
+		...redactForGa(properties)
 	});
 
 	if (!auth.isLoggedIn) return;
@@ -148,6 +194,23 @@ export function track(
 	});
 	if (buffer.length > METRIC_BUFFER_MAX) buffer.splice(0, buffer.length - METRIC_BUFFER_MAX);
 	if (buffer.length >= METRIC_FLUSH_COUNT) void flush(false);
+}
+
+/**
+ * GA4 퍼널 이벤트 1건 - 운영 주소에서만, API 성공 뒤에 부른다. 실패해도 화면 흐름에 영향 없음
+ * name - GaEventName, params - 허용 필드만 (값이 없는 필드는 빼고, value 가 있으면 currency KRW 를 붙인다)
+ */
+export function trackGa(name: GaEventName, params: GaEventParams = {}): void {
+	try {
+		if (!start()) return;
+		const data: Record<string, unknown> = Object.fromEntries(
+			Object.entries(params).filter(([, value]) => value !== undefined && value !== null)
+		);
+		if (typeof data.value === 'number') data.currency = 'KRW';
+		gtag('event', name, data);
+	} catch {
+		// 분석 실패가 결제, 예매 흐름을 막지 않게 무시
+	}
 }
 
 /** 화면 이동마다 호출 — 상세 화면에 들어가면 DETAIL_VIEW, 떠나는 상세 화면은 머문 시간(DWELL) */
@@ -194,6 +257,18 @@ export function trackShareByUrl(url?: string): void {
 	} catch {
 		// URL 파싱 실패 시 무시
 	}
+}
+
+function redactForGa(properties?: MetricProperties): MetricProperties | undefined {
+	if (!properties) return properties;
+	const out: MetricProperties = {};
+	for (const [key, value] of Object.entries(properties)) {
+		out[key] =
+			typeof value === 'string'
+				? value.replace(EMAIL_PATTERN, '[email]').replace(LONG_NUMBER_PATTERN, '[number]')
+				: value;
+	}
+	return out;
 }
 
 // 상세 화면을 떠나거나 탭이 가려지면 그때까지 머문 시간을 보내고, 다시 보이면 이어서 잰다
