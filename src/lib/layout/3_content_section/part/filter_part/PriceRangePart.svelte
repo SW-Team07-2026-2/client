@@ -312,7 +312,7 @@
 	activeCount={isActiveFilter ? 1 : 0}
 	onReset={handleReset}
 >
-	<div class="price-slider-stage">
+	<div class="price-slider-stage" data-ai-target="filter-price-range">
 		<div
 			bind:this={areaEl}
 			class="range-area"

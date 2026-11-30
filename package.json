@@ -42,6 +42,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"dependencies": {
+		"border-beam": "^1.4.1",
 		"distortion-waves": "^0.1.0",
 		"qrcode": "^1.5.4",
 		"react": "^19.3.1",

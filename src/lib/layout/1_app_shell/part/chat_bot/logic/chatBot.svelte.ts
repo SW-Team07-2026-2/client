@@ -1,6 +1,6 @@
 import { page } from '$app/state';
 import { auth } from '#lib/auth';
-import { alertDialog, bgm, isMobile } from '#lib/common/logic';
+import { alertDialog, bgm, catalogFeed, isMobile } from '#lib/common/logic';
 import { prefersReducedMotion } from '#lib/common/type/spring';
 import type { BotState } from '../design/Bot.svelte';
 import { aiUiDriver, type AiUiStep } from './aiUiDriver.svelte';
@@ -801,12 +801,18 @@ export class ChatBotController {
 
 			const buildClientContext = (): ChatClientContext => {
 				const mobile = isMobile.current;
+				const fm = catalogFeed.feedMode;
+				const feedMode: ChatClientContext['feed_mode'] =
+					fm === 'recommend' || fm === 'popular' || fm === 'follow' || fm === 'all'
+						? fm
+						: undefined;
 				return {
 					nickname: auth.user?.nickname ?? null,
 					current_path: page.url?.pathname || '/',
 					device: mobile ? 'mobile' : 'pc',
 					chat_presentation: mobile ? 'fullscreen_pane' : 'floating_panel',
-					bgm_playing: bgm.isPlaying
+					bgm_playing: bgm.isPlaying,
+					feed_mode: feedMode
 				};
 			};
 

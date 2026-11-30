@@ -769,6 +769,11 @@
 			if (targetMonth >= 0 && targetMonth !== mi) {
 				go(targetMonth, targetMonth > mi ? 1 : -1);
 			}
+			if (paused) {
+				clock += FADE + 0.01;
+			}
+			renderAll();
+			wake();
 		};
 
 		active = buildMonth(mi);
@@ -831,7 +836,7 @@
 	onReset={handleReset}
 	class="date-range-part {klass}"
 >
-	<div class="dr-cal" data-no-page-swipe>
+	<div class="dr-cal" data-ai-target="filter-date-range" data-no-page-swipe>
 		<div class="dr-head">
 			<span class="dr-title dr-roll" bind:this={titleEl}></span>
 			<div class="dr-nav">

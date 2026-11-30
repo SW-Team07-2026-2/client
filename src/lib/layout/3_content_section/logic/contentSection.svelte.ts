@@ -384,11 +384,17 @@ export class ContentSectionController {
 	}
 
 	const CONTENT_SECTION_CTX_KEY = Symbol('indig.contentSection');
+	let activeContentSectionCtrl: ContentSectionController | null = null;
 
 export function setContentSectionContext(ctrl: ContentSectionController): void {
+	activeContentSectionCtrl = ctrl;
 	setContext(CONTENT_SECTION_CTX_KEY, ctrl);
 }
 
 export function getContentSectionContext(): ContentSectionController | undefined {
 	return getContext<ContentSectionController | undefined>(CONTENT_SECTION_CTX_KEY);
+}
+
+export function getActiveContentSectionController(): ContentSectionController | null {
+	return activeContentSectionCtrl;
 }

@@ -1,11 +1,45 @@
 import { goto } from '$app/navigation';
 import { isMobile } from '#lib/common/logic';
+import {
+	ALBUM_FORM_OPTIONS,
+	ARTIST_GENDER_OPTIONS,
+	ARTIST_TYPE_OPTIONS,
+	CONCERT_REGION_OPTIONS,
+	CONCERT_STATUS_OPTIONS,
+	CONCERT_TYPE_OPTIONS,
+	GENRES,
+	GOODS_FORM_OPTIONS,
+	cloneContentFilterState,
+	createEmptyFilterSlice,
+	type ContentFilterState
+} from '#lib/common/type/filterOptions';
 import { createSpring, createSpringLoop, prefersReducedMotion } from '#lib/common/type/spring';
+import {
+	getActiveContentSectionController,
+	type FilterableCategoryKey
+} from '#lib/layout/3_content_section/logic/contentSection.svelte';
+
+export interface AiUiFilterPayload {
+	reset?: boolean;
+	q?: string;
+	feedMode?: 'recommend' | 'popular' | 'follow';
+	genres?: string[];
+	artistGenders?: string[];
+	artistTypes?: string[];
+	regions?: string[];
+	statuses?: string[];
+	concertTypes?: string[];
+	forms?: string[];
+	priceRange?: [number, number] | null;
+	dateRange?: [string, string] | null;
+	excludeSoldOut?: boolean;
+}
 
 export interface AiUiStep {
-	type: 'click' | 'type' | 'highlight' | 'navigate';
+	type: 'click' | 'type' | 'highlight' | 'navigate' | 'set_filter';
 	target: string;
 	text?: string;
+	filters?: AiUiFilterPayload;
 	caption?: string;
 }
 
@@ -26,6 +60,17 @@ export interface HighlightRect {
 }
 
 const PC_PROFILE_MENU_TARGETS = new Set(['nav-mypage', 'nav-cart', 'nav-alert']);
+
+const FILTER_CODE_TO_LABEL: Record<string, string> = Object.fromEntries([
+	...GENRES.map((o) => [o.value, o.label]),
+	...ARTIST_GENDER_OPTIONS.map((o) => [o.value, o.label]),
+	...ARTIST_TYPE_OPTIONS.map((o) => [o.value, o.label]),
+	...CONCERT_REGION_OPTIONS.map((o) => [o.value, o.label]),
+	...CONCERT_STATUS_OPTIONS.map((o) => [o.value, o.label]),
+	...CONCERT_TYPE_OPTIONS.map((o) => [o.value, o.label]),
+	...ALBUM_FORM_OPTIONS.map((o) => [o.value, o.label]),
+	...GOODS_FORM_OPTIONS.map((o) => [o.value, o.label])
+]);
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 	return new Promise((resolve) => {
@@ -373,6 +418,287 @@ class AiUiDriver {
 					continue;
 				}
 
+				if (step.type === 'set_filter') {
+					const rawCat = step.target.replace(/^\/+/, '').toLowerCase();
+					const category: FilterableCategoryKey | null =
+						rawCat === 'artist' || rawCat === 'concert' || rawCat === 'album' || rawCat === 'goods'
+							? rawCat
+							: null;
+					if (!category) {
+						failedError = `지원하지 않는 필터 카테고리입니다: ${step.target}`;
+						details.push(`${step.caption || step.target} 실패`);
+						break;
+					}
+
+					// 1) 다른 탭에 있다면 가상 마우스로 네비게이션 탭 클릭 (미발견 시 goto 폴백)
+					const targetPath = `/${category}`;
+					if (window.location.pathname.replace(/\/+$/, '') !== targetPath) {
+						const navBtn = await waitForTarget(`nav-${category}`, 700, signal);
+						if (navBtn && !signal.aborted) {
+							this.caption = `${category === 'concert' ? '공연' : category === 'artist' ? '아티스트' : category === 'album' ? '앨범' : '굿즈'} 탭 이동`;
+							const nRect = navBtn.getBoundingClientRect();
+							await this.moveTo(nRect.left + nRect.width / 2, nRect.top + nRect.height / 2, signal);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(
+								nRect.left + nRect.width / 2,
+								nRect.top + nRect.height / 2,
+								signal
+							);
+							navBtn.click();
+							navBtn.blur();
+						} else {
+							await goto(targetPath);
+						}
+						await sleep(380, signal);
+						if (signal.aborted) break;
+					}
+
+					const ctrl = getActiveContentSectionController();
+					if (!ctrl) {
+						failedError = '현재 화면의 필터 컨트롤러를 찾지 못했습니다.';
+						details.push(`${step.caption || '필터 적용'} 실패`);
+						break;
+					}
+
+					const f = step.filters ?? {};
+					if (f.feedMode === 'recommend' || f.feedMode === 'popular' || f.feedMode === 'follow') {
+						const feedLabel =
+							f.feedMode === 'recommend' ? '추천' : f.feedMode === 'popular' ? '인기' : '팔로우';
+						const feedEl =
+							(await waitForTarget(`chip:${feedLabel}`, 400, signal)) ??
+							(mobile ? await waitForTarget('feed-option', 400, signal) : null);
+						if (feedEl && !signal.aborted) {
+							this.caption = `${feedLabel} 피드 전환`;
+							const fdRect = feedEl.getBoundingClientRect();
+							await this.moveTo(
+								fdRect.left + fdRect.width / 2,
+								fdRect.top + fdRect.height / 2,
+								signal
+							);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(
+								fdRect.left + fdRect.width / 2,
+								fdRect.top + fdRect.height / 2,
+								signal
+							);
+							if (!mobile) {
+								feedEl.click();
+								feedEl.blur();
+							}
+						}
+						ctrl.setFeedMode(f.feedMode);
+						await sleep(220, signal);
+						if (signal.aborted) break;
+					}
+
+					// 2) 필터 드로어를 실제로 열어 사용자가 적용 과정을 볼 수 있게 함
+					const hasDrawerFilter = Boolean(
+						f.reset !== undefined ||
+							(Array.isArray(f.regions) && f.regions.length > 0) ||
+							(Array.isArray(f.genres) && f.genres.length > 0) ||
+							(Array.isArray(f.artistGenders) && f.artistGenders.length > 0) ||
+							(Array.isArray(f.artistTypes) && f.artistTypes.length > 0) ||
+							(Array.isArray(f.concertTypes) && f.concertTypes.length > 0) ||
+							(Array.isArray(f.forms) && f.forms.length > 0) ||
+							(Array.isArray(f.statuses) && f.statuses.length > 0) ||
+							(Array.isArray(f.dateRange) && f.dateRange.length === 2) ||
+							(Array.isArray(f.priceRange) && f.priceRange.length === 2) ||
+							typeof f.excludeSoldOut === 'boolean'
+					);
+					if (hasDrawerFilter && !ctrl.isFilterOpen(category)) {
+						const openBtn = await waitForTarget('filter-toggle', 900, signal);
+						if (openBtn && !signal.aborted) {
+							this.caption = '필터 열기';
+							const fRect = openBtn.getBoundingClientRect();
+							await this.moveTo(fRect.left + fRect.width / 2, fRect.top + fRect.height / 2, signal);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(
+								fRect.left + fRect.width / 2,
+								fRect.top + fRect.height / 2,
+								signal
+							);
+							openBtn.click();
+							openBtn.blur();
+						} else {
+							ctrl.setFilterOpen(category, true);
+						}
+						await sleep(340, signal);
+						if (signal.aborted) break;
+					}
+
+					if (hasDrawerFilter && f.reset !== false && ctrl.hasActiveFilters(category)) {
+						ctrl.resetCategoryFilter(category);
+						await sleep(160, signal);
+						if (signal.aborted) break;
+					}
+
+					// 3) 칩/토글 필터는 실제 화면의 칩 버튼을 가상 마우스로 클릭
+					const chipCodes: string[] = [
+						...(Array.isArray(f.regions) ? f.regions : []),
+						...(Array.isArray(f.genres) ? f.genres : []),
+						...(Array.isArray(f.artistGenders) ? f.artistGenders : []),
+						...(Array.isArray(f.artistTypes) ? f.artistTypes : []),
+						...(Array.isArray(f.concertTypes) ? f.concertTypes : []),
+						...(Array.isArray(f.forms) ? f.forms : []),
+						...(Array.isArray(f.statuses) ? f.statuses.filter((s) => s !== 'CLOSED') : [])
+					];
+					const chipLabels: string[] = chipCodes
+						.map((code) => FILTER_CODE_TO_LABEL[code] ?? code)
+						.filter(Boolean);
+					if (Array.isArray(f.statuses) && f.statuses.includes('CLOSED')) {
+						chipLabels.push('종료된 공연 포함');
+					}
+					if (f.excludeSoldOut) {
+						chipLabels.push('품절 제외');
+					}
+
+					for (const label of chipLabels) {
+						if (signal.aborted) break;
+						const chipEl = await waitForTarget(`chip:${label}`, 500, signal);
+						if (!chipEl) continue;
+						const cInit = chipEl.getBoundingClientRect();
+						if (cInit.top < 20 || cInit.bottom > window.innerHeight - 20) {
+							chipEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+							await sleep(220, signal);
+						}
+						if (signal.aborted) break;
+						const cRect = chipEl.getBoundingClientRect();
+						this.caption = `${label} 선택`;
+						await this.moveTo(cRect.left + cRect.width / 2, cRect.top + cRect.height / 2, signal);
+						if (signal.aborted) break;
+						await this.triggerClickEffect(
+							cRect.left + cRect.width / 2,
+							cRect.top + cRect.height / 2,
+							signal
+						);
+						chipEl.click();
+						chipEl.blur();
+						await sleep(180, signal);
+					}
+					if (signal.aborted) break;
+
+					// 4) 날짜 범위 / 가격대 슬라이더는 해당 파트 위로 커서를 이동해 시각적으로 적용
+					if (Array.isArray(f.dateRange) && f.dateRange.length === 2) {
+						const dateEl = await waitForTarget('filter-date-range', 600, signal);
+						if (dateEl && !signal.aborted) {
+							const dInit = dateEl.getBoundingClientRect();
+							if (dInit.top < 20 || dInit.bottom > window.innerHeight - 20) {
+								dateEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+								await sleep(240, signal);
+							}
+							const dRect = dateEl.getBoundingClientRect();
+							this.caption = `${f.dateRange[0]} ~ ${f.dateRange[1]}`;
+							await this.moveTo(
+								dRect.left + dRect.width / 2,
+								dRect.top + dRect.height / 2,
+								signal
+							);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(
+								dRect.left + dRect.width / 2,
+								dRect.top + dRect.height / 2,
+								signal
+							);
+						}
+						const cur = cloneContentFilterState(ctrl.getFilterState(category));
+						cur.dateRange = [String(f.dateRange[0]), String(f.dateRange[1])];
+						ctrl.updateCategoryFilter(category, cur);
+						await sleep(480, signal);
+						if (signal.aborted) break;
+					}
+
+					if (Array.isArray(f.priceRange) && f.priceRange.length === 2) {
+						const priceEl = await waitForTarget('filter-price-range', 600, signal);
+						if (priceEl && !signal.aborted) {
+							const pInit = priceEl.getBoundingClientRect();
+							if (pInit.top < 20 || pInit.bottom > window.innerHeight - 20) {
+								priceEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+								await sleep(240, signal);
+							}
+							const pRect = priceEl.getBoundingClientRect();
+							this.caption = '가격대 설정';
+							await this.moveTo(
+								pRect.left + pRect.width / 2,
+								pRect.top + pRect.height / 2,
+								signal
+							);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(
+								pRect.left + pRect.width / 2,
+								pRect.top + pRect.height / 2,
+								signal
+							);
+						}
+						const cur = cloneContentFilterState(ctrl.getFilterState(category));
+						cur.priceRange = [Number(f.priceRange[0]), Number(f.priceRange[1])];
+						ctrl.updateCategoryFilter(category, cur);
+						await sleep(450, signal);
+						if (signal.aborted) break;
+					}
+
+					// 누락된 필터가 없도록 최종 상태 동기화 보장 (피드 탭만 전환한 경우 기존 필터 유지)
+					if (hasDrawerFilter) {
+						const current = ctrl.getFilterState(category);
+						const base: ContentFilterState =
+							f.reset === false
+								? cloneContentFilterState(current)
+								: { ...createEmptyFilterSlice(), sort: current.sort };
+						const nextState: ContentFilterState = {
+							...base,
+							...(Array.isArray(f.genres) ? { genres: [...f.genres] } : {}),
+							...(Array.isArray(f.artistGenders) ? { artistGenders: [...f.artistGenders] } : {}),
+							...(Array.isArray(f.artistTypes) ? { artistTypes: [...f.artistTypes] } : {}),
+							...(Array.isArray(f.regions) ? { regions: [...f.regions] } : {}),
+							...(Array.isArray(f.statuses) ? { statuses: [...f.statuses] } : {}),
+							...(Array.isArray(f.concertTypes) ? { concertTypes: [...f.concertTypes] } : {}),
+							...(Array.isArray(f.forms) ? { forms: [...f.forms] } : {}),
+							...(Array.isArray(f.priceRange) && f.priceRange.length === 2
+								? { priceRange: [Number(f.priceRange[0]), Number(f.priceRange[1])] }
+								: {}),
+							...(Array.isArray(f.dateRange) && f.dateRange.length === 2
+								? { dateRange: [String(f.dateRange[0]), String(f.dateRange[1])] }
+								: {}),
+							...(typeof f.excludeSoldOut === 'boolean' ? { excludeSoldOut: f.excludeSoldOut } : {})
+						};
+						ctrl.updateCategoryFilter(category, nextState);
+					}
+
+					if (typeof f.q === 'string' && f.q.trim()) {
+						ctrl.submitSearch(f.q.trim());
+					}
+
+					// 5) 필터 드로어를 닫아 필터링된 결과를 바로 보여줌
+					if (ctrl.isFilterOpen(category)) {
+						const closeBtn = await waitForTarget('filter-toggle', 500, signal);
+						if (closeBtn && !signal.aborted) {
+							this.caption = '필터 적용 완료';
+							const clRect = closeBtn.getBoundingClientRect();
+							await this.moveTo(
+								clRect.left + clRect.width / 2,
+								clRect.top + clRect.height / 2,
+								signal
+							);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(
+								clRect.left + clRect.width / 2,
+								clRect.top + clRect.height / 2,
+								signal
+							);
+							closeBtn.click();
+							closeBtn.blur();
+						} else {
+							ctrl.setFilterOpen(category, false);
+						}
+					}
+
+					await sleep(260, signal);
+					if (!signal.aborted) {
+						completedSteps += 1;
+						details.push(step.caption || '필터 적용');
+					}
+					continue;
+				}
+
 				let el = await waitForTarget(step.target, 900, signal);
 
 				// PC 프로필 드롭다운 내부 항목이면 먼저 프로필 메뉴를 클릭해 펼친 뒤 탐색
@@ -391,6 +717,20 @@ class AiUiDriver {
 						menuTrigger.blur();
 						await sleep(280, signal);
 						el = await waitForTarget(step.target, 1400, signal);
+					}
+				}
+
+				if (!el && step.target === 'filter-reset') {
+					const ctrl = getActiveContentSectionController();
+					const seg = window.location.pathname.replace(/^\/+/, '').split('/')[0]?.toLowerCase() ?? '';
+					const activeCat: FilterableCategoryKey | null =
+						seg === 'artist' || seg === 'concert' || seg === 'album' || seg === 'goods'
+							? seg
+							: null;
+					if (ctrl && activeCat && !ctrl.hasActiveFilters(activeCat)) {
+						completedSteps += 1;
+						details.push('적용된 필터가 없어 이미 초기화된 상태');
+						continue;
 					}
 				}
 

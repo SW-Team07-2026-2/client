@@ -1,5 +1,5 @@
 <script lang="ts">
-	import DistortionWave from '#lib/common/design/rainbow_receipt/DistortionWave.svelte';
+	import DistortionWave from '#lib/common/design/rainbow/DistortionWave.svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import FdDiv from '#lib/common/design/fluid/FdDiv.svelte';
 	import { createPrimaryCtaSetting } from '#lib/common/design/fluid/ctaPreset';

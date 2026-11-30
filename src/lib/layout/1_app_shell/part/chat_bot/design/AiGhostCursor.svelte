@@ -46,7 +46,6 @@
 		ontouchmove={blockInteraction}
 	>
 		<div class="ai-inner-glow-base" aria-hidden="true"></div>
-		<div class="ai-inner-glow-orbit" aria-hidden="true"></div>
 	</div>
 
 	<!-- 가상 마우스 · 타겟 하이라이트 · 리플 레이어 -->
@@ -129,18 +128,13 @@
 {/if}
 
 <style>
-	@property --ai-glow-angle {
-		syntax: '<angle>';
-		initial-value: 0deg;
-		inherits: false;
-	}
-
-	@keyframes ai-glow-rotate {
-		from {
-			--ai-glow-angle: 0deg;
+	@keyframes ai-inner-glow-breathe {
+		0%,
+		100% {
+			opacity: 0.78;
 		}
-		to {
-			--ai-glow-angle: 360deg;
+		50% {
+			opacity: 1;
 		}
 	}
 
@@ -155,42 +149,16 @@
 		cursor: progress;
 	}
 
-	/* 부드러운 기본 흰색 이너 그림자 */
+	/* 가장자리에서 안쪽으로 은은하게 빛나는 흰색 이너 글로우 */
 	.ai-inner-glow-base {
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
 		box-shadow:
-			inset 0 0 28px rgba(255, 255, 255, 0.2),
-			inset 0 0 72px rgba(255, 255, 255, 0.08);
-	}
-
-	/* 가장자리를 따라 은은하게 회전하는 흰색 이너 글로우 */
-	.ai-inner-glow-orbit {
-		position: absolute;
-		inset: 0;
-		pointer-events: none;
-		padding: 6px;
-		background: conic-gradient(
-			from var(--ai-glow-angle),
-			rgba(255, 255, 255, 0.04) 0deg,
-			rgba(255, 255, 255, 0.72) 55deg,
-			rgba(255, 255, 255, 0.12) 135deg,
-			rgba(255, 255, 255, 0.04) 185deg,
-			rgba(255, 255, 255, 0.56) 245deg,
-			rgba(255, 255, 255, 0.04) 360deg
-		);
-		-webkit-mask:
-			linear-gradient(#fff 0 0) content-box,
-			linear-gradient(#fff 0 0);
-		-webkit-mask-composite: xor;
-		mask:
-			linear-gradient(#fff 0 0) content-box,
-			linear-gradient(#fff 0 0);
-		mask-composite: exclude;
-		filter: blur(8px);
-		opacity: 0.9;
-		animation: ai-glow-rotate 3.8s linear infinite;
+			inset 0 0 18px rgba(255, 255, 255, 0.34),
+			inset 0 0 48px rgba(255, 255, 255, 0.2),
+			inset 0 0 110px rgba(255, 255, 255, 0.1);
+		animation: ai-inner-glow-breathe 2.6s ease-in-out infinite;
 	}
 
 	.ai-cursor-layer {
@@ -389,7 +357,7 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.ai-inner-glow-orbit,
+		.ai-inner-glow-base,
 		.ai-stop-pulse {
 			animation: none;
 		}

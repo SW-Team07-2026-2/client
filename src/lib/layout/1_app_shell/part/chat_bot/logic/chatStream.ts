@@ -56,6 +56,7 @@ export interface ChatClientContext {
 	device: 'pc' | 'mobile';
 	chat_presentation?: 'floating_panel' | 'fullscreen_pane';
 	bgm_playing?: boolean;
+	feed_mode?: 'recommend' | 'popular' | 'follow' | 'all';
 }
 
 export interface ChatActionResult {

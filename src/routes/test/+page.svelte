@@ -13,7 +13,8 @@
 	import MbAlbumItem from '#lib/layout/4_category/4-3_album/design/MbAlbumItem.svelte';
 	import PcAlbumSkeleton from '#lib/layout/4_category/4-3_album/design/PcAlbumSkeleton.svelte';
 	import MbAlbumSkeleton from '#lib/layout/4_category/4-3_album/design/MbAlbumSkeleton.svelte';
-	import DistortionWave from "#lib/common/design/rainbow_receipt/DistortionWave.svelte";
+	import DistortionWave from "#lib/common/design/rainbow/DistortionWave.svelte";
+	import BorderBeam from "#lib/common/design/rainbow/BorderBeam.svelte";
 
 
 	function makeCoverDataUrl(bg1: string, bg2: string, accent: string, label: string): string {
@@ -480,12 +481,45 @@
 
 	  let sent = $state(false);
   let button = $state<HTMLButtonElement>();
+
+	// ── BorderBeam 전체 화면 오버레이 제어 상태 ──
+	let beamSize = $state<'sm' | 'md' | 'line' | 'pulse-outside' | 'pulse-inner'>('md');
+	let beamColorVariant = $state<'colorful' | 'mono' | 'ocean' | 'sunset'>('colorful');
+	let beamTheme = $state<'dark' | 'light' | 'auto'>('dark');
+	let beamBorderRadius = $state(0);
+	let beamStaticColors = $state(false);
+	let beamActive = $state(true);
+	let beamStrength = $state(1);
+	let beamDuration = $state(1.96);
+	let beamBrightness = $state(1.3);
+	let beamSaturation = $state(1.2);
+	let beamHueRange = $state(30);
 </script>
 
 
 <svelte:head>
 	<title>Album Item Showcase (/test)</title>
 </svelte:head>
+
+<!-- 화면 전체를 감싸는 클릭 통과형 BorderBeam 오버레이 -->
+<div class="beam-fullscreen-overlay" aria-hidden="true">
+	<BorderBeam
+		size={beamSize}
+		colorVariant={beamColorVariant}
+		theme={beamTheme}
+		borderRadius={beamBorderRadius}
+		staticColors={beamStaticColors}
+		active={beamActive}
+		strength={beamStrength}
+		duration={beamDuration}
+		brightness={beamBrightness}
+		saturation={beamSaturation}
+		hueRange={beamHueRange}
+		style={{ width: '100%', height: '100%', pointerEvents: 'none' }}
+	>
+		<div class="beam-fullscreen-slot" style:border-radius="{beamBorderRadius}px"></div>
+	</BorderBeam>
+</div>
 
 <div class="test-page">
 	<header class="test-header">
@@ -496,7 +530,7 @@
 		{/if}
 	</header>
 
-	<!-- 0-0. distortion-waves (rainbow_receipt) 데모 -->
+	<!-- 0-0. distortion-waves (rainbow) 데모 -->
 	<section class="test-section">
 		<div class="queue-preview-bar">
 			<h2 class="section-title">DistortionWave (distortion-waves React Bridge)</h2>
@@ -547,6 +581,108 @@
 					</div>
 				{/snippet}
 			</DistortionWave>
+		</div>
+	</section>
+
+	<!-- 0-0B. BorderBeam (border-beam React Bridge) 실시간 제어판 -->
+	<section class="test-section">
+		<div class="queue-preview-bar">
+			<h2 class="section-title">BorderBeam Fullscreen Overlay Controls</h2>
+			<div class="queue-preview-controls">
+				<button
+					type="button"
+					class="preview-pill"
+					class:is-active={beamActive}
+					onclick={() => (beamActive = !beamActive)}
+				>
+					active: {beamActive ? 'ON' : 'OFF'}
+				</button>
+				<button
+					type="button"
+					class="preview-pill"
+					class:is-active={beamStaticColors}
+					onclick={() => (beamStaticColors = !beamStaticColors)}
+				>
+					staticColors: {beamStaticColors ? 'ON' : 'OFF'}
+				</button>
+			</div>
+		</div>
+
+		<div class="beam-control-panel">
+			<div class="beam-control-group">
+				<span class="beam-control-label">size</span>
+				<div class="queue-preview-controls">
+					{#each ['sm', 'md', 'line', 'pulse-outside', 'pulse-inner'] as v (v)}
+						<button
+							type="button"
+							class="preview-pill"
+							class:is-active={beamSize === v}
+							onclick={() => (beamSize = v as typeof beamSize)}
+						>
+							{v}
+						</button>
+					{/each}
+				</div>
+			</div>
+
+			<div class="beam-control-group">
+				<span class="beam-control-label">colorVariant</span>
+				<div class="queue-preview-controls">
+					{#each ['colorful', 'mono', 'ocean', 'sunset'] as v (v)}
+						<button
+							type="button"
+							class="preview-pill"
+							class:is-active={beamColorVariant === v}
+							onclick={() => (beamColorVariant = v as typeof beamColorVariant)}
+						>
+							{v}
+						</button>
+					{/each}
+				</div>
+			</div>
+
+			<div class="beam-control-group">
+				<span class="beam-control-label">theme</span>
+				<div class="queue-preview-controls">
+					{#each ['dark', 'light', 'auto'] as v (v)}
+						<button
+							type="button"
+							class="preview-pill"
+							class:is-active={beamTheme === v}
+							onclick={() => (beamTheme = v as typeof beamTheme)}
+						>
+							{v}
+						</button>
+					{/each}
+				</div>
+			</div>
+
+			<div class="beam-sliders-grid">
+				<label class="beam-slider-item">
+					<span>borderRadius: <strong>{beamBorderRadius}px</strong></span>
+					<input type="range" min="0" max="48" step="1" bind:value={beamBorderRadius} />
+				</label>
+				<label class="beam-slider-item">
+					<span>strength: <strong>{beamStrength.toFixed(2)}</strong></span>
+					<input type="range" min="0" max="1" step="0.05" bind:value={beamStrength} />
+				</label>
+				<label class="beam-slider-item">
+					<span>duration: <strong>{beamDuration.toFixed(2)}s</strong></span>
+					<input type="range" min="0.5" max="6" step="0.05" bind:value={beamDuration} />
+				</label>
+				<label class="beam-slider-item">
+					<span>brightness: <strong>{beamBrightness.toFixed(2)}</strong></span>
+					<input type="range" min="0.4" max="2.5" step="0.05" bind:value={beamBrightness} />
+				</label>
+				<label class="beam-slider-item">
+					<span>saturation: <strong>{beamSaturation.toFixed(2)}</strong></span>
+					<input type="range" min="0" max="2.5" step="0.05" bind:value={beamSaturation} />
+				</label>
+				<label class="beam-slider-item">
+					<span>hueRange: <strong>{beamHueRange}°</strong></span>
+					<input type="range" min="0" max="180" step="5" bind:value={beamHueRange} />
+				</label>
+			</div>
 		</div>
 	</section>
 
@@ -1174,6 +1310,63 @@
 		column-gap: 2rem;
 		row-gap: 3.5rem;
 		padding-top: 1.75rem;
+	}
+
+	.beam-control-panel {
+		padding: 1.25rem;
+		border-radius: 16px;
+		background: var(--surface-2);
+		border: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.beam-control-group {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.65rem 1rem;
+	}
+
+	.beam-control-label {
+		min-width: 92px;
+		font-size: 0.78rem;
+		font-weight: var(--fw-bold);
+		color: var(--muted);
+	}
+
+	.beam-sliders-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+		gap: 0.85rem 1.25rem;
+		padding-top: 0.25rem;
+	}
+
+	.beam-slider-item {
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+		font-size: 0.78rem;
+		color: var(--muted);
+	}
+
+	.beam-slider-item strong {
+		color: var(--white);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.beam-fullscreen-overlay {
+		position: fixed;
+		inset: 0;
+		z-index: 90;
+		pointer-events: none;
+	}
+
+	.beam-fullscreen-slot {
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
 	}
 
 	.pc-case {
