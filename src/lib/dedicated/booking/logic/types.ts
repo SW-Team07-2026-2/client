@@ -25,6 +25,7 @@ export interface ConcertBookingSession {
 	startsAt: string;
 	saleStatus: string;
 	isClosed: boolean;
+	isBooked?: boolean;
 }
 
 export interface BookingConcertMeta {

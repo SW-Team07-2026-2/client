@@ -6,11 +6,15 @@
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import BookingMainStep from '#lib/dedicated/booking/design/BookingMainStep.svelte';
 	import type { BookingConcertMeta, QueueStatusDto } from '#lib/dedicated/booking/logic/types';
+	import PaymentResultView from '#lib/dedicated/pay/design/PaymentResultView.svelte';
+	import type { PaymentConfirmStatus, PaymentView } from '#lib/dedicated/pay/logic/types';
 	import type { AlbumCardGroup } from '#lib/layout/4_category/4-3_album/logic/albumCategory.svelte';
 	import PcAlbumItem from '#lib/layout/4_category/4-3_album/design/PcAlbumItem.svelte';
 	import MbAlbumItem from '#lib/layout/4_category/4-3_album/design/MbAlbumItem.svelte';
 	import PcAlbumSkeleton from '#lib/layout/4_category/4-3_album/design/PcAlbumSkeleton.svelte';
 	import MbAlbumSkeleton from '#lib/layout/4_category/4-3_album/design/MbAlbumSkeleton.svelte';
+	import DistortionWave from "#lib/common/design/rainbow_receipt/DistortionWave.svelte";
+
 
 	function makeCoverDataUrl(bg1: string, bg2: string, accent: string, label: string): string {
 		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
@@ -458,7 +462,26 @@
 		pollAfterMs: 3000
 	});
 	const EMPTY_SEAT_SET = new Set<number>();
+
+	let previewPaymentStatus = $state<PaymentConfirmStatus>('succeeded');
+	let previewPaymentMobile = $state(false);
+	let waveSent = $state(false);
+	let waveButton = $state<HTMLButtonElement | undefined>(undefined);
+	const MOCK_PAYMENT_VIEW: PaymentView = {
+		paymentId: 9012,
+		orderType: 'TICKET',
+		orderRef: 'INDIG-20261130-0015',
+		amount: 264000,
+		status: 'DONE',
+		method: '카드',
+		requestedAt: '2026-11-30T13:15:00',
+		completedAt: '2026-11-30T13:15:04'
+	};
+
+	  let sent = $state(false);
+  let button = $state<HTMLButtonElement>();
 </script>
+
 
 <svelte:head>
 	<title>Album Item Showcase (/test)</title>
@@ -472,6 +495,60 @@
 			<p class="test-clicked">마지막 클릭: <strong>{lastClicked}</strong></p>
 		{/if}
 	</header>
+
+	<!-- 0-0. distortion-waves (rainbow_receipt) 데모 -->
+	<section class="test-section">
+		<div class="queue-preview-bar">
+			<h2 class="section-title">DistortionWave (distortion-waves React Bridge)</h2>
+			<div class="queue-preview-controls">
+				<button
+					type="button"
+					class="preview-pill"
+					class:is-active={waveSent}
+					onclick={() => (waveSent = !waveSent)}
+				>
+					{waveSent ? '되돌리기' : '결제 파동 실행'}
+				</button>
+			</div>
+		</div>
+
+		<div class="wave-demo-wrap">
+			<DistortionWave
+				revealed={waveSent}
+				source={waveButton}
+				type="horizontal"
+				palette="green"
+				style={{ borderRadius: 24, overflow: 'hidden' }}
+			>
+				<div class="wave-card-face is-front">
+					<span class="wave-eyebrow">결제 대기</span>
+					<strong class="wave-title">2026 INDIG 단독 콘서트</strong>
+					<p class="wave-desc">VIP석 2매 · 264,000원</p>
+				</div>
+
+				{#snippet revealedContent()}
+					<div class="wave-card-face is-back">
+						<span class="wave-eyebrow is-done">결제 완료</span>
+						<strong class="wave-title">예매가 확정되었습니다</strong>
+						<p class="wave-desc">주문번호 INDIG-20261130-0015</p>
+					</div>
+				{/snippet}
+
+				{#snippet overlay()}
+					<div class="wave-overlay-bar">
+						<button
+							bind:this={waveButton}
+							type="button"
+							class="wave-action-btn"
+							onclick={() => (waveSent = !waveSent)}
+						>
+							{waveSent ? '다시 확인하기' : '264,000원 결제하기'}
+						</button>
+					</div>
+				{/snippet}
+			</DistortionWave>
+		</div>
+	</section>
 
 	<!-- 0-A. 입장 QR 버튼 & 다이얼로그 프리뷰 -->
 	<section class="test-section">
@@ -598,6 +675,7 @@
 			<BookingMainStep
 				mobile={false}
 				phase="queue"
+				lockDocumentScroll={false}
 				errorMessage={null}
 				concert={MOCK_BOOKING_CONCERT}
 				selectedSession={MOCK_BOOKING_CONCERT.sessions[0]}
@@ -629,6 +707,77 @@
 				onReturnToSeats={() => {}}
 				onGoBack={() => {
 					lastClicked = '[Queue Preview] 공연 상세로 돌아가기';
+				}}
+			/>
+		</div>
+	</section>
+
+	<!-- 0-2. 결제 승인/완료/실패 결과 프리뷰 -->
+	<section class="test-section">
+		<div class="queue-preview-bar">
+			<h2 class="section-title">Payment Result Preview (PaymentResultView)</h2>
+			<div class="queue-preview-controls">
+				<button
+					type="button"
+					class="preview-pill"
+					class:is-active={previewPaymentStatus === 'confirming'}
+					onclick={() => (previewPaymentStatus = 'confirming')}
+				>
+					승인 중
+				</button>
+				<button
+					type="button"
+					class="preview-pill"
+					class:is-active={previewPaymentStatus === 'succeeded'}
+					onclick={() => (previewPaymentStatus = 'succeeded')}
+				>
+					결제 완료
+				</button>
+				<button
+					type="button"
+					class="preview-pill"
+					class:is-active={previewPaymentStatus === 'failed'}
+					onclick={() => (previewPaymentStatus = 'failed')}
+				>
+					결제 실패
+				</button>
+				<button
+					type="button"
+					class="preview-pill"
+					class:is-active={previewPaymentMobile}
+					onclick={() => (previewPaymentMobile = !previewPaymentMobile)}
+				>
+					모바일 뷰
+				</button>
+			</div>
+		</div>
+
+		<div class="payment-preview-frame" class:is-mobile={previewPaymentMobile}>
+			<PaymentResultView
+				mobile={previewPaymentMobile}
+				status={previewPaymentStatus}
+				payment={previewPaymentStatus === 'failed' ? null : MOCK_PAYMENT_VIEW}
+				orderName="2026 INDIG 단독 콘서트 · VIP석 2매"
+				amount={264000}
+				orderRef="INDIG-20261130-0015"
+				errorCode={previewPaymentStatus === 'failed' ? 'PAY_PROCESS_CANCELED' : null}
+				errorMessage={previewPaymentStatus === 'failed'
+					? '사용자에 의해 결제가 취소되었거나 승인에 실패했습니다.'
+					: null}
+				onRetryConfirm={() => {
+					lastClicked = '[Payment Preview] 승인 재시도';
+				}}
+				onGoToOrders={() => {
+					lastClicked = '[Payment Preview] 예매/주문 내역으로 이동';
+				}}
+				onGoToCart={() => {
+					lastClicked = '[Payment Preview] 장바구니로 이동';
+				}}
+				onGoToCheckout={() => {
+					lastClicked = '[Payment Preview] 다시 결제하기';
+				}}
+				onGoHome={() => {
+					lastClicked = '[Payment Preview] 홈으로 이동';
 				}}
 			/>
 		</div>
@@ -777,10 +926,114 @@
 	}
 
 	.queue-preview-frame {
+		position: relative;
+		height: 520px;
 		border: var(--thin-border);
 		border-radius: 18px;
 		background: var(--bg);
 		overflow: hidden;
+		transform: translateZ(0);
+	}
+
+	.queue-preview-frame :global(.booking-overlay) {
+		position: relative;
+		inset: auto;
+		z-index: 1;
+		height: 100%;
+	}
+
+	.payment-preview-frame {
+		position: relative;
+		min-height: 460px;
+		border: var(--thin-border);
+		border-radius: 18px;
+		background: var(--bg);
+		padding: 1.5rem;
+		overflow: hidden;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		transform: translateZ(0);
+	}
+
+	.payment-preview-frame.is-mobile {
+		max-width: 410px;
+		height: 680px;
+		margin: 0 auto;
+		padding: 0;
+	}
+
+	.payment-preview-frame :global(.result-page.is-fullscreen-wave) {
+		position: relative;
+		inset: auto;
+		width: 100%;
+		height: 100%;
+		min-height: 680px;
+	}
+
+	.wave-demo-wrap {
+		display: flex;
+		justify-content: center;
+		padding: 1rem 0;
+	}
+
+	.wave-card-face {
+		min-height: 240px;
+		padding: 2rem 1.75rem 5.25rem;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		gap: 0.45rem;
+		background: var(--surface);
+		color: var(--white);
+	}
+
+	.wave-card-face.is-back {
+		background: var(--surface-1);
+	}
+
+	.wave-eyebrow {
+		font-size: 0.78rem;
+		font-weight: var(--fw-semibold);
+		color: var(--muted);
+	}
+
+	.wave-eyebrow.is-done {
+		color: var(--white-2);
+	}
+
+	.wave-title {
+		font-size: 1.25rem;
+		font-weight: var(--fw-bold);
+	}
+
+	.wave-desc {
+		margin: 0;
+		font-size: 0.9rem;
+		color: var(--muted);
+	}
+
+	.wave-overlay-bar {
+		position: absolute;
+		left: 1.5rem;
+		right: 1.5rem;
+		bottom: 1.25rem;
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	.wave-action-btn {
+		height: 40px;
+		padding: 0 1.15rem;
+		border: none;
+		border-radius: 12px;
+		background: var(--white);
+		color: var(--bg);
+		font: inherit;
+		font-size: 0.86rem;
+		font-weight: var(--fw-bold);
+		cursor: pointer;
 	}
 
 	.qr-preview-stage {

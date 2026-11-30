@@ -15,7 +15,7 @@
 	<nav class="legal-links" aria-label="약관 및 정책">
 		<a href={buildTermsHref('TOS')} data-sveltekit-reset="false">이용약관</a>
 		<span class="legal-dot" aria-hidden="true">·</span>
-		<a href={buildTermsHref('PRIVACY')} data-sveltekit-reset="false">개인정보 처리방침</a>
+		<a href={buildTermsHref('PRIVACY_POLICY')} data-sveltekit-reset="false">개인정보 처리방침</a>
 	</nav>
 	<small class="legal-copy">© INDIG</small>
 </footer>

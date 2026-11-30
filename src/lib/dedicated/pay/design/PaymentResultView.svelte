@@ -1,9 +1,12 @@
 <script lang="ts">
-	import { DistortionWave } from '#lib/common/design/distortion';
+	import DistortionWave from '#lib/common/design/rainbow_receipt/DistortionWave.svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
+	import FdDiv from '#lib/common/design/fluid/FdDiv.svelte';
 	import { createPrimaryCtaSetting } from '#lib/common/design/fluid/ctaPreset';
+	import { FluidSetting } from '#lib/common/type/fluid';
 	import SlidingPrice from '#lib/common/design/SlidingPrice.svelte';
 	import { LoadingSpinner } from '#lib/dedicated/loading';
+	import type { PaymentReceiptRow } from '../logic/paymentResultPage.svelte';
 	import type { PaymentConfirmStatus, PaymentView } from '../logic/types';
 
 	interface Props {
@@ -13,6 +16,7 @@
 		orderName: string;
 		amount: number | null;
 		orderRef: string;
+		receiptRows?: readonly PaymentReceiptRow[];
 		errorCode: string | null;
 		errorMessage: string | null;
 		onRetryConfirm: () => void;
@@ -29,6 +33,7 @@
 		orderName,
 		amount,
 		orderRef,
+		receiptRows,
 		errorCode,
 		errorMessage,
 		onRetryConfirm,
@@ -40,16 +45,80 @@
 
 	const PRIMARY_BTN_SETTING = createPrimaryCtaSetting(360);
 
+	const ICON_BASE_SETTING = new FluidSetting({
+		radius: 999,
+		inset: 3,
+		reach: 14,
+		bulge: 1.4,
+		bulgeWidth: 10,
+		layers: 2,
+		layerGap: 2.8,
+		waveAmp: 1.8,
+		waveLength: 42,
+		spin: 1.1,
+		pauseWhenIdle: false,
+		hoverReactive: false,
+		bulgeReactive: false,
+		clickReactive: false,
+		borderWidth: 0
+	});
+
+	const ICON_LOADING_SETTING = ICON_BASE_SETTING.with({
+		color: 'var(--surface-2)',
+		hoverColor: 'var(--surface-2)',
+		waveColor: 'var(--surface-3)',
+		hoverWaveColor: 'var(--surface-3)',
+		textColor: 'var(--white)'
+	});
+
+	const ICON_SUCCESS_SETTING = ICON_BASE_SETTING.with({
+		color: '#34d17a',
+		hoverColor: '#34d17a',
+		waveColor: '#22c55e',
+		hoverWaveColor: '#22c55e',
+		textColor: '#ffffff'
+	});
+
+	const ICON_FAILED_SETTING = ICON_BASE_SETTING.with({
+		color: '#ff5a5f',
+		hoverColor: '#ff5a5f',
+		waveColor: '#e04348',
+		hoverWaveColor: '#e04348',
+		textColor: '#ffffff'
+	});
+
+	const iconCircleSetting = $derived(
+		status === 'failed'
+			? ICON_FAILED_SETTING
+			: status === 'succeeded'
+				? ICON_SUCCESS_SETTING
+				: ICON_LOADING_SETTING
+	);
+
 	const formattedCompletedAt = $derived.by(() => {
 		const raw = payment?.completedAt || payment?.requestedAt;
 		if (!raw) return '';
 		return raw.replace('T', ' ').slice(0, 16);
 	});
-	const isWaveShell = $derived(status === 'confirming' || status === 'succeeded');
+	const resolvedReceiptRows = $derived.by<PaymentReceiptRow[]>(() => {
+		if (receiptRows && receiptRows.length > 0) return [...receiptRows];
+		const fallback: PaymentReceiptRow[] = [];
+		if (orderRef) fallback.push({ label: '주문 번호', value: orderRef, mono: true });
+		if (payment?.method) fallback.push({ label: '결제 수단', value: payment.method });
+		if (formattedCompletedAt) fallback.push({ label: '결제 일시', value: formattedCompletedAt });
+		if (status === 'succeeded') fallback.push({ label: '결제 상태', value: '승인 완료' });
+		return fallback;
+	});
+	const isWaveShell = $derived(
+		status === 'confirming' || status === 'succeeded' || status === 'failed'
+	);
+	const isWaveRevealed = $derived(status === 'succeeded' || status === 'failed');
+	const wavePalette = $derived(status === 'failed' ? '#ff5a5f' : 'green');
 	const isMobileFullscreenWave = $derived(mobile && isWaveShell);
+	let iconSourceEl = $state<HTMLDivElement | undefined>(undefined);
 </script>
 
-<!-- 결제 후 결과 뷰 (승인 중 -> 완료 WebGL2 DistortionWave 전환 · 모바일은 전체 화면 하단->상단 vertical 파동, 순수 렌더링) -->
+<!-- 결제 후 결과 뷰 (승인 중 -> 완료/실패 rainbow_receipt DistortionWave 전환 · 아이콘 원 기준 horizontal 파동) -->
 <div
 	class="result-page"
 	class:is-mobile={mobile}
@@ -62,91 +131,159 @@
 	>
 		{#if isWaveShell}
 			<DistortionWave
-				revealed={status === 'succeeded'}
-				type={mobile ? 'vertical' : 'center'}
-				palette="colorful"
-				origin={mobile ? { x: 0.5, y: 0.94 } : { x: 0.5, y: 0.18 }}
-				duration={mobile ? 980 : 920}
+				revealed={isWaveRevealed}
+				source={iconSourceEl}
+				type="horizontal"
+				palette={wavePalette}
+				style={isMobileFullscreenWave
+					? { width: '100%', height: '100%', borderRadius: 0, overflow: 'hidden' }
+					: { width: '100%', borderRadius: 24, overflow: 'hidden' }}
 			>
 				{#snippet children()}
 					<div class="wave-face is-confirming" class:is-fullscreen={isMobileFullscreenWave}>
-						<div class="wave-face-inner">
-							<div class="result-icon is-loading" role="status" aria-live="polite">
-								<LoadingSpinner size={30} />
+						<div class="wave-face-inner is-confirming-inner">
+							<div class="confirming-center">
+								<h1 class="result-title">결제를 승인하고 있습니다</h1>
+								<p class="result-desc">잠시만 기다려 주세요. 창을 닫지 마세요.</p>
 							</div>
-							<h1 class="result-title">결제를 승인하고 있습니다</h1>
-							<p class="result-desc">잠시만 기다려 주세요. 창을 닫지 마세요.</p>
 						</div>
 					</div>
 				{/snippet}
 
 				{#snippet revealedContent()}
-					<div class="wave-face is-succeeded" class:is-fullscreen={isMobileFullscreenWave}>
-						<div class="wave-face-inner">
-							<div class="result-icon is-success" aria-hidden="true">
-								<svg
-									width="30"
-									height="30"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2.4"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-								>
-									<path d="M20 6 9 17l-5-5" />
-								</svg>
-							</div>
-							<h1 class="result-title">결제가 완료되었습니다</h1>
-							{#if orderName}
-								<p class="result-desc">{orderName}</p>
-							{/if}
-
-							<dl class="receipt-list">
-								{#if orderRef}
-									<div class="receipt-row">
-										<dt>주문 번호</dt>
-										<dd class="is-mono">{orderRef}</dd>
-									</div>
-								{/if}
-								{#if payment?.method}
-									<div class="receipt-row">
-										<dt>결제 수단</dt>
-										<dd>{payment.method}</dd>
-									</div>
-								{/if}
-								{#if formattedCompletedAt}
-									<div class="receipt-row">
-										<dt>결제 일시</dt>
-										<dd>{formattedCompletedAt}</dd>
-									</div>
-								{/if}
-								{#if amount !== null}
-									<div class="receipt-row is-total">
-										<dt>결제 금액</dt>
-										<dd><SlidingPrice value={amount} /></dd>
-									</div>
-								{/if}
-							</dl>
-
-							<div class="result-actions">
-								<div class="primary-btn-wrap">
-									<FdButton
-										setting={PRIMARY_BTN_SETTING}
-										fullWidth
-										class="result-primary-fd-btn"
-										onclick={onGoToOrders}
-									>
-										주문 내역 확인
-									</FdButton>
+					<div
+						class="wave-face"
+						class:is-succeeded={status === 'succeeded'}
+						class:is-failed={status === 'failed'}
+						class:is-fullscreen={isMobileFullscreenWave}
+					>
+						<div class="wave-face-inner is-result-inner">
+							{#if status === 'failed'}
+								<div class="result-head">
+									<h1 class="result-title">결제를 완료하지 못했습니다</h1>
 								</div>
-								<button type="button" class="secondary-btn" onclick={onGoHome}>홈으로 돌아가기</button>
-							</div>
+
+								<div class="result-middle">
+									<p class="result-desc is-centered">
+										{errorMessage || '결제 처리 중 문제가 발생했습니다.'}
+									</p>
+									{#if errorCode}
+										<p class="result-code">오류 코드: {errorCode}</p>
+									{/if}
+								</div>
+
+								<div class="result-bottom">
+									<div class="result-actions">
+										<div class="primary-btn-wrap">
+											<FdButton
+												setting={PRIMARY_BTN_SETTING}
+												fullWidth
+												class="result-primary-fd-btn"
+												onclick={onGoToCheckout}
+											>
+												다시 결제하기
+											</FdButton>
+										</div>
+										<button type="button" class="secondary-btn" onclick={onGoToCart}>
+											장바구니로 이동
+										</button>
+									</div>
+								</div>
+							{:else}
+								<div class="result-head">
+									<h1 class="result-title">결제가 완료되었습니다</h1>
+									{#if orderName}
+										<p class="result-desc">{orderName}</p>
+									{/if}
+								</div>
+
+								<div class="result-middle">
+									<dl class="receipt-list">
+										{#each resolvedReceiptRows as row (row.label)}
+											<div class="receipt-row">
+												<dt>{row.label}</dt>
+												<dd class:is-mono={row.mono}>{row.value}</dd>
+											</div>
+										{/each}
+									</dl>
+								</div>
+
+								<div class="result-bottom">
+									{#if amount !== null}
+										<div class="receipt-total-bar">
+											<span class="total-label">결제 금액</span>
+											<strong class="total-value"><SlidingPrice value={amount} /></strong>
+										</div>
+									{/if}
+
+									<div class="result-actions">
+										<div class="primary-btn-wrap">
+											<FdButton
+												setting={PRIMARY_BTN_SETTING}
+												fullWidth
+												class="result-primary-fd-btn"
+												onclick={onGoToOrders}
+											>
+												주문 내역 확인
+											</FdButton>
+										</div>
+										<button type="button" class="secondary-btn" onclick={onGoHome}>
+											홈으로 돌아가기
+										</button>
+									</div>
+								</div>
+							{/if}
 						</div>
 					</div>
 				{/snippet}
+
+				{#snippet overlay()}
+					<div
+						class="wave-icon-overlay"
+						class:is-fullscreen={isMobileFullscreenWave}
+						aria-hidden="true"
+					>
+						<FdDiv
+							bind:wrapEl={iconSourceEl}
+							setting={iconCircleSetting}
+							class="wave-icon-fd"
+							bodyClass="wave-icon-body"
+						>
+							<div class="wave-icon-slot">
+								<svg
+									class="morph-status-svg"
+									class:is-loading={status === 'confirming'}
+									class:is-success={status === 'succeeded'}
+									class:is-failed={status === 'failed'}
+									viewBox="0 0 36 36"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2.6"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								>
+									<!-- 회전하는 로딩 아크 -->
+									<g class="spinner-rotator">
+										<circle class="spinner-arc" cx="18" cy="18" r="10.5" pathLength="100" />
+									</g>
+
+									<!-- 완료 체크 선 -->
+									<path
+										class="check-stroke"
+										d="M10.5 18.5 15.5 23.5 25.5 13"
+										pathLength="100"
+									/>
+
+									<!-- 실패 X 선 -->
+									<path class="x-stroke is-a" d="M12 12 24 24" pathLength="100" />
+									<path class="x-stroke is-b" d="M24 12 12 24" pathLength="100" />
+								</svg>
+							</div>
+						</FdDiv>
+					</div>
+				{/snippet}
 			</DistortionWave>
-		{:else if status === 'pending'}
+		{:else}
 			<div class="result-icon is-pending" aria-hidden="true">
 				<LoadingSpinner size={26} />
 			</div>
@@ -165,41 +302,6 @@
 					</FdButton>
 				</div>
 				<button type="button" class="secondary-btn" onclick={onGoToOrders}>주문 내역 보기</button>
-			</div>
-		{:else}
-			<div class="result-icon is-failed" aria-hidden="true">
-				<svg
-					width="28"
-					height="28"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2.2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M18 6 6 18" />
-					<path d="m6 6 12 12" />
-				</svg>
-			</div>
-			<h1 class="result-title">결제를 완료하지 못했습니다</h1>
-			<p class="result-desc">{errorMessage || '결제 처리 중 문제가 발생했습니다.'}</p>
-			{#if errorCode}
-				<p class="result-code">오류 코드: {errorCode}</p>
-			{/if}
-
-			<div class="result-actions">
-				<div class="primary-btn-wrap">
-					<FdButton
-						setting={PRIMARY_BTN_SETTING}
-						fullWidth
-						class="result-primary-fd-btn"
-						onclick={onGoToCheckout}
-					>
-						다시 결제하기
-					</FdButton>
-				</div>
-				<button type="button" class="secondary-btn" onclick={onGoToCart}>장바구니로 이동</button>
 			</div>
 		{/if}
 	</div>
@@ -272,34 +374,220 @@
 
 	.wave-face {
 		width: 100%;
+		min-height: 570px;
 		padding: 2.25rem 1.75rem;
 		background: var(--surface-dim);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
+		justify-content: flex-start;
 		text-align: center;
 		box-sizing: border-box;
 	}
 
 	.wave-face.is-fullscreen {
+		height: 100%;
 		min-height: 100%;
 		background: var(--bg);
-		padding: calc(2rem + env(safe-area-inset-top, 0px)) var(--content-padding-x-mobile)
-			calc(2.5rem + env(safe-area-inset-bottom, 0px));
+		padding: calc(var(--mb-detail-top-offset, 60px) + 3.25rem + env(safe-area-inset-top, 0px))
+			var(--content-padding-x-mobile) calc(2rem + env(safe-area-inset-bottom, 0px));
 	}
 
 	.wave-face-inner {
+		flex: 1;
 		width: 100%;
 		max-width: 400px;
+		padding-top: calc(64px + 1.25rem);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		text-align: center;
 	}
 
-	.wave-face.is-confirming {
-		min-height: 100%;
+	.wave-face-inner.is-confirming-inner {
+		padding-top: 0;
+		justify-content: center;
+	}
+
+	.wave-face.is-fullscreen .wave-face-inner.is-confirming-inner {
+		justify-content: flex-start;
+		padding-top: calc(68px + 1.25rem);
+	}
+
+	.confirming-center {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		text-align: center;
+		padding-top: 2rem;
+	}
+
+	.wave-face.is-fullscreen .confirming-center {
+		padding-top: 0;
+	}
+
+	.result-head {
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		flex-shrink: 0;
+	}
+
+	.result-middle {
+		flex: 1;
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem 0;
+	}
+
+	.wave-face.is-fullscreen .result-middle {
+		flex: 0 0 auto;
+		justify-content: flex-start;
+		padding: 1.5rem 0 1rem;
+	}
+
+	.result-bottom {
+		width: 100%;
+		margin-top: auto;
+		display: flex;
+		flex-direction: column;
+		gap: 0.9rem;
+		flex-shrink: 0;
+	}
+
+	.wave-icon-overlay {
+		position: absolute;
+		top: 2.25rem;
+		left: 50%;
+		transform: translateX(-50%);
+		pointer-events: none;
+	}
+
+	.wave-icon-overlay.is-fullscreen {
+		top: calc(var(--mb-detail-top-offset, 60px) + 3.25rem + env(safe-area-inset-top, 0px));
+	}
+
+	.wave-icon-overlay :global(.fd-wrap.wave-icon-fd) {
+		width: 68px;
+		height: 68px;
+	}
+
+	.wave-icon-overlay :global(.fd-body.wave-icon-body) {
+		width: 68px;
+		height: 68px;
+		padding: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.wave-icon-slot {
+		width: 100%;
+		height: 100%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.morph-status-svg {
+		width: 34px;
+		height: 34px;
+		overflow: visible;
+	}
+
+	.spinner-rotator {
+		transform-origin: 18px 18px;
+		animation: status-spin 0.9s linear infinite;
+	}
+
+	.spinner-arc {
+		fill: none;
+		stroke: currentColor;
+		stroke-dasharray: 28 72;
+		stroke-dashoffset: 0;
+		transform-origin: 18px 18px;
+		animation: status-arc-dash 1.35s ease-in-out infinite;
+		transition:
+			stroke-dasharray 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.22s ease,
+			transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.morph-status-svg:not(.is-loading) .spinner-arc {
+		stroke-dasharray: 0 100;
+		opacity: 0;
+		transform: scale(0.72) rotate(90deg);
+	}
+
+	.check-stroke,
+	.x-stroke {
+		stroke-dasharray: 100;
+		stroke-dashoffset: 100;
+		opacity: 0;
+		transform-origin: 18px 18px;
+		transform: scale(0.84);
+		transition:
+			stroke-dashoffset 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.16s ease,
+			transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+
+	.morph-status-svg.is-success .check-stroke {
+		stroke-dashoffset: 0;
+		opacity: 1;
+		transform: scale(1);
+		transition-delay: 0.12s;
+	}
+
+	.morph-status-svg.is-failed .x-stroke.is-a {
+		stroke-dashoffset: 0;
+		opacity: 1;
+		transform: scale(1);
+		transition-delay: 0.1s;
+	}
+
+	.morph-status-svg.is-failed .x-stroke.is-b {
+		stroke-dashoffset: 0;
+		opacity: 1;
+		transform: scale(1);
+		transition-delay: 0.18s;
+	}
+
+	@keyframes status-spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	@keyframes status-arc-dash {
+		0% {
+			stroke-dasharray: 12 88;
+			stroke-dashoffset: 0;
+		}
+		50% {
+			stroke-dasharray: 52 48;
+			stroke-dashoffset: -22;
+		}
+		100% {
+			stroke-dasharray: 12 88;
+			stroke-dashoffset: -100;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.spinner-rotator,
+		.spinner-arc {
+			animation: none;
+		}
+		.spinner-arc,
+		.check-stroke,
+		.x-stroke {
+			transition: none;
+		}
 	}
 
 	.result-icon {
@@ -312,11 +600,6 @@
 		align-items: center;
 		justify-content: center;
 		margin-bottom: 1.25rem;
-	}
-
-	.result-icon.is-success {
-		background: var(--white-2);
-		color: var(--bg);
 	}
 
 	.result-title {
@@ -335,6 +618,10 @@
 		word-break: keep-all;
 	}
 
+	.result-desc.is-centered {
+		margin-top: 0;
+	}
+
 	.result-code {
 		margin: 0.4rem 0 0;
 		font-size: 0.78rem;
@@ -345,12 +632,13 @@
 
 	.receipt-list {
 		width: 100%;
-		margin: 1.75rem 0 0;
-		padding: 1.15rem 0 0;
+		margin: 0;
+		padding: 1.1rem 0;
 		border-top: var(--thin-border);
+		border-bottom: var(--thin-border);
 		display: flex;
 		flex-direction: column;
-		gap: 0.7rem;
+		gap: 0.72rem;
 		text-align: left;
 	}
 
@@ -369,9 +657,11 @@
 
 	.receipt-row dd {
 		margin: 0;
+		min-width: 0;
 		color: var(--fg);
 		font-weight: var(--fw-medium);
 		text-align: right;
+		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
@@ -381,23 +671,38 @@
 		font-size: 0.82rem;
 	}
 
-	.receipt-row.is-total {
-		margin-top: 0.35rem;
-		padding-top: 0.85rem;
-		border-top: var(--thin-border);
+	.receipt-total-bar {
+		width: 100%;
+		padding: 0.2rem 0.1rem 0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
 	}
 
-	.receipt-row.is-total dt {
-		color: var(--white-2);
+	.total-label {
+		font-size: 0.92rem;
 		font-weight: var(--fw-semibold);
+		color: var(--white-2);
+	}
+
+	.total-value {
+		font-size: 1.08rem;
+		font-weight: var(--fw-bold);
+		color: var(--white);
 	}
 
 	.result-actions {
 		width: 100%;
-		margin-top: 1.75rem;
-		display: flex;
-		flex-direction: column;
+		margin-top: 0;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: center;
 		gap: 0.65rem;
+	}
+
+	.primary-btn-wrap {
+		min-width: 0;
 	}
 
 	.primary-btn-wrap :global(.fd-wrap) {
@@ -408,13 +713,14 @@
 	.primary-btn-wrap :global(.fd-btn.result-primary-fd-btn) {
 		width: 100%;
 		height: 48px;
-		font-size: 0.94rem;
+		font-size: 0.92rem;
 		font-weight: var(--fw-bold);
 	}
 
 	.secondary-btn {
 		width: 100%;
-		height: 46px;
+		min-width: 0;
+		height: 48px;
 		border: none;
 		border-radius: 14px;
 		background: var(--surface-1);
@@ -422,6 +728,7 @@
 		font: inherit;
 		font-size: 0.9rem;
 		font-weight: var(--fw-semibold);
+		white-space: nowrap;
 		cursor: pointer;
 		transition: background-color 0.16s ease;
 	}

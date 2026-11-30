@@ -43,6 +43,7 @@
 		isWidgetReady: boolean;
 		widgetError: string | null;
 		isRequestingPayment: boolean;
+		lockDocumentScroll?: boolean;
 		onSelectFloor: (floorId: string) => void;
 		onChangeSession: (sessionId: number) => void;
 		onToggleSeat: (seat: SelectedSeatItem) => void;
@@ -78,6 +79,7 @@
 		isWidgetReady,
 		widgetError,
 		isRequestingPayment,
+		lockDocumentScroll = true,
 		onSelectFloor,
 		onChangeSession,
 		onToggleSeat,
@@ -196,7 +198,7 @@
 		if (typeof window !== 'undefined') {
 			reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 		}
-		if (typeof document === 'undefined') return;
+		if (!lockDocumentScroll || typeof document === 'undefined') return;
 		const html = document.documentElement;
 		html.classList.add('no-scrollbar-gutter');
 		return () => {

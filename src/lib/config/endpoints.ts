@@ -12,6 +12,7 @@ export const AUTH_API = {
 export const MEMBER_API = {
 	me: '/api/members/me',
 	terms: '/api/members/terms',
+	termsByCode: (code: string) => `/api/members/terms/${encodeURIComponent(code)}`,
 	agreements: '/api/members/me/agreements',
 	marketingAgreement: '/api/members/me/agreements/marketing',
 	addresses: '/api/members/me/addresses',

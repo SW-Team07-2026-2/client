@@ -40,6 +40,8 @@ export class ArtistDetailController {
 	errorMessage = $state<string | null>(null);
 	following = $state(false);
 	followLoading = $state(false);
+	/** 현재 사용자 제외 기준 팔로워 수 (ArtistFollowButton에 전달) */
+	otherFollowerCount = $state(0);
 	accentColor = $state<string>('');
 
 	artistConcerts = $state<CatalogConcert[]>([]);
@@ -55,6 +57,16 @@ export class ArtistDetailController {
 
 	private currentId: number | null = null;
 	private loadToken = 0;
+	private serverFollowerCount: number | null = null;
+	private serverFollowing: boolean | null = null;
+
+	private syncOtherFollowerCount(): void {
+		if (this.serverFollowerCount === null) return;
+		const isFollowingAtFetch = this.serverFollowing ?? this.following;
+		this.otherFollowerCount = isFollowingAtFetch
+			? Math.max(0, this.serverFollowerCount - 1)
+			: this.serverFollowerCount;
+	}
 
 	/** artistId 변경 시 캐시 즉시 반영 후 상세·팔로우·관련 레일 비동기 동기화 */
 	load = (artistId: number): void => {
@@ -79,6 +91,11 @@ export class ArtistDetailController {
 
 		const cachedFollow = artistDetailState.getFollowing(artistId);
 		this.following = cachedFollow ?? false;
+		this.serverFollowing = cachedFollow ?? null;
+		this.serverFollowerCount =
+			typeof cached?.artist?.followerCount === 'number' ? cached.artist.followerCount : null;
+		this.otherFollowerCount = 0;
+		this.syncOtherFollowerCount();
 
 		const token = ++this.loadToken;
 		void this.fetchDetail(artistId, token);
@@ -200,6 +217,10 @@ export class ArtistDetailController {
 			if (token !== this.loadToken || !dto) return;
 			const mapped = mapArtistDetail(dto);
 			this.artist = mapped;
+			if (typeof mapped.followerCount === 'number') {
+				this.serverFollowerCount = mapped.followerCount;
+				this.syncOtherFollowerCount();
+			}
 			artistDetailState.cacheArtist(mapped, this.accentColor);
 			void this.syncArtistAlbums(artistId, mapped.physicalAlbums, token);
 			if (this.artistGoods.length === 0 && mapped.goods && mapped.goods.length > 0) {
@@ -227,6 +248,8 @@ export class ArtistDetailController {
 			const res = await api<{ following: boolean }>(MEMBER_API.follow(artistId));
 			if (token !== this.loadToken || typeof res?.following !== 'boolean') return;
 			this.following = res.following;
+			this.serverFollowing = res.following;
+			this.syncOtherFollowerCount();
 			artistDetailState.setFollowing(artistId, res.following);
 		} catch {
 			// 팔로우 여부 조회 실패 시 기존 상태 유지

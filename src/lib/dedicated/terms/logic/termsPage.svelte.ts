@@ -1,13 +1,21 @@
 import { goto } from '$app/navigation';
-import { fetchTermsList, type TermsCode, type TermsItem } from '#lib/auth';
+import { api, fetchTermsList, type TermsCode, type TermsItem } from '#lib/auth';
+import { MEMBER_API } from '#lib/config/endpoints';
 import { buildTermsHref } from '#lib/config/routes';
 
 /** 약관 탭 노출 순서 (서버 응답에 없는 코드는 제외) */
-export const TERMS_TAB_ORDER: readonly TermsCode[] = ['TOS', 'PRIVACY', 'MARKETING', 'AGE14'];
+export const TERMS_TAB_ORDER: readonly TermsCode[] = [
+	'TOS',
+	'PRIVACY_POLICY',
+	'PRIVACY',
+	'MARKETING',
+	'AGE14'
+];
 
 /** 약관 탭 짧은 라벨 (서버 title은 '~ 동의' 형태라 열람용으로 축약) */
 export const TERMS_TAB_LABELS: Partial<Record<TermsCode, string>> = {
 	TOS: '이용약관',
+	PRIVACY_POLICY: '개인정보 처리방침',
 	PRIVACY: '개인정보 수집·이용',
 	MARKETING: '마케팅 수신',
 	AGE14: '만 14세 확인'
@@ -15,9 +23,18 @@ export const TERMS_TAB_LABELS: Partial<Record<TermsCode, string>> = {
 
 export const DEFAULT_TERMS_CODE: TermsCode = 'TOS';
 
+interface TermsByCodeResponse {
+	termsId?: number;
+	code?: TermsCode;
+	version?: string;
+	title?: string;
+	content?: string;
+	required?: boolean;
+}
+
 /**
- * 약관 전문 열람 페이지 컨트롤러 (비로그인 공개: GET /api/members/terms)
- * - 4종 약관 전문 로드, URL(`?code=`) 기준 활성 탭 동기화
+ * 약관 전문 열람 페이지 컨트롤러 (비로그인 공개: GET /api/members/terms + /api/members/terms/PRIVACY_POLICY)
+ * - 약관 전문 및 법정 개인정보 처리방침 로드, URL(`?code=`) 기준 활성 탭 동기화
  */
 export class TermsPageController {
 	terms = $state<TermsItem[]>([]);
@@ -52,7 +69,26 @@ export class TermsPageController {
 		this.isLoading = true;
 		this.errorMessage = null;
 		try {
-			this.terms = await fetchTermsList();
+			const [list, privacyPolicy] = await Promise.all([
+				fetchTermsList(),
+				api<TermsByCodeResponse>(MEMBER_API.termsByCode('PRIVACY_POLICY')).catch(() => null)
+			]);
+			const merged = [...list];
+			if (
+				privacyPolicy &&
+				typeof privacyPolicy.content === 'string' &&
+				!merged.some((t) => t.code === 'PRIVACY_POLICY')
+			) {
+				merged.push({
+					termsId: typeof privacyPolicy.termsId === 'number' ? privacyPolicy.termsId : -1,
+					code: 'PRIVACY_POLICY',
+					version: privacyPolicy.version?.trim() || '',
+					title: privacyPolicy.title?.trim() || '개인정보 처리방침',
+					content: privacyPolicy.content,
+					required: Boolean(privacyPolicy.required)
+				});
+			}
+			this.terms = merged;
 		} catch (err) {
 			console.error('Failed to load terms:', err);
 			this.errorMessage = '약관 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';

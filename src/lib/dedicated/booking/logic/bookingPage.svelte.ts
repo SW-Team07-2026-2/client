@@ -3,6 +3,7 @@ import { api, auth } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { goBackOrFallback } from '#lib/common/logic';
 import { toast } from '#lib/common/logic/toast.svelte';
+import { CONCERT_API } from '#lib/config/endpoints';
 import { TOSS_CLIENT_KEY } from '#lib/config/pay';
 import {
 	buildBookingPayHref,
@@ -15,7 +16,11 @@ import {
 	loadTossPaymentsSdk,
 	type TossPaymentWidgets
 } from '#lib/dedicated/pay/logic/tossSdk';
-import { saveBookingPaymentDraft } from './bookingDraft';
+import {
+	clearBookingPaymentDraft,
+	loadBookingPaymentDraft,
+	saveBookingPaymentDraft
+} from './bookingDraft';
 import type {
 	BookingConcertMeta,
 	BookingCreatedDto,
@@ -39,6 +44,32 @@ interface RawConcertDetailDto {
 		id: number;
 		startsAt?: string | null;
 		saleStatus?: string | null;
+	}> | null;
+}
+
+interface MyBookingsPageDto {
+	items?: Array<{
+		bookingId?: number;
+		concertId?: number;
+		sessionId?: number | null;
+		status?: string | null;
+	}> | null;
+}
+
+interface ResumableBookingDetailDto {
+	bookingId: number;
+	status: string;
+	totalPrice?: number | null;
+	pgOrderId?: string | null;
+	expiresAt?: string | null;
+	expiresIn?: number | null;
+	seats?: Array<{
+		id?: number;
+		floor?: string | null;
+		section?: string | null;
+		row?: string | number | null;
+		number?: string | number | null;
+		price?: number | null;
 	}> | null;
 }
 
@@ -137,6 +168,7 @@ export class BookingPageController {
 	private destroyed = false;
 	private allowLeave = false;
 	private isConfirmingLeave = false;
+	private releasedOnLeave = false;
 
 	get selectedSession(): ConcertBookingSession | null {
 		if (!this.concert) return null;
@@ -207,7 +239,8 @@ export class BookingPageController {
 								await this.loadSeatMap(false);
 							}
 						},
-						onCancel: () => {
+						onCancel: async () => {
+							await this.releaseSessionOnLeave();
 							this.allowLeave = true;
 							const fallback = this.concertId !== null ? `/concert/${this.concertId}` : '/concert';
 							goBackOrFallback(fallback);
@@ -224,8 +257,13 @@ export class BookingPageController {
 		return this.entryToken ? { 'X-Entry-Token': this.entryToken } : undefined;
 	}
 
-	initialize = async (concertId: number, initialSessionId: number | null): Promise<void> => {
+	initialize = async (
+		concertId: number,
+		initialSessionId: number | null,
+		resumeBookingId: number | null = null
+	): Promise<void> => {
 		this.destroyed = false;
+		this.releasedOnLeave = false;
 		this.concertId = concertId;
 		this.phase = 'loading';
 		this.errorMessage = null;
@@ -235,6 +273,7 @@ export class BookingPageController {
 		this.queueStatus = null;
 
 		if (
+			resumeBookingId === null &&
 			typeof window !== 'undefined' &&
 			window.location.pathname.startsWith('/booking/pay/')
 		) {
@@ -244,21 +283,37 @@ export class BookingPageController {
 		}
 
 		try {
-			const dto = await api<RawConcertDetailDto>(`/api/concerts/${concertId}`);
+			const [dto, myBookingsPage] = await Promise.all([
+				api<RawConcertDetailDto>(CONCERT_API.detail(concertId)),
+				auth.isLoggedIn
+					? api<MyBookingsPageDto>(`${CONCERT_API.bookings}?size=50`).catch(() => null)
+					: Promise.resolve(null)
+			]);
 			if (this.destroyed || !dto) return;
+
+			const confirmedForConcert = (myBookingsPage?.items ?? []).filter(
+				(b) => b.concertId === concertId && b.status === 'CONFIRMED'
+			);
+			const bookedSessionIds = new Set<number>();
+			for (const b of confirmedForConcert) {
+				if (typeof b.sessionId === 'number' && b.sessionId > 0) {
+					bookedSessionIds.add(b.sessionId);
+				}
+			}
 
 			const sessions: ConcertBookingSession[] = Array.isArray(dto.sessions)
 				? dto.sessions
-					.filter((s) => typeof s?.id === 'number')
-					.map((s) => {
-						const st = s.saleStatus?.trim().toUpperCase() ?? '';
-						return {
-							id: s.id,
-							startsAt: s.startsAt ?? dto.startsAt ?? '',
-							saleStatus: st,
-							isClosed: st === 'CLOSED'
-						};
-					})
+						.filter((s) => typeof s?.id === 'number')
+						.map((s) => {
+							const st = s.saleStatus?.trim().toUpperCase() ?? '';
+							return {
+								id: s.id,
+								startsAt: s.startsAt ?? dto.startsAt ?? '',
+								saleStatus: st,
+								isClosed: st === 'CLOSED',
+								isBooked: bookedSessionIds.has(s.id)
+							};
+						})
 				: [];
 
 			this.concert = {
@@ -276,20 +331,50 @@ export class BookingPageController {
 				sessions
 			};
 
-			// 회차 선택 결정 (쿼리 파라미터 우선 -> 첫 오픈 회차)
+			// 결제 거절 후 기존 PENDING 선점으로 재결제 복귀 (QA 2-5)
+			if (resumeBookingId !== null) {
+				const resumed = await this.tryResumePendingBooking(resumeBookingId, initialSessionId);
+				if (resumed || this.destroyed) return;
+				if (
+					typeof window !== 'undefined' &&
+					window.location.pathname.startsWith('/booking/pay/')
+				) {
+					void goto(buildBookingSeatHref(concertId, initialSessionId), {
+						replaceState: true
+					});
+				}
+			}
+
+			// 회차 선택 결정 (이미 예매한 회차 차단 · 쿼리 파라미터 우선 -> 첫 예매 가능 회차)
 			if (sessions.length > 0) {
+				if (initialSessionId !== null) {
+					const requestedExact = sessions.find((s) => s.id === initialSessionId);
+					if (requestedExact?.isBooked) {
+						this.phase = 'error';
+						this.errorMessage = '이미 예매한 회차입니다. 마이페이지 예매 내역에서 확인해 주세요.';
+						return;
+					}
+				}
 				const requested =
 					initialSessionId !== null
-						? sessions.find((s) => s.id === initialSessionId && !s.isClosed)
+						? sessions.find((s) => s.id === initialSessionId && !s.isClosed && !s.isBooked)
 						: null;
-				const firstOpen = sessions.find((s) => !s.isClosed) ?? null;
+				const firstOpen = sessions.find((s) => !s.isClosed && !s.isBooked) ?? null;
 				this.selectedSessionId = requested?.id ?? firstOpen?.id ?? null;
 				if (this.selectedSessionId === null) {
+					const hasAnyBooked = sessions.some((s) => s.isBooked);
 					this.phase = 'error';
-					this.errorMessage = '예매 가능한 회차가 없습니다.';
+					this.errorMessage = hasAnyBooked
+						? '이미 예매한 회차입니다. 마이페이지 예매 내역에서 확인해 주세요.'
+						: '예매 가능한 회차가 없습니다.';
 					return;
 				}
 			} else {
+				if (confirmedForConcert.length > 0) {
+					this.phase = 'error';
+					this.errorMessage = '이미 예매한 공연입니다. 마이페이지 예매 내역에서 확인해 주세요.';
+					return;
+				}
 				this.selectedSessionId = initialSessionId;
 			}
 
@@ -303,6 +388,83 @@ export class BookingPageController {
 			console.error('Failed to initialize concert booking:', err);
 			this.phase = 'error';
 			this.errorMessage = '공연 정보를 불러오지 못했습니다.';
+		}
+	};
+
+	private tryResumePendingBooking = async (
+		bookingId: number,
+		initialSessionId: number | null
+	): Promise<boolean> => {
+		try {
+			const draft = loadBookingPaymentDraft();
+			const detail = await api<ResumableBookingDetailDto>(CONCERT_API.booking(bookingId));
+			if (this.destroyed) return false;
+
+			if (!detail || detail.status !== 'PENDING') {
+				clearBookingPaymentDraft();
+				toast.info('좌석 선점이 만료되었습니다. 좌석을 다시 선택해 주세요.');
+				return false;
+			}
+
+			const pgOrderId =
+				(draft && draft.bookingId === bookingId && draft.pgOrderId) ||
+				detail.pgOrderId ||
+				'';
+			if (!pgOrderId) {
+				clearBookingPaymentDraft();
+				return false;
+			}
+
+			const amount =
+				typeof detail.totalPrice === 'number' && detail.totalPrice > 0
+					? detail.totalPrice
+					: (draft?.amount ?? 0);
+
+			this.selectedSessionId =
+				initialSessionId ??
+				(draft && draft.bookingId === bookingId ? draft.sessionId : null) ??
+				this.concert?.sessions[0]?.id ??
+				null;
+
+			if (Array.isArray(detail.seats) && detail.seats.length > 0) {
+				this.selectedSeats = detail.seats.map((s, idx) => ({
+					id: typeof s.id === 'number' ? s.id : idx + 1,
+					floorName: String(s.floor ?? '').trim(),
+					sectionName: String(s.section ?? '').trim(),
+					row: s.row ?? '',
+					number: s.number ?? '',
+					price: typeof s.price === 'number' ? s.price : 0
+				}));
+			}
+
+			this.pendingBooking = {
+				bookingId,
+				amount,
+				pgOrderId,
+				status: 'PENDING',
+				expiresAt: detail.expiresAt ?? null,
+				expiresIn: detail.expiresIn ?? null
+			};
+
+			let remain = typeof detail.expiresIn === 'number' && detail.expiresIn > 0
+				? detail.expiresIn
+				: null;
+			if (remain === null && detail.expiresAt) {
+				const diffSec = Math.floor((Date.parse(detail.expiresAt) - Date.now()) / 1000);
+				if (Number.isFinite(diffSec) && diffSec > 0) {
+					remain = diffSec;
+				}
+			}
+			this.startCountdown(remain ?? 300);
+
+			this.phase = 'payment';
+			this.widgetError = null;
+			this.isWidgetReady = false;
+			return true;
+		} catch {
+			clearBookingPaymentDraft();
+			toast.info('기존 선점 정보를 확인하지 못했습니다. 좌석을 다시 선택해 주세요.');
+			return false;
 		}
 	};
 
@@ -501,7 +663,7 @@ export class BookingPageController {
 	changeSession = async (sessionId: number): Promise<void> => {
 		if (this.selectedSessionId === sessionId) return;
 		const target = this.concert?.sessions.find((s) => s.id === sessionId);
-		if (target?.isClosed) return;
+		if (target?.isClosed || target?.isBooked) return;
 
 		if (this.selectedSeats.length > 0) {
 			const confirmed = await alertDialog.confirm({
@@ -771,8 +933,10 @@ export class BookingPageController {
 			});
 
 			const origin = window.location.origin;
-			const successUrl = `${origin}${PAYMENT_SUCCESS_ROUTE_PATH}?flow=ticket&bookingId=${this.pendingBooking.bookingId}`;
-			const failUrl = `${origin}${PAYMENT_FAIL_ROUTE_PATH}?flow=ticket&bookingId=${this.pendingBooking.bookingId}&concertId=${this.concert.id}`;
+			const sessionParam =
+				this.selectedSessionId !== null ? `&sessionId=${this.selectedSessionId}` : '';
+			const successUrl = `${origin}${PAYMENT_SUCCESS_ROUTE_PATH}?flow=ticket&bookingId=${this.pendingBooking.bookingId}&concertId=${this.concert.id}${sessionParam}`;
+			const failUrl = `${origin}${PAYMENT_FAIL_ROUTE_PATH}?flow=ticket&bookingId=${this.pendingBooking.bookingId}&concertId=${this.concert.id}${sessionParam}`;
 
 			await this.widgets.requestPayment({
 				orderId: this.pendingBooking.pgOrderId,
@@ -849,6 +1013,33 @@ export class BookingPageController {
 		}
 	};
 
+	private releaseSessionOnLeave = async (): Promise<void> => {
+		if (this.releasedOnLeave) return;
+		this.releasedOnLeave = true;
+
+		const bookingId = this.pendingBooking?.bookingId;
+		this.pendingBooking = null;
+
+		const tasks: Promise<unknown>[] = [];
+		if (typeof bookingId === 'number') {
+			tasks.push(
+				api(CONCERT_API.bookingCancel(bookingId), { method: 'POST' }).catch(() => {})
+			);
+		}
+		if (
+			this.concertId !== null &&
+			(this.concert?.queueEnabled || this.entryToken !== null || this.phase === 'queue')
+		) {
+			this.entryToken = null;
+			tasks.push(
+				api(CONCERT_API.queue(this.concertId), { method: 'DELETE' }).catch(() => {})
+			);
+		}
+		if (tasks.length > 0) {
+			await Promise.allSettled(tasks);
+		}
+	};
+
 	goBackToConcert = async (): Promise<void> => {
 		if (this.phase === 'payment') {
 			await this.returnToSeats(true);
@@ -858,6 +1049,7 @@ export class BookingPageController {
 			const confirmed = await this.confirmLeave();
 			if (!confirmed) return;
 		}
+		await this.releaseSessionOnLeave();
 		this.allowLeave = true;
 		const fallback = this.concertId !== null ? `/concert/${this.concertId}` : '/concert';
 		goBackOrFallback(fallback);
@@ -870,6 +1062,7 @@ export class BookingPageController {
 		}
 		const confirmed = await this.confirmLeave();
 		if (!confirmed) return;
+		await this.releaseSessionOnLeave();
 		this.allowLeave = true;
 		const fallback = this.concertId !== null ? `/concert/${this.concertId}` : '/concert';
 		goBackOrFallback(fallback);
@@ -897,11 +1090,12 @@ export class BookingPageController {
 
 		// 대기열 대기 중에 화면을 나가면 이탈 호출 (best-effort)
 		if (
+			!this.releasedOnLeave &&
 			this.concertId !== null &&
 			this.phase === 'queue' &&
 			this.queueStatus?.state === 'WAITING'
 		) {
-			void api(`/api/concerts/${this.concertId}/queue`, { method: 'DELETE' }).catch(() => { });
+			void api(CONCERT_API.queue(this.concertId), { method: 'DELETE' }).catch(() => {});
 		}
 	};
 }

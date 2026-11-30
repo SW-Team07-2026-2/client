@@ -1,7 +1,10 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
 import { cartState, isMobile, type CartViewDto } from '#lib/common/logic';
+import { CONCERT_API } from '#lib/config/endpoints';
 import {
+	buildBookingPayHref,
+	buildBookingSeatHref,
 	CART_ROUTE_PATH,
 	CHECKOUT_ROUTE_PATH,
 	MYPAGE_ROUTE_PATH,
@@ -11,10 +14,17 @@ import { clearRememberedMyPageSection } from '#lib/layout/4_category/4-5_mypage/
 import { concertDetailState } from '#lib/layout/4_category/4-2_concert/logic/concertDetailState.svelte';
 import {
 	clearBookingPaymentDraft,
-	loadBookingPaymentDraft
+	loadBookingPaymentDraft,
+	saveBookingPaymentDraft
 } from '#lib/dedicated/booking/logic/bookingDraft';
 import { clearCheckoutDraft, loadCheckoutDraft } from './checkoutDraft';
 import type { PaymentConfirmStatus, PaymentResultMode, PaymentView } from './types';
+
+export interface PaymentReceiptRow {
+	label: string;
+	value: string;
+	mono?: boolean;
+}
 
 export interface PaymentResultQuery {
 	paymentKey?: string | null;
@@ -26,6 +36,7 @@ export interface PaymentResultQuery {
 	flow?: string | null;
 	bookingId?: string | null;
 	concertId?: string | null;
+	sessionId?: string | null;
 }
 
 interface BookingConfirmResponse {
@@ -36,6 +47,43 @@ interface BookingConfirmResponse {
 	pgOrderId?: string | null;
 }
 
+interface BookingDetailDto {
+	bookingId: number;
+	status: string;
+	totalPrice?: number;
+	pgOrderId?: string | null;
+	createdAt?: string | null;
+	concert?: {
+		id?: number;
+		title?: string;
+		startsAt?: string;
+		venueName?: string;
+	} | null;
+	seats?: Array<{
+		id?: number;
+		section?: string;
+		row?: string | number;
+		number?: number | string;
+		price?: number;
+	}>;
+}
+
+interface CatalogOrderDetailDto {
+	orderId: number;
+	status: string;
+	totalPrice?: number;
+	createdAt?: string | null;
+	pgOrderId?: string | null;
+	items?: Array<{
+		productId?: number;
+		productName?: string | null;
+		name?: string | null;
+		optionName?: string | null;
+		qty?: number;
+		price?: number;
+	}>;
+}
+
 const ERROR_MESSAGES: Record<string, string> = {
 	AMOUNT_MISMATCH: '결제 금액이 주문 정보와 일치하지 않습니다.',
 	ALREADY_CONFIRMED: '이미 결제가 완료된 주문입니다.',
@@ -44,7 +92,8 @@ const ERROR_MESSAGES: Record<string, string> = {
 	HOLD_EXPIRED: '좌석 선점 시간이 만료되어 결제가 진행되지 않았습니다. 좌석을 다시 선택해 주세요.',
 	BOOKING_CANCELLED: '취소된 예매입니다. 좌석을 다시 선택해 주세요.',
 	PAYMENT_NOT_PENDING: '결제 가능한 상태가 아닙니다.',
-	PAYMENT_PENDING: '결제 승인 결과를 확인하고 있습니다. 잠시 후 다시 확인해 주세요.',
+	PAYMENT_PENDING: '결제 승인 결과를 확인하고 있습니다. 잠시만 기다려 주세요.',
+	SEAT_LOCKED: '결제 승인 결과를 확인하고 있습니다. 잠시만 기다려 주세요.',
 	PG_PROCESSING: '결제 승인 결과를 확인하고 있습니다. 잠시 후 다시 확인해 주세요.',
 	PG_UNAVAILABLE: '결제사 응답이 지연되고 있습니다. 잠시 후 다시 확인해 주세요.',
 	PAY_PROCESS_CANCELED: '결제가 취소되었습니다.',
@@ -66,12 +115,83 @@ export class PaymentResultController {
 	errorMessage = $state<string | null>(null);
 	isTicketFlow = $state(false);
 
+	private ticketVenueName = $state('');
+	private ticketSessionStartsAt = $state('');
+	private ticketSeatLabels = $state<string[]>([]);
+	private checkoutSummary = $state('');
+
+	readonly receiptRows = $derived.by<PaymentReceiptRow[]>(() => {
+		const rows: PaymentReceiptRow[] = [];
+		if (this.orderRef) {
+			rows.push({ label: '주문 번호', value: this.orderRef, mono: true });
+		}
+		if (this.isTicketFlow) {
+			if (this.ticketSessionStartsAt) {
+				rows.push({
+					label: '공연 일시',
+					value: this.formatDisplayDate(this.ticketSessionStartsAt)
+				});
+			}
+			if (this.ticketVenueName) {
+				rows.push({ label: '공연장', value: this.ticketVenueName });
+			}
+			if (this.ticketSeatLabels.length > 0) {
+				rows.push({ label: '선택 좌석', value: this.ticketSeatLabels.join(', ') });
+			}
+		} else if (this.checkoutSummary) {
+			rows.push({ label: '주문 상품', value: this.checkoutSummary });
+		}
+		if (this.payment?.method) {
+			rows.push({ label: '결제 수단', value: this.payment.method });
+		}
+		const completedRaw = this.payment?.completedAt || this.payment?.requestedAt;
+		if (completedRaw) {
+			rows.push({ label: '결제 일시', value: this.formatDisplayDate(completedRaw) });
+		}
+		if (this.status === 'succeeded') {
+			rows.push({ label: '결제 상태', value: '승인 완료' });
+		}
+		return rows;
+	});
+
+	private formatDisplayDate(raw: string): string {
+		const d = new Date(raw);
+		if (Number.isNaN(d.getTime())) {
+			return raw.replace('T', ' ').slice(0, 16);
+		}
+		const yyyy = d.getFullYear();
+		const mm = String(d.getMonth() + 1).padStart(2, '0');
+		const dd = String(d.getDate()).padStart(2, '0');
+		const hh = String(d.getHours()).padStart(2, '0');
+		const min = String(d.getMinutes()).padStart(2, '0');
+		return `${yyyy}.${mm}.${dd} ${hh}:${min}`;
+	}
+
 	private lastQuery: PaymentResultQuery | null = null;
 	private ticketBookingId: number | null = null;
 	private ticketConcertId: number | null = null;
+	private ticketSessionId: number | null = null;
+	private retryableBookingId: number | null = null;
 	private catalogOrderId: number | null = null;
 	private confirmToken = 0;
 	private isLeaving = false;
+	private pendingPollTimer: ReturnType<typeof setTimeout> | null = null;
+	private pendingPollDeadline = 0;
+
+	private static readonly PENDING_POLL_INTERVAL_MS = 3_000;
+	private static readonly PENDING_POLL_MAX_DURATION_MS = 120_000;
+
+	private clearPendingPollTimer(): void {
+		if (this.pendingPollTimer !== null) {
+			clearTimeout(this.pendingPollTimer);
+			this.pendingPollTimer = null;
+		}
+	}
+
+	cleanup = (): void => {
+		this.confirmToken += 1;
+		this.clearPendingPollTimer();
+	};
 
 	/**
 	 * 결제 결과 페이지를 버튼으로 벗어날 때 `/payments/*` 이력을 히스토리에서 완전히 제거
@@ -82,6 +202,7 @@ export class PaymentResultController {
 	private leavePaymentResult = async (target: string, intermediatePath?: string): Promise<void> => {
 		if (this.isLeaving) return;
 		this.isLeaving = true;
+		this.clearPendingPollTimer();
 
 		if (intermediatePath) {
 			await goto(intermediatePath, { replaceState: true, reset: false });
@@ -97,12 +218,15 @@ export class PaymentResultController {
 
 		const parsedBookingId = query.bookingId ? Number(query.bookingId) : NaN;
 		const parsedConcertId = query.concertId ? Number(query.concertId) : NaN;
+		const parsedSessionId = query.sessionId ? Number(query.sessionId) : NaN;
 		const ticketDraft = loadBookingPaymentDraft();
 		const isTicket =
 			query.flow === 'ticket' ||
 			(Number.isInteger(parsedBookingId) && parsedBookingId > 0);
 
 		this.isTicketFlow = isTicket;
+		this.retryableBookingId = null;
+		this.clearPendingPollTimer();
 		this.ticketBookingId =
 			Number.isInteger(parsedBookingId) && parsedBookingId > 0
 				? parsedBookingId
@@ -111,9 +235,17 @@ export class PaymentResultController {
 			Number.isInteger(parsedConcertId) && parsedConcertId > 0
 				? parsedConcertId
 				: (ticketDraft?.concertId ?? null);
+		this.ticketSessionId =
+			Number.isInteger(parsedSessionId) && parsedSessionId > 0
+				? parsedSessionId
+				: (ticketDraft?.sessionId ?? null);
 
 		if (isTicket && ticketDraft) {
 			this.catalogOrderId = null;
+			this.ticketVenueName = ticketDraft.venueName ?? '';
+			this.ticketSessionStartsAt = ticketDraft.sessionStartsAt ?? '';
+			this.ticketSeatLabels = [...(ticketDraft.seatLabels ?? [])];
+			this.checkoutSummary = '';
 			this.orderName =
 				ticketDraft.seatLabels.length > 1
 					? `${ticketDraft.concertTitle} (${ticketDraft.seatLabels.length}매)`
@@ -131,6 +263,15 @@ export class PaymentResultController {
 			if (draft?.pendingOrder?.orderName) {
 				this.orderName = draft.pendingOrder.orderName;
 			}
+			const items = draft?.items ?? [];
+			if (items.length === 1) {
+				const it = items[0];
+				this.checkoutSummary = it.optionName
+					? `${it.productName} (${it.optionName}) × ${it.qty}`
+					: `${it.productName} × ${it.qty}`;
+			} else if (items.length > 1) {
+				this.checkoutSummary = `${items[0].productName} 외 ${items.length - 1}건`;
+			}
 		}
 
 		if (mode === 'fail') {
@@ -141,6 +282,13 @@ export class PaymentResultController {
 				query.message?.trim() ||
 				(this.errorCode ? ERROR_MESSAGES[this.errorCode] : null) ||
 				'결제가 완료되지 않았습니다.';
+			// 결제 실패·취소 복귀 시 티켓 좌석 선점 즉시 해제 (QA 2-1)
+			if (isTicket && this.ticketBookingId !== null) {
+				clearBookingPaymentDraft();
+				void api(CONCERT_API.bookingCancel(this.ticketBookingId), { method: 'POST' }).catch(
+					() => {}
+				);
+			}
 			return;
 		}
 
@@ -154,6 +302,11 @@ export class PaymentResultController {
 	retryConfirm = async (): Promise<void> => {
 		if (!this.lastQuery) return;
 		if (this.isTicketFlow) {
+			// PAYMENT_PENDING / SEAT_LOCKED 상태에서는 confirm 재전송 없이 예매 조회 폴링만 수행 (QA 2-2)
+			if (this.status === 'pending' && this.ticketBookingId !== null) {
+				this.startTicketPendingPolling(this.ticketBookingId, this.confirmToken, true);
+				return;
+			}
 			await this.confirmTicketBooking(this.lastQuery);
 		} else {
 			await this.confirmPayment(this.lastQuery);
@@ -190,7 +343,15 @@ export class PaymentResultController {
 
 	goToCheckout = (): void => {
 		if (this.isTicketFlow && this.ticketConcertId !== null) {
-			void this.leavePaymentResult(`/booking/seat/${this.ticketConcertId}`);
+			if (this.retryableBookingId !== null) {
+				const base = buildBookingPayHref(this.ticketConcertId, this.ticketSessionId);
+				const sep = base.includes('?') ? '&' : '?';
+				void this.leavePaymentResult(`${base}${sep}resumeBookingId=${this.retryableBookingId}`);
+				return;
+			}
+			void this.leavePaymentResult(
+				buildBookingSeatHref(this.ticketConcertId, this.ticketSessionId)
+			);
 			return;
 		}
 		void this.leavePaymentResult(CHECKOUT_ROUTE_PATH);
@@ -240,50 +401,164 @@ export class PaymentResultController {
 			if (token !== this.confirmToken) return;
 
 			if (res?.status === 'CONFIRMED' || res?.paymentStatus === 'APPROVED') {
+				this.retryableBookingId = null;
 				this.orderRef = res.pgOrderId || orderId || `#${bookingId}`;
 				this.payment = {
 					paymentId: bookingId,
 					orderType: 'TICKET',
 					orderRef: this.orderRef,
 					amount: parsedAmount,
-					status: 'APPROVED'
+					status: 'APPROVED',
+					completedAt: new Date().toISOString()
 				};
 				this.status = 'succeeded';
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
+				if (this.ticketSeatLabels.length === 0 || !this.ticketVenueName) {
+					void this.hydrateTicketBookingDetail(bookingId, token);
+				}
 				return;
 			}
 
+			// 카드 거절 등으로 승인 실패했지만 좌석 선점(PENDING)이 유지되고 새 pgOrderId가 발급된 경우 (QA 2-5)
+			if (res?.status === 'PENDING') {
+				const prevDraft = loadBookingPaymentDraft();
+				const nextPgOrderId = res.pgOrderId?.trim() || orderId;
+				if (this.ticketConcertId !== null && nextPgOrderId) {
+					saveBookingPaymentDraft({
+						bookingId,
+						concertId: this.ticketConcertId,
+						sessionId: this.ticketSessionId,
+						concertTitle: prevDraft?.concertTitle || this.orderName || `공연 #${this.ticketConcertId}`,
+						sessionStartsAt: this.ticketSessionStartsAt || prevDraft?.sessionStartsAt || '',
+						venueName: this.ticketVenueName || prevDraft?.venueName || '',
+						pgOrderId: nextPgOrderId,
+						amount: parsedAmount,
+						seatLabels:
+							this.ticketSeatLabels.length > 0
+								? [...this.ticketSeatLabels]
+								: [...(prevDraft?.seatLabels ?? [])]
+					});
+					this.retryableBookingId = bookingId;
+				}
+				this.status = 'failed';
+				this.errorCode = res.paymentStatus || 'PAYMENT_DECLINED';
+				this.errorMessage =
+					res.reason || '결제가 거절되었습니다. 기존 좌석 선점으로 다시 결제할 수 있습니다.';
+				return;
+			}
+
+			this.retryableBookingId = null;
+			clearBookingPaymentDraft();
 			this.status = 'failed';
-			this.errorCode = res?.paymentStatus || 'PAYMENT_DECLINED';
+			this.errorCode =
+				res?.status === 'EXPIRED' ? 'HOLD_EXPIRED' : res?.paymentStatus || 'PAYMENT_DECLINED';
 			this.errorMessage =
-				res?.reason || '결제가 승인되지 않았습니다. 다시 시도해 주세요.';
+				res?.status === 'EXPIRED'
+					? ERROR_MESSAGES.HOLD_EXPIRED
+					: res?.reason || '결제가 승인되지 않았습니다. 좌석을 다시 선택해 주세요.';
 		} catch (err) {
 			if (token !== this.confirmToken) return;
-			const code = (err as { code?: string })?.code ?? null;
+			const apiErr = err as { status?: number; code?: string } | null;
+			const code = apiErr?.code ?? null;
 			this.errorCode = code;
 
 			if (code === 'ALREADY_PAID' || code === 'ALREADY_CONFIRMED') {
+				this.retryableBookingId = null;
 				this.status = 'succeeded';
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
+				void this.hydrateTicketBookingDetail(bookingId, token);
 				return;
 			}
 
-			if (code === 'PAYMENT_PENDING' || code === 'PG_PROCESSING' || code === 'PG_UNAVAILABLE') {
+			// 503 PAYMENT_PENDING / 409 SEAT_LOCKED -> confirm 재전송 없이 3초 폴링 (최대 2분, QA 2-2)
+			if (
+				code === 'PAYMENT_PENDING' ||
+				code === 'SEAT_LOCKED' ||
+				code === 'PG_PROCESSING' ||
+				code === 'PG_UNAVAILABLE' ||
+				apiErr?.status === 503
+			) {
 				this.status = 'pending';
 				this.errorMessage =
 					(code && ERROR_MESSAGES[code]) ||
-					'결제 결과를 확인 중입니다. 잠시 후 다시 시도해 주세요.';
+					'결제 승인 결과를 확인하고 있습니다. 잠시만 기다려 주세요.';
+				this.startTicketPendingPolling(bookingId, token, false);
 				return;
 			}
 
 			console.error('Ticket booking confirm failed:', err);
+			this.retryableBookingId = null;
+			clearBookingPaymentDraft();
 			this.status = 'failed';
 			this.errorMessage =
 				(code && ERROR_MESSAGES[code]) ||
 				'티켓 결제 승인에 실패했습니다. 잠시 후 다시 시도해 주세요.';
 		}
+	}
+
+	private startTicketPendingPolling(
+		bookingId: number,
+		token: number,
+		immediate: boolean
+	): void {
+		this.clearPendingPollTimer();
+		this.pendingPollDeadline = Date.now() + PaymentResultController.PENDING_POLL_MAX_DURATION_MS;
+		if (immediate) {
+			void this.pollTicketBookingStatus(bookingId, token);
+			return;
+		}
+		this.pendingPollTimer = setTimeout(() => {
+			this.pendingPollTimer = null;
+			void this.pollTicketBookingStatus(bookingId, token);
+		}, PaymentResultController.PENDING_POLL_INTERVAL_MS);
+	}
+
+	private async pollTicketBookingStatus(bookingId: number, token: number): Promise<void> {
+		if (token !== this.confirmToken) return;
+
+		try {
+			const detail = await api<BookingDetailDto>(CONCERT_API.booking(bookingId));
+			if (token !== this.confirmToken) return;
+
+			if (detail?.status === 'CONFIRMED') {
+				this.clearPendingPollTimer();
+				this.retryableBookingId = null;
+				this.applyTicketBookingDetail(detail, bookingId);
+				this.status = 'succeeded';
+				clearBookingPaymentDraft();
+				concertDetailState.bumpBookingRevision();
+				return;
+			}
+
+			if (detail?.status === 'CANCELLED' || detail?.status === 'EXPIRED') {
+				this.clearPendingPollTimer();
+				this.retryableBookingId = null;
+				clearBookingPaymentDraft();
+				this.status = 'failed';
+				this.errorCode = detail.status === 'EXPIRED' ? 'HOLD_EXPIRED' : 'BOOKING_CANCELLED';
+				this.errorMessage =
+					detail.status === 'EXPIRED'
+						? ERROR_MESSAGES.HOLD_EXPIRED
+						: ERROR_MESSAGES.BOOKING_CANCELLED;
+				return;
+			}
+		} catch {
+			// 일시 조회 실패 시 2분 타임아웃 전까지 계속 폴링
+		}
+
+		if (Date.now() >= this.pendingPollDeadline) {
+			this.clearPendingPollTimer();
+			this.errorMessage =
+				'결제 승인 확인이 지연되고 있습니다. 마이페이지 예매 내역에서 최종 상태를 확인해 주세요.';
+			return;
+		}
+
+		this.pendingPollTimer = setTimeout(() => {
+			this.pendingPollTimer = null;
+			void this.pollTicketBookingStatus(bookingId, token);
+		}, PaymentResultController.PENDING_POLL_INTERVAL_MS);
 	}
 
 	private async confirmPayment(query: PaymentResultQuery): Promise<void> {
@@ -325,6 +600,9 @@ export class PaymentResultController {
 			// 결제 성공 시 체크아웃 초안 정리 + 서버 장바구니 최신 상태 동기화
 			clearCheckoutDraft();
 			void this.refreshCartState();
+			if (!this.checkoutSummary || !this.orderName) {
+				void this.hydrateCatalogOrderDetail(this.catalogOrderId, orderId, token);
+			}
 		} catch (err) {
 			if (token !== this.confirmToken) return;
 			const code = (err as { code?: string })?.code ?? null;
@@ -334,6 +612,7 @@ export class PaymentResultController {
 				this.status = 'succeeded';
 				clearCheckoutDraft();
 				void this.refreshCartState();
+				void this.hydrateCatalogOrderDetail(this.catalogOrderId, orderId, token);
 				return;
 			}
 
@@ -349,6 +628,111 @@ export class PaymentResultController {
 			this.errorMessage =
 				(code && ERROR_MESSAGES[code]) ||
 				'결제 승인에 실패했습니다. 카드 한도나 결제 정보를 확인해 주세요.';
+		}
+	}
+
+	private applyTicketBookingDetail(detail: BookingDetailDto, bookingId: number): void {
+		if (detail.pgOrderId) {
+			this.orderRef = detail.pgOrderId;
+		}
+		if (typeof detail.totalPrice === 'number' && detail.totalPrice > 0) {
+			this.amount = detail.totalPrice;
+		}
+		if (detail.concert?.venueName) {
+			this.ticketVenueName = detail.concert.venueName;
+		}
+		if (detail.concert?.startsAt) {
+			this.ticketSessionStartsAt = detail.concert.startsAt;
+		}
+		const seatLabels = Array.isArray(detail.seats)
+			? detail.seats.map((s) => `${s.section ?? ''}구역 ${s.row ?? ''}열 ${s.number ?? ''}번`.trim())
+			: [];
+		if (seatLabels.length > 0) {
+			this.ticketSeatLabels = seatLabels;
+		}
+		if (!this.orderName && detail.concert?.title) {
+			this.orderName =
+				seatLabels.length > 1
+					? `${detail.concert.title} (${seatLabels.length}매)`
+					: `${detail.concert.title} 티켓`;
+		}
+		if (!this.payment) {
+			this.payment = {
+				paymentId: bookingId,
+				orderType: 'TICKET',
+				orderRef: this.orderRef || `#${bookingId}`,
+				amount: this.amount ?? 0,
+				status: 'APPROVED',
+				completedAt: detail.createdAt ?? undefined
+			};
+		}
+	}
+
+	private async hydrateTicketBookingDetail(bookingId: number, token: number): Promise<void> {
+		try {
+			const detail = await api<BookingDetailDto>(CONCERT_API.booking(bookingId));
+			if (token !== this.confirmToken || !detail) return;
+			this.applyTicketBookingDetail(detail, bookingId);
+		} catch {
+			// 상세 보강 실패 시 기존 표시 정보 유지
+		}
+	}
+
+	private async hydrateCatalogOrderDetail(
+		catalogOrderId: number | null,
+		pgOrderId: string,
+		token: number
+	): Promise<void> {
+		try {
+			if (catalogOrderId !== null) {
+				const detail = await api<CatalogOrderDetailDto>(`/api/catalog/orders/${catalogOrderId}`);
+				if (token !== this.confirmToken) return;
+				if (detail) {
+					if (detail.pgOrderId) this.orderRef = detail.pgOrderId;
+					if (typeof detail.totalPrice === 'number' && detail.totalPrice > 0) {
+						this.amount = detail.totalPrice;
+					}
+					const items = Array.isArray(detail.items) ? detail.items : [];
+					if (items.length === 1) {
+						const it = items[0];
+						const name = it.productName?.trim() || it.name?.trim() || `상품 #${it.productId ?? ''}`;
+						const opt = it.optionName?.trim();
+						const qty = it.qty ?? 1;
+						this.checkoutSummary = opt ? `${name} (${opt}) × ${qty}` : `${name} × ${qty}`;
+						if (!this.orderName) this.orderName = opt ? `${name} (${opt})` : name;
+					} else if (items.length > 1) {
+						const firstName =
+							items[0]?.productName?.trim() || items[0]?.name?.trim() || '주문 상품';
+						this.checkoutSummary = `${firstName} 외 ${items.length - 1}건`;
+						if (!this.orderName) this.orderName = `${firstName} 외 ${items.length - 1}건`;
+					}
+					if (!this.payment && detail.createdAt) {
+						this.payment = {
+							paymentId: catalogOrderId,
+							orderType: 'GOODS',
+							orderRef: this.orderRef || pgOrderId || String(catalogOrderId),
+							amount: this.amount ?? 0,
+							status: 'APPROVED',
+							completedAt: detail.createdAt
+						};
+					}
+				}
+			}
+
+			if (!this.payment?.method) {
+				const page = await api<{ items?: PaymentView[] }>('/api/payments/me?size=20');
+				if (token !== this.confirmToken) return;
+				const matched = (page?.items ?? []).find(
+					(p) =>
+						(catalogOrderId !== null && p.orderRef === String(catalogOrderId)) ||
+						(pgOrderId && p.orderRef === pgOrderId)
+				);
+				if (matched) {
+					this.payment = matched;
+				}
+			}
+		} catch {
+			// 상세 보강 실패 시 기존 표시 정보 유지
 		}
 	}
 

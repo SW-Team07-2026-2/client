@@ -24,6 +24,7 @@
 		errorMessage: string | null;
 		following: boolean;
 		followLoading: boolean;
+		followerCount?: number;
 		accentColor: string;
 		artistConcerts?: readonly CatalogConcert[];
 		hasMoreConcerts?: boolean;
@@ -60,6 +61,7 @@
 		errorMessage,
 		following,
 		followLoading,
+		followerCount = 0,
 		accentColor,
 		artistConcerts = [],
 		hasMoreConcerts = false,
@@ -182,7 +184,12 @@
 			class:is-above-meta={mobile}
 			class:has-top-divider={!mobile && metaItems.length > 0}
 		>
-			<ArtistFollowButton {following} loading={followLoading} onToggle={onToggleFollow} />
+			<ArtistFollowButton
+				{following}
+				loading={followLoading}
+				count={followerCount}
+				onToggle={onToggleFollow}
+			/>
 		</div>
 	{/snippet}
 

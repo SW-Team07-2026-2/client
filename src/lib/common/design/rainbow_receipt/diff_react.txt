@@ -1,0 +1,8 @@
+style은 CSS 문자열이 아니라 원본처럼 객체로 넘깁니다.
+type, palette, scrub, onFinish 등 나머지 prop은 그대로 전달됩니다.
+ref 메서드는 bind:this={wave} 후 wave.play({ source: button })처럼 호출합니다.
+SvelteKit SSR에서는 브라우저에서 마운트되기 전까지 내용이 보이지 않습니다.
+두 화면에는 불투명한 배경을 주세요. 버튼이 아래에 있으면 기본값 vertical, 왼쪽의 긴 요소면 horizontal, 아바타나 아이콘이면 center가 맞습니다. 
+libraries
+
+처음 실행할 때는 웨이브에 화면 내용이 제대로 찍히는지, overlay 버튼이 눌리는지 확인하세요. 래퍼의 display: contents가 영향을 줄 수 있는 부분입니다.

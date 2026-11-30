@@ -10,15 +10,33 @@
 
 	let { mobile, queueStatus }: Props = $props();
 
-	const QUEUE_PROGRESS_SETTING = {
+	const progressRatio = $derived.by(() => {
+		if (
+			typeof queueStatus?.rank !== 'number' ||
+			typeof queueStatus?.total !== 'number' ||
+			queueStatus.total <= 0
+		) {
+			return null;
+		}
+		return Math.max(0.04, Math.min(1, (queueStatus.total - queueStatus.rank + 1) / queueStatus.total));
+	});
+
+	// 바 길이가 짧을 때 물결이 뾰족해지지 않도록 진폭 · 겹 간격 · 파장 · 기본 높이를 바 비율에 맞춰 동적 조정
+	const waveScale = $derived(
+		progressRatio === null ? 1 : Math.min(1, Math.max(0.14, Math.pow(progressRatio, 0.72)))
+	);
+
+	const queueProgressSetting = $derived({
 		color: 'var(--white)',
 		waveColor: 'var(--white-2)',
 		layers: 2,
-		layerGap: 4,
-		waveAmp: 4.2,
-		waveLength: 48,
+		layerGap: Number((0.8 + 3.2 * waveScale).toFixed(2)),
+		waveAmp: Number((0.6 + 3.6 * waveScale).toFixed(2)),
+		waveLength: Math.round(18 + 30 * waveScale),
 		spin: -3.4
-	};
+	});
+
+	const queueBaseHeight = $derived(Math.round(3 + 2 * waveScale));
 
 	function formatEta(etaSeconds?: number | null): string {
 		if (typeof etaSeconds !== 'number' || !Number.isFinite(etaSeconds) || etaSeconds <= 0) {
@@ -50,11 +68,7 @@
 				{/if}
 			</p>
 
-			{#if typeof queueStatus?.rank === 'number' && typeof queueStatus?.total === 'number' && queueStatus.total > 0}
-				{@const progressRatio = Math.max(
-					0.04,
-					Math.min(1, (queueStatus.total - queueStatus.rank + 1) / queueStatus.total)
-				)}
+			{#if progressRatio !== null && typeof queueStatus?.total === 'number'}
 				<div class="queue-progress-wrap" aria-hidden="true">
 					<div class="queue-progress-track"></div>
 					<div class="queue-progress-line">
@@ -62,10 +76,10 @@
 							active={true}
 							direction="up"
 							thickness={4}
-							baseHeight={5}
+							baseHeight={queueBaseHeight}
 							progress={progressRatio}
 							rounded={true}
-							setting={QUEUE_PROGRESS_SETTING}
+							setting={queueProgressSetting}
 						/>
 					</div>
 				</div>

@@ -95,9 +95,9 @@
 		(concert?.sessions ?? []).map((sess, idx) => ({
 			value: sess.id,
 			label: `${idx + 1}회차 · ${formatBookingSessionDate(sess.startsAt)}`,
-			subLabel: sess.isClosed ? '마감' : undefined,
+			subLabel: sess.isBooked ? '이미 예매함' : sess.isClosed ? '마감' : undefined,
 			soldOut: sess.isClosed,
-			disabled: sess.isClosed
+			disabled: sess.isClosed || Boolean(sess.isBooked)
 		}))
 	);
 

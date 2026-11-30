@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { isMobile } from '#lib/common/logic';
 	import PaymentResultView from './design/PaymentResultView.svelte';
@@ -25,8 +25,13 @@
 			message: params.get('message'),
 			flow: params.get('flow'),
 			bookingId: params.get('bookingId'),
-			concertId: params.get('concertId')
+			concertId: params.get('concertId'),
+			sessionId: params.get('sessionId')
 		});
+	});
+
+	onDestroy(() => {
+		ctrl.cleanup();
 	});
 </script>
 
@@ -38,6 +43,7 @@
 	orderName={ctrl.orderName}
 	amount={ctrl.amount}
 	orderRef={ctrl.orderRef}
+	receiptRows={ctrl.receiptRows}
 	errorCode={ctrl.errorCode}
 	errorMessage={ctrl.errorMessage}
 	onRetryConfirm={ctrl.retryConfirm}

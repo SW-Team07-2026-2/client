@@ -33,6 +33,7 @@ export interface ArtistItemDto {
 	genre?: string | null;
 	debutYear?: number | null;
 	profileUrl?: string | null;
+	followerCount?: number | null;
 }
 
 export interface ArtistAlbumDto {
@@ -66,6 +67,7 @@ export interface CatalogArtist {
 	label?: string | null;
 	debutYear?: number | null;
 	profileUrl?: string | null;
+	followerCount?: number | null;
 	bio?: string | null;
 	tags?: string[];
 	monthlyListeners?: string | null;
@@ -100,7 +102,11 @@ export function mapArtistItem(item: ArtistItemDto | CatalogArtist): CatalogArtis
 		genres: rawGenres,
 		genre: labels.length > 0 ? labels.join(' · ') : null,
 		debutYear: item.debutYear ?? null,
-		profileUrl: item.profileUrl ?? null
+		profileUrl: item.profileUrl ?? null,
+		followerCount:
+			typeof item.followerCount === 'number' && Number.isFinite(item.followerCount)
+				? Math.max(0, item.followerCount)
+				: null
 	};
 }
 

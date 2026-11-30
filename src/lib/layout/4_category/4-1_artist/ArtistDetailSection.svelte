@@ -55,6 +55,7 @@
 	errorMessage={controller.errorMessage}
 	following={controller.following}
 	followLoading={controller.followLoading}
+	followerCount={controller.otherFollowerCount}
 	accentColor={controller.accentColor}
 	artistConcerts={controller.artistConcerts}
 	hasMoreConcerts={controller.hasMoreConcerts}

@@ -22,7 +22,11 @@
 		const rawSession = page.url.searchParams.get('sessionId');
 		const parsedSession = rawSession ? Number(rawSession) : NaN;
 		const sessionId = Number.isInteger(parsedSession) && parsedSession > 0 ? parsedSession : null;
-		void ctrl.initialize(concertId, sessionId);
+		const rawResume = page.url.searchParams.get('resumeBookingId');
+		const parsedResume = rawResume ? Number(rawResume) : NaN;
+		const resumeBookingId =
+			Number.isInteger(parsedResume) && parsedResume > 0 ? parsedResume : null;
+		void ctrl.initialize(concertId, sessionId, resumeBookingId);
 	});
 
 	$effect(() => {

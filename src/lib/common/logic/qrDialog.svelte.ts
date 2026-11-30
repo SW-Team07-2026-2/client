@@ -55,6 +55,8 @@ interface BookingDetailResponse {
 	} | null;
 	seats?: BookingSeatItem[] | null;
 	entryStatus?: QrDialogEntryStatus | null;
+	entryQrOpensAt?: string | null;
+	entryQrClosesAt?: string | null;
 	entryOpensAt?: string | null;
 	entryClosesAt?: string | null;
 	checkedInAt?: string | null;
@@ -92,6 +94,7 @@ const EXIT_DURATION_MS = 220;
 const QR_REFRESH_LEAD_MS = 10_000;
 const QR_REFRESH_MAX_INTERVAL_MS = 20_000;
 const QR_REFRESH_MIN_DELAY_MS = 2_000;
+const QR_REFRESH_RETRY_DELAY_MS = 5_000;
 const QR_HISTORY_SESSION_ID = Date.now();
 
 function formatKstSession(iso?: string | null): string {
@@ -406,13 +409,15 @@ class QrDialogManager {
 				seatSummary,
 				seatMetrics,
 				entryStatus,
-				entryOpensAt: detail.entryOpensAt ?? null,
-				entryClosesAt: detail.entryClosesAt ?? null,
+				entryOpensAt: detail.entryQrOpensAt ?? detail.entryOpensAt ?? null,
+				entryClosesAt: detail.entryQrClosesAt ?? detail.entryClosesAt ?? null,
 				checkedInAt: detail.checkedInAt ?? null
 			};
 
 			if (entryStatus === 'AVAILABLE') {
 				await this.fetchQr(entryId, bookingId);
+			} else {
+				this.stopQrRefresh();
 			}
 		} catch (err) {
 			if (!this.current || this.current.id !== entryId) return;
@@ -452,28 +457,64 @@ class QrDialogManager {
 			if (apiErr?.status === 409) {
 				if (code === 'ENTRY_NOT_OPEN') {
 					this.current = { ...this.current, entryStatus: 'NOT_OPEN', qrLoading: false, qrToken: null };
+					void this.refreshBookingDetailOnly(entryId, bookingId);
 					return;
 				}
 				if (code === 'ENTRY_CLOSED') {
 					this.current = { ...this.current, entryStatus: 'CLOSED', qrLoading: false, qrToken: null };
+					void this.refreshBookingDetailOnly(entryId, bookingId);
 					return;
 				}
 				if (code === 'ALREADY_CHECKED_IN') {
 					this.current = { ...this.current, entryStatus: 'CHECKED_IN', qrLoading: false, qrToken: null };
+					void this.refreshBookingDetailOnly(entryId, bookingId);
 					return;
 				}
 				if (code === 'ENTRY_NOT_AVAILABLE') {
 					this.current = { ...this.current, entryStatus: 'UNAVAILABLE', qrLoading: false, qrToken: null };
+					void this.refreshBookingDetailOnly(entryId, bookingId);
 					return;
 				}
 			}
 
+			// 일시 오류(네트워크 / 5xx 등): 현재 유효한 QR은 유지하고 재시도 타이머를 계속 예약 (QA 2-6)
 			this.current = {
 				...this.current,
 				qrLoading: false,
 				qrError: apiErr?.message || '입장 QR을 불러오지 못했습니다.'
 			};
+			this.scheduleQrRetry(entryId, bookingId);
 		}
+	}
+
+	private async refreshBookingDetailOnly(entryId: number, bookingId: number): Promise<void> {
+		if (bookingId <= 0) return;
+		try {
+			const detail = await api<BookingDetailResponse>(CONCERT_API.booking(bookingId));
+			if (!this.current || this.current.id !== entryId || !detail) return;
+			this.syncServerClock(detail.serverTime);
+			this.current = {
+				...this.current,
+				entryStatus: detail.entryStatus ?? this.current.entryStatus,
+				entryOpensAt: detail.entryQrOpensAt ?? detail.entryOpensAt ?? this.current.entryOpensAt,
+				entryClosesAt: detail.entryQrClosesAt ?? detail.entryClosesAt ?? this.current.entryClosesAt,
+				checkedInAt: detail.checkedInAt ?? this.current.checkedInAt
+			};
+		} catch {
+			// 무시
+		}
+	}
+
+	private scheduleQrRetry(entryId: number, bookingId: number): void {
+		this.stopQrRefresh();
+		if (typeof document !== 'undefined' && document.hidden) return;
+		this.refreshTimer = setTimeout(() => {
+			this.refreshTimer = null;
+			if (!this.current || this.current.id !== entryId) return;
+			if (this.current.entryStatus !== 'AVAILABLE') return;
+			if (typeof document !== 'undefined' && document.hidden) return;
+			void this.fetchQr(entryId, bookingId);
+		}, QR_REFRESH_RETRY_DELAY_MS);
 	}
 
 	private scheduleNextQrRefresh(entryId: number, bookingId: number, expiresAt: string): void {
@@ -539,8 +580,8 @@ class QrDialogManager {
 		if (!cur || cur.phase === 'exiting') return;
 		if (document.hidden) {
 			this.stopQrRefresh();
-		} else if (cur.entryStatus === 'AVAILABLE') {
-			void this.fetchQr(cur.id, cur.bookingId);
+		} else if (cur.bookingId > 0) {
+			void this.loadBookingAndQr(cur.id, cur.bookingId);
 		}
 	};
 
