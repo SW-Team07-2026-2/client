@@ -7,6 +7,7 @@ import {
 } from '#lib/common/catalog/goods';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
 import { catalogFeed, isCatalogCategoryReady, toast } from '#lib/common/logic';
+import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { CatalogFeedController } from '../../_shared/logic/catalogFeedController.svelte';
 import { addOptionToCart } from '../../_shared/logic/productCart';
 import { goodsDetailState } from './goodsDetailState.svelte';
@@ -103,6 +104,12 @@ export class GoodsCategoryController {
 
 	/** 굿즈 카드 선택 시 캐시 저장 후 상세 라우트 이동 */
 	selectGoods = (payload: GoodsSelectPayload): void => {
+		const idx = this.feed.items.findIndex((g) => g.id === payload.goods.id);
+		trackFeedItemClick('GOODS', payload.goods.id, {
+			feedMode: catalogFeed.resolvedFeedMode,
+			query: catalogFeed.debouncedQuery,
+			rank: idx >= 0 ? idx + 1 : 1
+		});
 		goodsDetailState.cacheGoods(payload.goods);
 		void goto(`/goods/${payload.goods.id}`, { reset: false });
 	};

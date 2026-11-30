@@ -14,6 +14,7 @@
 		TruckIcon,
 		UserRoundIcon
 	} from '#lib/common/design/icon';
+	import FdSwitch from '#lib/common/design/fluid/FdSwitch.svelte';
 	import LegalFooter from '#lib/common/design/LegalFooter.svelte';
 	import { prefersReducedMotion } from '#lib/common/type/spring';
 	import type { MyPageNavGroup, MyPageSectionId } from '../logic/myPageTree.svelte';
@@ -30,9 +31,11 @@
 		activeSectionId: MyPageSectionId;
 		detailOpen: boolean;
 		cartHref: string;
+		bgmPlaying?: boolean;
 		loggingOut?: boolean;
 		onSelectSection: (id: MyPageSectionId) => void;
 		onBackToHub: () => void;
+		onToggleBgm?: () => void;
 		onLogout: () => void;
 		detailContent: Snippet<[{ sectionId: MyPageSectionId }]>;
 	}
@@ -42,9 +45,11 @@
 		activeSectionId,
 		detailOpen,
 		cartHref,
+		bgmPlaying = false,
 		loggingOut = false,
 		onSelectSection,
 		onBackToHub,
+		onToggleBgm,
 		onLogout,
 		detailContent
 	}: Props = $props();
@@ -524,9 +529,56 @@
 					</div>
 				{/each}
 
-				<!-- 하단 바로가기 링크 (장바구니 · 로그아웃) -->
+				<!-- 하단 바로가기 링크 (배경 음악 · 장바구니 · 로그아웃) -->
 				<div class="docs-group docs-quick-group">
 					<ul class="docs-group-list">
+						<li>
+							<div
+								class="docs-nav-item is-bgm-row"
+								role="button"
+								tabindex="0"
+								data-ai-target="bgm-toggle"
+								aria-pressed={bgmPlaying}
+								onclick={(e) => {
+									if ((e.target as HTMLElement | null)?.closest('button, input, [role="switch"]')) {
+										return;
+									}
+									onToggleBgm?.();
+								}}
+								onkeydown={(e) => {
+									if (e.key === 'Enter' || e.key === ' ') {
+										e.preventDefault();
+										onToggleBgm?.();
+									}
+								}}
+							>
+								<span class="docs-item-leading">
+									<svg
+										class="docs-leading-icon"
+										viewBox="0 0 24 24"
+										width="17"
+										height="17"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.9"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M9 18V5l12-2v13" />
+										<circle cx="6" cy="18" r="3" />
+										<circle cx="18" cy="16" r="3" />
+									</svg>
+									<span class="docs-item-label">배경 음악</span>
+								</span>
+								<FdSwitch
+									checked={bgmPlaying}
+									borderless={true}
+									ariaLabel="배경 음악"
+									onchange={() => onToggleBgm?.()}
+								/>
+							</div>
+						</li>
 						<li>
 							<a href={cartHref} class="docs-nav-item" data-ai-target="nav-cart" data-sveltekit-reset="false">
 								<span class="docs-item-leading">
@@ -683,7 +735,8 @@
 		position: relative;
 		z-index: 2;
 		min-height: calc(
-			100dvh - 60px - 44px - var(--mobile-bottom-bar-height, 72px) - env(safe-area-inset-bottom, 0px)
+			100dvh - 60px - 44px - var(--mobile-bottom-bar-height, 72px) - 4px -
+				env(safe-area-inset-bottom, 0px)
 		);
 		touch-action: pan-y;
 		box-shadow: -8px 0 24px -12px rgba(0, 0, 0, 0.55);

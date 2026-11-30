@@ -2,6 +2,8 @@ import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { toast } from '#lib/common/logic/toast.svelte';
+import { formatWon } from '#lib/common/utils/format';
+import { CATALOG_API } from '#lib/config/endpoints';
 
 export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'REFUNDED' | string;
 
@@ -67,7 +69,7 @@ interface ProductListResponse {
 const PAGE_SIZE = 20;
 
 export function formatOrderPrice(price: number): string {
-	return `${Math.max(0, Math.round(price)).toLocaleString('ko-KR')}원`;
+	return formatWon(Math.max(0, Math.round(price))) || '0원';
 }
 
 export function formatOrderDate(iso?: string | null): string {
@@ -203,7 +205,7 @@ export class OrderPartController {
 
 		if (!this.orders.some((o) => o.orderId === orderId)) {
 			try {
-				const detail = await api<OrderDetailDto>(`/api/catalog/orders/${orderId}`);
+				const detail = await api<OrderDetailDto>(CATALOG_API.order(orderId));
 				if (detail && typeof detail.orderId === 'number') {
 					this.detailsById = { ...this.detailsById, [orderId]: detail };
 					const summary: OrderSummaryDto = {
@@ -275,7 +277,7 @@ export class OrderPartController {
 			const chunk = missing.slice(i, i + 50);
 			try {
 				const res = await api<ProductListResponse>(
-					`/api/catalog/products?ids=${chunk.join(',')}`
+					`${CATALOG_API.products}?ids=${chunk.join(',')}`
 				);
 				const items = Array.isArray(res?.items) ? res.items : [];
 				for (const item of items) {
@@ -304,7 +306,7 @@ export class OrderPartController {
 			const results = await Promise.all(
 				batch.map(async (id) => {
 					try {
-						const detail = await api<OrderDetailDto>(`/api/catalog/orders/${id}`);
+						const detail = await api<OrderDetailDto>(CATALOG_API.order(id));
 						return detail ?? null;
 					} catch (err) {
 						console.error(`Failed to prefetch order detail #${id}:`, err);
@@ -334,7 +336,7 @@ export class OrderPartController {
 
 		this.loadingDetailIds = { ...this.loadingDetailIds, [orderId]: true };
 		try {
-			const detail = await api<OrderDetailDto>(`/api/catalog/orders/${orderId}`);
+			const detail = await api<OrderDetailDto>(CATALOG_API.order(orderId));
 			if (detail) {
 				this.detailsById = { ...this.detailsById, [orderId]: detail };
 				const productIds = (detail.items ?? [])
@@ -362,7 +364,7 @@ export class OrderPartController {
 		this.errorMessage = null;
 		try {
 			const qs = new URLSearchParams({ size: String(PAGE_SIZE) });
-			const res = await api<OrderCursorResponse>(`/api/catalog/orders?${qs.toString()}`);
+			const res = await api<OrderCursorResponse>(`${CATALOG_API.orders}?${qs.toString()}`);
 			const items = Array.isArray(res?.items) ? res.items : [];
 			this.orders = items;
 			this.nextCursor = res?.nextCursor ?? null;
@@ -389,7 +391,7 @@ export class OrderPartController {
 				cursor: this.nextCursor,
 				size: String(PAGE_SIZE)
 			});
-			const res = await api<OrderCursorResponse>(`/api/catalog/orders?${qs.toString()}`);
+			const res = await api<OrderCursorResponse>(`${CATALOG_API.orders}?${qs.toString()}`);
 			const nextItems = Array.isArray(res?.items) ? res.items : [];
 			const seen = new Set(this.orders.map((o) => o.orderId));
 			const appended = nextItems.filter((o) => !seen.has(o.orderId));
@@ -443,7 +445,7 @@ export class OrderPartController {
 				this.cancellingOrderId = order.orderId;
 				try {
 					const updated = await api<OrderDetailDto>(
-						`/api/catalog/orders/${order.orderId}/cancel`,
+						CATALOG_API.orderCancel(order.orderId),
 						{ method: 'POST' }
 					);
 					const nextStatus: OrderStatus =

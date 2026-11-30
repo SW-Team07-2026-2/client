@@ -65,6 +65,7 @@ export interface ChatActionResult {
 	total_steps: number;
 	details: string[];
 	error?: string | null;
+	attempt?: number;
 }
 
 export interface StreamChatOptions {

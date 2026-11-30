@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { cartState, goBackOrFallback, toast } from '#lib/common/logic';
+import { CART_API } from '#lib/config/endpoints';
 import { CART_MAX_QTY_PER_OPTION } from '#lib/config/pay';
 import { CHECKOUT_ROUTE_PATH } from '#lib/config/routes';
 import { saveCheckoutDraft } from './checkoutDraft';
@@ -77,7 +78,7 @@ export class CartPageController {
 		this.errorMessage = null;
 
 		try {
-			const res = await api<CartViewResponse>('/api/cart');
+			const res = await api<CartViewResponse>(CART_API.root);
 			if (token !== this.loadToken) return;
 			this.applyCartView(res, !silent || this.items.length === 0);
 		} catch (err) {
@@ -124,7 +125,7 @@ export class CartPageController {
 		this.busyOptions = { ...this.busyOptions, [optionId]: true };
 
 		try {
-			const res = await api<CartViewResponse>(`/api/cart/items/${optionId}`, {
+			const res = await api<CartViewResponse>(CART_API.item(optionId), {
 				method: 'PUT',
 				body: JSON.stringify({ qty: nextQty })
 			});
@@ -152,7 +153,7 @@ export class CartPageController {
 		this.busyOptions = { ...this.busyOptions, [optionId]: true };
 
 		try {
-			const res = await api<CartViewResponse>(`/api/cart/items/${optionId}`, {
+			const res = await api<CartViewResponse>(CART_API.item(optionId), {
 				method: 'DELETE'
 			});
 			this.applyCartView(res, false);
@@ -171,7 +172,7 @@ export class CartPageController {
 		this.clearing = true;
 
 		try {
-			await api<void>('/api/cart', { method: 'DELETE' });
+			await api<void>(CART_API.root, { method: 'DELETE' });
 			this.items = [];
 			this.selectedMap = {};
 			cartState.syncFromCartView({ items: [], totalPrice: 0 });

@@ -4,6 +4,7 @@ import { toast } from '#lib/common/logic';
 import {
 	checkSignupSession,
 	loadCatalogArtists,
+	loadOnboardingSimilarArtists,
 	loadWelcomeTerms,
 	submitWelcomeSignup,
 	type ArtistItem,
@@ -96,6 +97,22 @@ export class WelcomePageController {
 		}
 		if (!this.selectedIds.includes(artist.id)) {
 			this.selectedIds = [...this.selectedIds, artist.id];
+			void this.appendSimilarArtistsFor(artist.id);
+		}
+	};
+
+	private appendSimilarArtistsFor = async (artistId: string): Promise<void> => {
+		const existingIds = this.artists.map((a) => a.id);
+		const similar = await loadOnboardingSimilarArtists({
+			artistId,
+			excludeIds: existingIds,
+			size: 3
+		});
+		if (similar.length === 0) return;
+		const currentSet = new Set(this.artists.map((a) => a.id));
+		const fresh = similar.filter((item) => !currentSet.has(item.id));
+		if (fresh.length > 0) {
+			this.artists = [...this.artists, ...fresh];
 		}
 	};
 

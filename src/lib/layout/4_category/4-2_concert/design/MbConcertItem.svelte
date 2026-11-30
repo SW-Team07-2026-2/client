@@ -9,6 +9,7 @@
 		markImageCorsBlocked,
 		resolveImageCrossOrigin
 	} from '#lib/common/design/fluid/imageColor';
+	import { formatConcertPrice } from '#lib/common/utils/format';
 	import type { ConcertSelectPayload } from '../logic/concertCategory.svelte';
 
 	interface Props {
@@ -50,11 +51,7 @@
 		imgError = true;
 	}
 
-	function formatPrice(price?: number | null): string {
-		if (typeof price !== 'number' || !Number.isFinite(price)) return '';
-		if (price === 0) return '무료';
-		return `${Math.round(price).toLocaleString('ko-KR')}원`;
-	}
+	const formatPrice = formatConcertPrice;
 
 	function handleSelect() {
 		if (!interactive) return;

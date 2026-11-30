@@ -73,10 +73,26 @@ function getCurrentTime(): string {
 	return `${period} ${formattedHours}:${minutes}`;
 }
 
+export interface MobileBotBubble {
+	text: string;
+	thinking?: boolean;
+}
+
+function toPlainBubbleText(raw: string): string {
+	return raw
+		.replace(/```[\s\S]*?```/g, ' ')
+		.replace(/[*_`#>~]+/g, '')
+		.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+		.replace(/\s+/g, ' ')
+		.trim();
+}
+
 export interface ChatBotControllerCallbacks {
 	onScrollToBottom?: (smooth?: boolean) => void | Promise<void>;
 	onBotStateChange?: (state: BotState) => void;
 	onOpenChange?: (open: boolean) => void;
+	isChatOpen?: () => boolean;
+	onMobileBubbleChange?: (bubble: MobileBotBubble | null) => void;
 }
 
 /**
@@ -113,6 +129,7 @@ export class ChatBotController {
 	private happyTimer: ReturnType<typeof setTimeout> | null = null;
 	private dotTimer: ReturnType<typeof setInterval> | null = null;
 	private attachmentErrorTimer: ReturnType<typeof setTimeout> | null = null;
+	private mobileBubbleTimer: ReturnType<typeof setTimeout> | null = null;
 	private streamRafId: number | null = null;
 
 	constructor(apiUrl = DEFAULT_CHAT_API_URL, callbacks: ChatBotControllerCallbacks = {}) {
@@ -175,6 +192,32 @@ export class ChatBotController {
 		this.clearAttachmentErrorTimer();
 		this.attachmentError = null;
 	};
+
+	private clearMobileBubbleTimer() {
+		if (this.mobileBubbleTimer) {
+			clearTimeout(this.mobileBubbleTimer);
+			this.mobileBubbleTimer = null;
+		}
+	}
+
+	dismissMobileBubble = (): void => {
+		this.clearMobileBubbleTimer();
+		this.callbacks.onMobileBubbleChange?.(null);
+	};
+
+	private emitMobileBubble(bubble: MobileBotBubble | null, autoHideMs?: number) {
+		if (!isMobile.current || this.callbacks.isChatOpen?.()) {
+			if (bubble !== null) return;
+		}
+		this.clearMobileBubbleTimer();
+		this.callbacks.onMobileBubbleChange?.(bubble);
+		if (bubble && autoHideMs && autoHideMs > 0) {
+			this.mobileBubbleTimer = setTimeout(() => {
+				this.mobileBubbleTimer = null;
+				this.callbacks.onMobileBubbleChange?.(null);
+			}, autoHideMs);
+		}
+	}
 
 	private clearAttachmentErrorTimer() {
 		if (this.attachmentErrorTimer) {
@@ -673,6 +716,14 @@ export class ChatBotController {
 					actions: pendingActions.length > 0 ? [...pendingActions] : undefined
 				}));
 			}
+			const finalText = accumulatedText || '';
+			if (finalText && isMobile.current && !this.callbacks.isChatOpen?.()) {
+				const plain = toPlainBubbleText(finalText);
+				if (plain) {
+					this.emitMobileBubble({ text: plain, thinking: false }, 7500);
+				}
+			}
+
 			void this.callbacks.onScrollToBottom?.();
 			resolveDrain?.();
 			resolveDrain = null;
@@ -735,7 +786,14 @@ export class ChatBotController {
 								? 2
 								: 1;
 				displayedLen = Math.min(accumulatedText.length, displayedLen + step);
-				updateBotMessage((m) => ({ ...m, text: accumulatedText.slice(0, displayedLen) }));
+				const revealed = accumulatedText.slice(0, displayedLen);
+				updateBotMessage((m) => ({ ...m, text: revealed }));
+				if (isMobile.current && !this.callbacks.isChatOpen?.()) {
+					const plain = toPlainBubbleText(revealed);
+					if (plain) {
+						this.emitMobileBubble({ text: plain, thinking: false });
+					}
+				}
 				void this.callbacks.onScrollToBottom?.(false);
 			}
 
@@ -932,31 +990,42 @@ export class ChatBotController {
 				...streamCallbacks
 			});
 
-			// 프론트 UI 조작 실행 -> 완료/중단/실패 결과를 자동으로 서버에 보고하여 AI 마무리 답변 수신
-			if (uiControlState.pending && !streamErrored && !userAborted) {
+			// 프론트 UI 조작 실행 -> 완료/중단/실패 결과를 자동으로 서버에 보고 (실패 시 최대 1회 자동 재시도 허용)
+			let uiAttempt = 0;
+			let ranUiSequence = false;
+			while (uiControlState.pending && !streamErrored && !userAborted && uiAttempt < 2) {
 				const uiSeq = uiControlState.pending;
 				uiControlState.pending = null;
+				uiAttempt += 1;
+				ranUiSequence = true;
 
 				this.setBotState('thinking');
-				this.setStatus('화면을 직접 조작하고 있어요...');
+				this.setStatus(
+					uiAttempt === 1 ? '화면을 직접 조작하고 있어요...' : '화면을 다시 시도하고 있어요...'
+				);
 				const uiResult = await aiUiDriver.runSequence(uiSeq.steps, {
 					closeChat: () => this.callbacks.onOpenChange?.(false)
 				});
 
-				// 조작 완료/중단 후 PC(패널 재확장)·모바일(챗봇 화면 복귀) 모두 자동으로 챗봇을 다시 열어 마무리 안내 표시
-				this.callbacks.onOpenChange?.(true);
-				void this.callbacks.onScrollToBottom?.(false);
-
 				if (uiSeq.awaitResult && !userAborted) {
 					doneStatus = null;
 					this.setBotState('thinking');
-					this.setStatus('조작 결과를 정리하고 있어요...');
+					const willMaybeRetry = uiResult.status === 'failed' && uiAttempt < 2;
+					const statusMsg = willMaybeRetry
+						? '실패 원인을 확인해 다시 시도하고 있어요...'
+						: '조작 결과를 정리하고 있어요...';
+					this.setStatus(statusMsg);
+					if (isMobile.current && !this.callbacks.isChatOpen?.()) {
+						this.emitMobileBubble({ text: statusMsg, thinking: true });
+					}
 					pushBotStep(
 						uiResult.status === 'completed'
 							? '화면 조작 완료'
 							: uiResult.status === 'aborted'
 								? '화면 조작 중단됨'
-								: '화면 조작 일부 실패',
+								: uiAttempt < 2
+									? '화면 조작 실패 (재시도 확인 중)'
+									: '화면 조작 일부 실패',
 						'tool_calling',
 						'control_ui',
 						uiResult.details
@@ -964,13 +1033,21 @@ export class ChatBotController {
 
 					await streamAIChat({
 						message: '',
-						actionResult: uiResult,
+						actionResult: { ...uiResult, attempt: uiAttempt },
 						clientContext: buildClientContext(),
 						apiUrl: this.apiUrl,
 						signal: this.abortCtrl.signal,
 						...streamCallbacks
 					});
 				}
+			}
+
+			// PC는 우측 하단 작은 패널이라 다시 펼쳐도 본문을 가리지 않지만,
+			// 모바일은 전체 화면 챗봇이라 방금 이동한 화면을 가리지 않도록 닫힌 상태를 유지하고
+			// 상단 헤더 AI 얼굴 아래 작은 말풍선으로 마무리 안내를 표시한다.
+			if (ranUiSequence && !isMobile.current) {
+				this.callbacks.onOpenChange?.(true);
+				void this.callbacks.onScrollToBottom?.(false);
 			}
 
 			// SSE가 먼저 종료되었더라도 남은 글자 타이핑 페이싱이 끝날 때까지 자연스럽게 대기
@@ -1032,6 +1109,7 @@ export class ChatBotController {
 		this.clearRetryTimer();
 		this.clearHappyTimer();
 		this.clearAttachmentErrorTimer();
+		this.clearMobileBubbleTimer();
 		this.stopDotAnimation();
 		this.stopStreamPacer();
 		this.onAbortActiveStream = null;

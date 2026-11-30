@@ -1,56 +1,21 @@
-# sv
+# INDIG Frontend
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+인디 밴드 통합 플랫폼(INDIG)의 웹 프론트엔드입니다.  
+SvelteKit + Svelte 5(Runes) + TypeScript + Tailwind CSS 기반으로 PC/모바일 반응형 UI, 카탈로그 탐색·필터링, 공연 예매, 음반·굿즈 커머스, AI 챗봇 및 개인화 추천 연동을 제공합니다.
 
-## Creating a project
-
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
-```
-
-To recreate this project with the same configuration:
+## 실행
 
 ```sh
-# recreate this project
-pnpm dlx sv@1.1.1 create --template minimal --types ts --add prettier eslint tailwindcss="plugins:none" --install pnpm .
+pnpm install
+pnpm dev       # 개발 서버 실행
+pnpm build     # 프로덕션 빌드
+pnpm check     # 타입 · Svelte 진단
+pnpm lint      # Prettier · ESLint 검사
 ```
 
-## Adding features
+## 문서
 
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+- [환경 변수 가이드 (docs/env.md)](docs/env.md)
+- [라우트 · 기능 요약 (docs/routes-and-features.md)](docs/routes-and-features.md)
+- [API 연동 요약 (docs/api-integration.md)](docs/api-integration.md)
+- [섹션 아키텍처 (docs/frontend_section_architecture.md)](docs/frontend_section_architecture.md)

@@ -56,6 +56,7 @@ export const CONCERT_API = {
 	search: '/api/concerts/search',
 	following: '/api/concerts/following',
 	queue: (concertId: number | string) => `/api/concerts/${concertId}/queue`,
+	queueStatus: (concertId: number | string) => `/api/concerts/${concertId}/queue/status`,
 	seats: (concertId: number | string) => `/api/concerts/${concertId}/seats`,
 	bookings: '/api/concerts/bookings',
 	booking: (bookingId: number | string) => `/api/concerts/bookings/${bookingId}`,
@@ -71,5 +72,17 @@ export const CART_API = {
 } as const;
 
 export const PAYMENT_API = {
-	confirm: '/api/payments/confirm'
+	confirm: '/api/payments/confirm',
+	me: '/api/payments/me'
+} as const;
+
+export type RecommenderTab = 'artists' | 'physical-albums' | 'goods' | 'concerts';
+export type RecommenderTargetType = 'ARTIST' | 'CONCERT' | 'PHYSICAL_ALBUM' | 'GOODS';
+
+export const RECOMMENDER_API = {
+	recommend: (tab: RecommenderTab) => `/api/recommender/${tab}`,
+	popular: (tab: RecommenderTab) => `/api/recommender/popular/${tab}`,
+	similar: (targetType: RecommenderTargetType, itemId: number | string) =>
+		`/api/recommender/similar/${targetType}/${itemId}`,
+	onboardingSimilar: '/api/recommender/onboarding/similar'
 } as const;

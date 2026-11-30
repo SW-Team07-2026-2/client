@@ -1,4 +1,5 @@
 import { toast } from '#lib/common/logic';
+import { trackShareByUrl } from '#lib/common/logic/analytics';
 
 export interface SharePageOptions {
 	/** OS 공유 시트에 표시할 제목 */
@@ -24,6 +25,7 @@ export async function copyCurrentPageLink(
 	try {
 		if (navigator.clipboard?.writeText) {
 			await navigator.clipboard.writeText(url);
+			trackShareByUrl(url);
 			toast.success(successMessage);
 			return;
 		}
@@ -38,6 +40,7 @@ export async function copyCurrentPageLink(
 		input.select();
 		document.execCommand('copy');
 		document.body.removeChild(input);
+		trackShareByUrl(url);
 		toast.success(successMessage);
 	} catch {
 		toast.error('링크를 복사하지 못했습니다.');
@@ -61,6 +64,7 @@ export async function shareCurrentPage(options: SharePageOptions = {}): Promise<
 		try {
 			if (typeof navigator.canShare !== 'function' || navigator.canShare(shareData)) {
 				await navigator.share(shareData);
+				trackShareByUrl(url);
 				return;
 			}
 		} catch (err) {

@@ -1094,7 +1094,8 @@
 		box-shadow: inset 0 0 0 var(--fd-border-w, 0px) var(--fd-i-border);
 		transition:
 			background-color 0.15s,
-			box-shadow 0.15s;
+			box-shadow 0.15s,
+			color 0.22s ease;
 	}
 
 	.fd-body:hover {
@@ -1108,6 +1109,6 @@
 	.fd-wrap[data-ready] .fd-body:hover {
 		background: transparent;
 		box-shadow: none;
-		transition: none;
+		transition: color 0.22s ease;
 	}
 </style>

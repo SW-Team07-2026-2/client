@@ -3,6 +3,7 @@ import { api, auth } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { goBackOrFallback } from '#lib/common/logic';
 import { toast } from '#lib/common/logic/toast.svelte';
+import { formatWon } from '#lib/common/utils/format';
 import { CONCERT_API } from '#lib/config/endpoints';
 import { TOSS_CLIENT_KEY } from '#lib/config/pay';
 import {
@@ -98,7 +99,7 @@ export const QUEUE_LEAVE_WARNING = {
 } as const;
 
 export function formatBookingPrice(price: number): string {
-	return `${Math.max(0, Math.round(price)).toLocaleString('ko-KR')}원`;
+	return formatWon(Math.max(0, Math.round(price))) || '0원';
 }
 
 export function formatTimerSeconds(sec: number): string {
@@ -476,7 +477,7 @@ export class BookingPageController {
 		void loadTossPaymentsSdk().catch(() => { });
 
 		try {
-			const status = await api<QueueStatusDto>(`/api/concerts/${this.concertId}/queue`, {
+			const status = await api<QueueStatusDto>(CONCERT_API.queue(this.concertId), {
 				method: 'POST'
 			});
 			if (this.destroyed) return;
@@ -523,7 +524,7 @@ export class BookingPageController {
 
 		try {
 			const status = await api<QueueStatusDto>(
-				`/api/concerts/${this.concertId}/queue/status`
+				CONCERT_API.queueStatus(this.concertId)
 			);
 			if (this.destroyed) return;
 			await this.handleQueueStatus(status);
@@ -590,7 +591,7 @@ export class BookingPageController {
 				this.selectedSessionId !== null
 					? `?sessionId=${this.selectedSessionId}`
 					: '';
-			const map = await api<SeatMapDto>(`/api/concerts/${this.concertId}/seats${qs}`, {
+			const map = await api<SeatMapDto>(`${CONCERT_API.seats(this.concertId)}${qs}`, {
 				headers: this.getEntryHeaders()
 			});
 			if (this.destroyed || token !== this.seatLoadToken) return;
@@ -705,7 +706,7 @@ export class BookingPageController {
 		this.isCreatingBooking = true;
 		try {
 			const created = await api<BookingCreatedDto>(
-				`/api/concerts/${this.concertId}/bookings`,
+				`${CONCERT_API.detail(this.concertId)}/bookings`,
 				{
 					method: 'POST',
 					headers: this.getEntryHeaders(),
@@ -742,7 +743,7 @@ export class BookingPageController {
 						cancelText: '유지하기',
 						closeOnOverlay: true,
 						onConfirm: async () => {
-							await api(`/api/concerts/bookings/${existingId}/cancel`, { method: 'POST' });
+							await api(CONCERT_API.bookingCancel(existingId), { method: 'POST' });
 							toast.success('기존 선점을 취소했습니다. 다시 시도해 주세요.');
 							await this.loadSeatMap();
 						}
@@ -965,7 +966,7 @@ export class BookingPageController {
 		this.isCancellingHold = true;
 		try {
 			if (cancelServerHold && typeof bookingId === 'number') {
-				await api(`/api/concerts/bookings/${bookingId}/cancel`, { method: 'POST' });
+				await api(CONCERT_API.bookingCancel(bookingId), { method: 'POST' });
 			}
 			this.pendingBooking = null;
 			await this.loadSeatMap(true);

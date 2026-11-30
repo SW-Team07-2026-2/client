@@ -1,7 +1,7 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
 import { cartState, isMobile, type CartViewDto } from '#lib/common/logic';
-import { CONCERT_API } from '#lib/config/endpoints';
+import { CART_API, CATALOG_API, CONCERT_API, PAYMENT_API } from '#lib/config/endpoints';
 import {
 	buildBookingPayHref,
 	buildBookingSeatHref,
@@ -389,7 +389,7 @@ export class PaymentResultController {
 
 		try {
 			const res = await api<BookingConfirmResponse>(
-				`/api/concerts/bookings/${bookingId}/confirm`,
+				CONCERT_API.bookingConfirm(bookingId),
 				{
 					method: 'POST',
 					body: JSON.stringify({
@@ -582,7 +582,7 @@ export class PaymentResultController {
 		this.errorMessage = null;
 
 		try {
-			const res = await api<PaymentView>('/api/payments/confirm', {
+			const res = await api<PaymentView>(PAYMENT_API.confirm, {
 				method: 'POST',
 				body: JSON.stringify({
 					paymentKey,
@@ -685,7 +685,7 @@ export class PaymentResultController {
 	): Promise<void> {
 		try {
 			if (catalogOrderId !== null) {
-				const detail = await api<CatalogOrderDetailDto>(`/api/catalog/orders/${catalogOrderId}`);
+				const detail = await api<CatalogOrderDetailDto>(CATALOG_API.order(catalogOrderId));
 				if (token !== this.confirmToken) return;
 				if (detail) {
 					if (detail.pgOrderId) this.orderRef = detail.pgOrderId;
@@ -720,7 +720,7 @@ export class PaymentResultController {
 			}
 
 			if (!this.payment?.method) {
-				const page = await api<{ items?: PaymentView[] }>('/api/payments/me?size=20');
+				const page = await api<{ items?: PaymentView[] }>(`${PAYMENT_API.me}?size=20`);
 				if (token !== this.confirmToken) return;
 				const matched = (page?.items ?? []).find(
 					(p) =>
@@ -738,7 +738,7 @@ export class PaymentResultController {
 
 	private async refreshCartState(): Promise<void> {
 		try {
-			const res = await api<CartViewDto>('/api/cart');
+			const res = await api<CartViewDto>(CART_API.root);
 			cartState.syncFromCartView(res);
 		} catch {
 			// 무시

@@ -6,6 +6,7 @@ import {
 	type SignupAgreementInput,
 	type SignupResult
 } from '#lib/auth';
+import { CATALOG_API, RECOMMENDER_API } from '#lib/config/endpoints';
 
 export interface ArtistItem {
 	id: string;
@@ -75,7 +76,7 @@ export async function loadCatalogArtists(options?: {
 		page: number;
 		size: number;
 		hasNext: boolean;
-	}>(`/api/catalog/artists?${params.toString()}`);
+	}>(`${CATALOG_API.artists}?${params.toString()}`);
 
 	const items = Array.isArray(res?.items) ? res.items : [];
 	return {
@@ -83,6 +84,34 @@ export async function loadCatalogArtists(options?: {
 		page: res?.page ?? page,
 		hasNext: Boolean(res?.hasNext)
 	};
+}
+
+/**
+ * 온보딩 밴드 체인 유사 아티스트 추천 (GET /api/recommender/onboarding/similar)
+ * - 실패/미연동 시 빈 배열 반환 (기존 온보딩 흐름에 영향 없음)
+ */
+export async function loadOnboardingSimilarArtists(options: {
+	artistId: string | number;
+	excludeIds?: string[];
+	size?: number;
+}): Promise<ArtistItem[]> {
+	try {
+		const params = new URLSearchParams({
+			artistId: String(options.artistId),
+			size: String(options.size ?? 3)
+		});
+		const exclude = (options.excludeIds ?? []).filter(Boolean);
+		if (exclude.length > 0) {
+			params.set('exclude', exclude.join(','));
+		}
+		const res = await api<{ items?: CatalogArtistDto[] }>(
+			`${RECOMMENDER_API.onboardingSimilar}?${params.toString()}`
+		);
+		const items = Array.isArray(res?.items) ? res.items : [];
+		return items.map(mapCatalogDtoToArtistItem);
+	} catch {
+		return [];
+	}
 }
 
 /**

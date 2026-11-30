@@ -6,7 +6,7 @@
 		attachMobilePullToRefresh,
 		type PullToRefreshState
 	} from '#lib/common/logic/pullToRefresh';
-	import { ChatBotController } from './logic/chatBot.svelte';
+	import { ChatBotController, type MobileBotBubble } from './logic/chatBot.svelte';
 	import { DEFAULT_CHAT_API_URL } from './logic/chatStream';
 	import Bot, { type BotState } from './design/Bot.svelte';
 	import ChatMessages from './design/ChatMessages.svelte';
@@ -16,12 +16,15 @@
 	import MbChatInput from './design/MbChatInput.svelte';
 
 	export type { MediaCategory, ChatAttachment, ChatMessage } from './logic/types';
+	export type { MobileBotBubble } from './logic/chatBot.svelte';
 
 	interface Props {
 		/** 채팅창 열림 여부 (양방향 바인딩 가능) */
 		open?: boolean;
 		/** 봇의 현재 상태 연동 (thinking, talking 등 자동 반영) */
 		botState?: BotState;
+		/** 모바일 챗봇 닫힘 상태에서 헤더 AI 얼굴 아래에 표시할 작은 말풍선 */
+		mobileBubble?: MobileBotBubble | null;
 		/** true면 모바일 MbShellStage 좌측 패널 전용으로 렌더링 */
 		embedded?: boolean;
 		/** 닫기 이벤트 핸들러 */
@@ -39,6 +42,7 @@
 	let {
 		open = $bindable(false),
 		botState = $bindable<BotState>('idle'),
+		mobileBubble = $bindable<MobileBotBubble | null>(null),
 		embedded = false,
 		onClose,
 		onOpen,
@@ -111,6 +115,10 @@
 		onBotStateChange: (next) => {
 			botState = next;
 		},
+		isChatOpen: () => open,
+		onMobileBubbleChange: (next) => {
+			mobileBubble = next;
+		},
 		onOpenChange: (nextOpen) => {
 			if (!nextOpen) {
 				handleClose();
@@ -120,6 +128,12 @@
 				open = true;
 				void scrollToBottom(false);
 			}
+		}
+	});
+
+	$effect(() => {
+		if (open) {
+			ctrl.dismissMobileBubble();
 		}
 	});
 

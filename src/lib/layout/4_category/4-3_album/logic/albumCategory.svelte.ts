@@ -8,6 +8,7 @@ import {
 } from '#lib/common/catalog/albums';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
 import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
+import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { CatalogFeedController } from '../../_shared/logic/catalogFeedController.svelte';
 import { albumDetailState, type AlbumMediaItem } from './albumDetailState.svelte';
 
@@ -247,6 +248,12 @@ export class AlbumCategoryController {
 	/** 앨범 카드 선택 시 캐시 저장 후 상세 라우트 이동 */
 	selectAlbum = (payload: AlbumSelectPayload): void => {
 		const { group } = payload;
+		const idx = this.groupedAlbums.findIndex((g) => g.key === group.key);
+		trackFeedItemClick('PHYSICAL_ALBUM', group.routeId, {
+			feedMode: catalogFeed.resolvedFeedMode,
+			query: catalogFeed.debouncedQuery,
+			rank: idx >= 0 ? idx + 1 : 1
+		});
 		albumDetailState.cacheAlbum({
 			...group.primaryItem,
 			title: group.title,

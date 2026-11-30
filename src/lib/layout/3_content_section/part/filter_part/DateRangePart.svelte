@@ -425,6 +425,7 @@
 				const d = M.first + k;
 				e.setAttribute('role', 'gridcell');
 				e.setAttribute('aria-label', labelOf(d));
+				e.dataset.date = dayToIso(d);
 				if (d < TODAY) e.classList.add('is-past');
 				if (d === TODAY) e.classList.add('is-today');
 				return {

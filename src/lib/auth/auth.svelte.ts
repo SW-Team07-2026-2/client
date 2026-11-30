@@ -1,4 +1,5 @@
 import { APP_MODE, BASE_API_URL } from '#lib/config/api';
+import { AUTH_API, MEMBER_API } from '#lib/config/endpoints';
 
 /**
  * G3 GET /api/auth/me 응답 타입 (명세서 §1 G3)
@@ -382,7 +383,7 @@ class AuthStore {
 			);
 		}
 
-		const result = await api<SignupResult>('/api/auth/signup', {
+		const result = await api<SignupResult>(AUTH_API.signup, {
 			method: 'POST',
 			headers: {
 				'X-XSRF-TOKEN': xsrfToken
@@ -430,7 +431,7 @@ class AuthStore {
 	 * - 성공 시 로컬 인증 상태 및 메모리의 CSRF 토큰을 즉시 폐기
 	 */
 	async withdraw(): Promise<void> {
-		await api<null>('/api/members/me', {
+		await api<null>(MEMBER_API.me, {
 			method: 'DELETE'
 		});
 		this.clearAuth(true);
@@ -495,7 +496,7 @@ export async function api<T = unknown>(
 	}
 
 	// 401: 보호 API 토큰 만료 시 G5(/api/auth/refresh) 1회 시도 후 재요청
-	if (res.status === 401 && !retried && path !== '/api/auth/refresh' && path !== '/api/auth/signup') {
+	if (res.status === 401 && !retried && path !== AUTH_API.refresh && path !== AUTH_API.signup) {
 		const refreshStatus = await auth.refresh();
 		if (refreshStatus === 'OK') {
 			return api<T>(path, init, true);
@@ -529,6 +530,6 @@ export async function api<T = unknown>(
  * M24 GET /api/members/terms — 가입 약관 목록 조회 (공개)
  */
 export async function fetchTermsList(): Promise<TermsItem[]> {
-	const res = await api<{ items: TermsItem[] }>('/api/members/terms');
+	const res = await api<{ items: TermsItem[] }>(MEMBER_API.terms);
 	return res?.items ?? [];
 }

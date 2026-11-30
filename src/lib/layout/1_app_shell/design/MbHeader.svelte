@@ -1,9 +1,16 @@
 <script lang="ts">
+	import { fly } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import type { MobileBotBubble } from '../part/chat_bot';
+
 	interface Props {
 		hidden?: boolean;
 		scrolled?: boolean;
 		logoHiddenForSplash?: boolean;
 		logoSvgEl?: SVGSVGElement | undefined;
+		botBubble?: MobileBotBubble | null;
+		onBotBubbleClick?: () => void;
+		onBotBubbleDismiss?: () => void;
 		onLogoClick?: () => void;
 	}
 
@@ -12,6 +19,9 @@
 		scrolled = false,
 		logoHiddenForSplash = false,
 		logoSvgEl = $bindable(undefined),
+		botBubble = null,
+		onBotBubbleClick,
+		onBotBubbleDismiss,
 		onLogoClick
 	}: Props = $props();
 </script>
@@ -75,6 +85,45 @@
 	<div class="header-right">
 		<div class="header-actor-slot" data-shell-anchor="right-from" aria-hidden="true"></div>
 	</div>
+
+	<!-- 모바일 챗봇 닫힘 상태에서 AI가 말할 때 헤더 좌측 AI 얼굴 아래에 표시되는 컴팩트 말풍선 -->
+	{#if botBubble && !hidden}
+		<div
+			class="mb-bot-bubble"
+			class:is-thinking={Boolean(botBubble.thinking)}
+			role="status"
+			aria-live="polite"
+			transition:fly={{ y: -6, duration: 220, easing: cubicOut }}
+		>
+			<span class="mb-bot-bubble-tail" aria-hidden="true"></span>
+			<button
+				type="button"
+				class="mb-bot-bubble-body"
+				onclick={() => onBotBubbleClick?.()}
+				aria-label="딘디 답변 전체 보기"
+			>
+				<span class="mb-bot-bubble-text">{botBubble.text}</span>
+			</button>
+			<button
+				type="button"
+				class="mb-bot-bubble-close"
+				onclick={(e) => {
+					e.stopPropagation();
+					onBotBubbleDismiss?.();
+				}}
+				aria-label="말풍선 닫기"
+			>
+				<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+					<path
+						d="M4.5 4.5l7 7M11.5 4.5l-7 7"
+						stroke="currentColor"
+						stroke-width="1.6"
+						stroke-linecap="round"
+					/>
+				</svg>
+			</button>
+		</div>
+	{/if}
 </header>
 
 <style>
@@ -157,6 +206,86 @@
 
 	.logo-wrap.is-splash-hidden {
 		opacity: 0;
+	}
+
+	.mb-bot-bubble {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: var(--content-padding-x-mobile);
+		z-index: 60;
+		display: inline-flex;
+		align-items: flex-start;
+		gap: 0.35rem;
+		max-width: min(296px, calc(100vw - var(--content-padding-x-mobile) * 2));
+		padding: 0.52rem 0.55rem 0.52rem 0.78rem;
+		border-radius: 14px;
+		background: color-mix(in srgb, var(--surface) 88%, transparent);
+		-webkit-backdrop-filter: var(--glass-filter);
+		backdrop-filter: var(--glass-filter);
+		border: var(--thin-border);
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+		color: var(--fg);
+	}
+
+	.mb-bot-bubble-tail {
+		position: absolute;
+		top: -5px;
+		left: 13px;
+		width: 9px;
+		height: 9px;
+		transform: rotate(45deg);
+		background: color-mix(in srgb, var(--surface) 88%, transparent);
+		border-left: var(--thin-border);
+		border-top: var(--thin-border);
+		pointer-events: none;
+	}
+
+	.mb-bot-bubble-body {
+		flex: 1;
+		min-width: 0;
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: inherit;
+		text-align: left;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.mb-bot-bubble-text {
+		display: -webkit-box;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		font-size: 0.78rem;
+		line-height: 1.42;
+		word-break: keep-all;
+	}
+
+	.mb-bot-bubble.is-thinking .mb-bot-bubble-text {
+		color: var(--muted);
+	}
+
+	.mb-bot-bubble-close {
+		flex-shrink: 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		margin-top: -1px;
+		border-radius: 9999px;
+		border: none;
+		background: transparent;
+		color: var(--muted);
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.mb-bot-bubble-close:active {
+		background: var(--surface-2);
+		color: var(--fg);
 	}
 
 	.logo-svg {

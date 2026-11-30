@@ -1,6 +1,12 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
-import { CATALOG_API, CONCERT_API } from '#lib/config/endpoints';
+import {
+	CATALOG_API,
+	CONCERT_API,
+	RECOMMENDER_API,
+	type RecommenderTargetType
+} from '#lib/config/endpoints';
+import { track } from '#lib/common/logic/analytics';
 import {
 	mapPhysicalItem,
 	resolveAlbumCoverUrl,
@@ -236,14 +242,52 @@ export async function fetchArtistGoods(
 	}
 }
 
-/* ── 2) 비슷한 추천 아이템 조회 (임시: 기본 목록 API 사용 · 추후 추천 API로 엔드포인트 교체) ── */
+/* ── 2) 비슷한 추천 아이템 조회 (AI 추천 /api/recommender/similar 우선 + 기본 목록 폴백) ── */
+
+interface SimilarEnvelope<T> {
+	data?: T;
+}
+
+async function fetchSimilarFromRecommender<T>(
+	targetType: RecommenderTargetType,
+	itemId: number,
+	size: number
+): Promise<T[] | null> {
+	try {
+		const res = await api<PageItemsResponse<SimilarEnvelope<T> | T>>(
+			`${RECOMMENDER_API.similar(targetType, itemId)}?size=${Math.min(30, Math.max(1, size))}`
+		);
+		const raw = Array.isArray(res?.items) ? res.items : [];
+		const unwrapped = raw
+			.map((entry) => {
+				if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
+					return entry.data as T;
+				}
+				return entry as T;
+			})
+			.filter((item): item is T => item !== null && item !== undefined);
+		return unwrapped.length > 0 ? unwrapped : null;
+	} catch {
+		return null;
+	}
+}
 
 export async function fetchSimilarArtists(
 	excludeArtistId: number,
 	size = RELATED_RAIL_LIMIT
 ): Promise<CatalogArtist[]> {
 	try {
-		// TODO: 추후 비슷한 아티스트 추천 API 연동 시 엔드포인트 교체
+		const recItems = await fetchSimilarFromRecommender<ArtistItemDto>(
+			'ARTIST',
+			excludeArtistId,
+			size + 2
+		);
+		if (recItems) {
+			return recItems
+				.map(mapArtistItem)
+				.filter((a) => a.id !== excludeArtistId)
+				.slice(0, size);
+		}
 		const res = await api<PageItemsResponse<ArtistItemDto>>(
 			`${CATALOG_ENDPOINTS.artist.search}?size=${size + 2}`
 		);
@@ -263,7 +307,17 @@ export async function fetchSimilarConcerts(
 	size = RELATED_RAIL_LIMIT
 ): Promise<CatalogConcert[]> {
 	try {
-		// TODO: 추후 비슷한 공연 추천 API 연동 시 엔드포인트 교체
+		const recItems = await fetchSimilarFromRecommender<ConcertSummaryDto>(
+			'CONCERT',
+			excludeConcertId,
+			size + 2
+		);
+		if (recItems) {
+			return recItems
+				.map(mapConcertSummary)
+				.filter((c) => c.id !== excludeConcertId)
+				.slice(0, size);
+		}
 		const res = await api<PageItemsResponse<ConcertSummaryDto>>(
 			`${CATALOG_ENDPOINTS.concert.search}?size=${size + 2}`
 		);
@@ -283,7 +337,15 @@ export async function fetchSimilarAlbums(
 	size = RELATED_RAIL_LIMIT
 ): Promise<AlbumCardGroup[]> {
 	try {
-		// TODO: 추후 비슷한 음반 추천 API 연동 시 엔드포인트 교체
+		const recItems = await fetchSimilarFromRecommender<PhysicalItemDto>(
+			'PHYSICAL_ALBUM',
+			excludeAlbumId,
+			size + 8
+		);
+		if (recItems) {
+			const groups = await buildAlbumCardGroups(recItems.map(mapPhysicalItem), excludeAlbumId);
+			if (groups.length > 0) return groups.slice(0, size);
+		}
 		const res = await api<PageItemsResponse<PhysicalItemDto>>(
 			`${CATALOG_ENDPOINTS.album.search}?size=${size + 8}`
 		);
@@ -301,7 +363,17 @@ export async function fetchSimilarGoods(
 	size = RELATED_RAIL_LIMIT
 ): Promise<CatalogGoods[]> {
 	try {
-		// TODO: 추후 비슷한 굿즈 추천 API 연동 시 엔드포인트 교체
+		const recItems = await fetchSimilarFromRecommender<GoodsItemDto>(
+			'GOODS',
+			excludeGoodsId,
+			size + 2
+		);
+		if (recItems) {
+			return recItems
+				.map(mapGoodsItem)
+				.filter((g) => g.id !== excludeGoodsId)
+				.slice(0, size);
+		}
 		const res = await api<PageItemsResponse<GoodsItemDto>>(
 			`${CATALOG_ENDPOINTS.goods.search}?size=${size + 2}`
 		);
@@ -316,20 +388,23 @@ export async function fetchSimilarGoods(
 	}
 }
 
-/* ── 3) 상세 내 추천 아이템 클릭 시 캐시 저장 + 상세 이동 공용 핸들러 ── */
+/* ── 3) 상세 내 추천 아이템 클릭 시 캐시 저장 + 추천 클릭 메트릭 + 상세 이동 공용 핸들러 ── */
 
 export function openRelatedArtist(payload: ArtistSelectPayload): void {
+	track('RECOMMEND_CLICK', 'ARTIST', payload.artist.id, 1, { source: 'similar_rail' });
 	artistDetailState.cacheArtist(payload.artist, payload.waveColor);
 	navigateDetailToDetail(`/artist/${payload.artist.id}`);
 }
 
 export function openRelatedConcert(payload: ConcertSelectPayload): void {
+	track('RECOMMEND_CLICK', 'CONCERT', payload.concert.id, 1, { source: 'similar_rail' });
 	concertDetailState.cacheConcert(payload.concert);
 	navigateDetailToDetail(`/concert/${payload.concert.id}`);
 }
 
 export function openRelatedAlbum(payload: AlbumSelectPayload): void {
 	const { group } = payload;
+	track('RECOMMEND_CLICK', 'PHYSICAL_ALBUM', group.routeId, 1, { source: 'similar_rail' });
 	albumDetailState.cacheAlbum({
 		...group.primaryItem,
 		title: group.title,
@@ -339,6 +414,7 @@ export function openRelatedAlbum(payload: AlbumSelectPayload): void {
 }
 
 export function openRelatedGoods(payload: GoodsSelectPayload): void {
+	track('RECOMMEND_CLICK', 'GOODS', payload.goods.id, 1, { source: 'similar_rail' });
 	goodsDetailState.cacheGoods(payload.goods);
 	navigateDetailToDetail(`/goods/${payload.goods.id}`);
 }

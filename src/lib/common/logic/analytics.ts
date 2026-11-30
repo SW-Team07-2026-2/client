@@ -1,5 +1,5 @@
 import { api, auth } from '#lib/auth';
-import type { CatalogCategoryKey } from '#lib/common/catalog/catalogFeed';
+import type { CatalogCategoryKey, CatalogFeedMode } from '#lib/common/catalog/catalogFeed';
 import {
 	ANALYTICS_HOSTS,
 	GA_MEASUREMENT_ID,
@@ -161,6 +161,39 @@ export function trackNavigation(pathname: string | null): void {
 	if (!route || !targetType) return;
 	detail = { targetType, targetId: route.id, since: Date.now() };
 	track('DETAIL_VIEW', targetType, route.id);
+}
+
+/**
+ * 목록 카드 클릭 시 현재 피드 모드 · 검색어에 맞춰 SEARCH_CLICK 또는 RECOMMEND_CLICK을 기록한다.
+ */
+export function trackFeedItemClick(
+	targetType: MetricTargetType,
+	targetId: number,
+	opts: { feedMode?: CatalogFeedMode; query?: string; rank?: number }
+): void {
+	const keyword = opts.query?.trim();
+	if (keyword) {
+		track('SEARCH_CLICK', targetType, targetId, Math.max(1, opts.rank ?? 1), { keyword });
+		return;
+	}
+	if (opts.feedMode === 'recommend' || opts.feedMode === 'popular') {
+		track('RECOMMEND_CLICK', targetType, targetId, 1, { source: opts.feedMode });
+	}
+}
+
+/**
+ * 상세 페이지 링크 공유 완료 시 URL에서 대상(아티스트·공연·음반·굿즈)을 추출해 SHARE를 기록한다.
+ */
+export function trackShareByUrl(url?: string): void {
+	if (typeof window === 'undefined') return;
+	try {
+		const parsed = new URL(url ?? window.location.href, window.location.origin);
+		const route = parseCatalogDetailRoute(parsed.pathname);
+		if (!route) return;
+		track('SHARE', DETAIL_TARGET[route.category], route.id, 1);
+	} catch {
+		// URL 파싱 실패 시 무시
+	}
 }
 
 // 상세 화면을 떠나거나 탭이 가려지면 그때까지 머문 시간을 보내고, 다시 보이면 이어서 잰다

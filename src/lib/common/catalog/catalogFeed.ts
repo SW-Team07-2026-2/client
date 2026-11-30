@@ -1,5 +1,10 @@
-import { api } from '#lib/auth/auth.svelte';
-import { CATALOG_API, CONCERT_API } from '#lib/config/endpoints';
+import { api, auth } from '#lib/auth/auth.svelte';
+import {
+	CATALOG_API,
+	CONCERT_API,
+	RECOMMENDER_API,
+	type RecommenderTab
+} from '#lib/config/endpoints';
 import {
 	DEFAULT_FOLLOW_SORT,
 	DEFAULT_PRICE_MAX,
@@ -29,6 +34,22 @@ export interface CatalogPageResult<T> {
 }
 
 export const CATALOG_DEFAULT_PAGE_SIZE = 20;
+
+const CATEGORY_TO_RECOMMENDER_TAB: Record<CatalogCategoryKey, RecommenderTab> = {
+	artist: 'artists',
+	concert: 'concerts',
+	album: 'physical-albums',
+	goods: 'goods'
+};
+
+interface RecommendedItemEnvelope<R> {
+	item_id?: number;
+	target_type?: string;
+	score?: number;
+	reason_type?: string;
+	reason_text?: string | null;
+	data?: R;
+}
 
 export const CATALOG_ENDPOINTS: Record<
 	CatalogCategoryKey,
@@ -90,11 +111,6 @@ export function resolveCatalogErrorMessage(err: unknown, entityLabel: string): s
 		return '서버와 연결할 수 없습니다. 네트워크 연결 또는 API 서버 상태를 확인해 주세요.';
 	}
 	return msg || `${entityLabel} 목록을 불러오는 중 오류가 발생했습니다.`;
-}
-
-export function formatKrwPrice(price?: number | null): string {
-	if (typeof price !== 'number' || !Number.isFinite(price)) return '';
-	return `${price.toLocaleString('ko-KR')}원`;
 }
 
 export function buildCatalogActionSetting(
@@ -269,6 +285,57 @@ export async function fetchCatalogPage<T, R = T>(opts: {
 			if (opts.genre?.trim()) p.set('genre', opts.genre.trim());
 			return p;
 		})();
+
+	// 추천 / 인기 피드 + 키워드 검색어(q)가 없는 경우 AI 추천 API 우선 조회 (실패·미준비 시 기본 목록 API로 폴백)
+	const shouldUseRecommender =
+		!opts.endpoint &&
+		Boolean(opts.category) &&
+		!opts.query?.trim() &&
+		(opts.feedMode === 'recommend' || opts.feedMode === 'popular');
+
+	if (shouldUseRecommender && opts.category) {
+		const tab = CATEGORY_TO_RECOMMENDER_TAB[opts.category];
+		const recEndpoint =
+			opts.feedMode === 'recommend' && auth.isLoggedIn
+				? RECOMMENDER_API.recommend(tab)
+				: RECOMMENDER_API.popular(tab);
+
+		try {
+			const recRes = await api<{
+				items?: Array<RecommendedItemEnvelope<R> | R>;
+				page?: number;
+				size?: number;
+				hasNext?: boolean;
+				degraded?: boolean;
+			}>(`${recEndpoint}?${params.toString()}`);
+
+			const rawRecItems = Array.isArray(recRes?.items) ? recRes.items : [];
+			const unwrapped: R[] = rawRecItems
+				.map((entry) => {
+					if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
+						return entry.data as R;
+					}
+					return entry as R;
+				})
+				.filter((item): item is R => item !== null && item !== undefined);
+
+			// 추천 서버가 정상 응답하고(degraded=false) 데이터가 있으면 바로 반환
+			if (!recRes?.degraded || unwrapped.length > 0) {
+				const items = opts.mapItem
+					? unwrapped.map((item) => opts.mapItem!(item))
+					: (unwrapped as unknown as T[]);
+				return {
+					items,
+					page: typeof recRes?.page === 'number' ? recRes.page : opts.page,
+					size: typeof recRes?.size === 'number' ? recRes.size : safeSize,
+					hasNext: Boolean(recRes?.hasNext),
+					degraded: Boolean(recRes?.degraded)
+				};
+			}
+		} catch (err) {
+			console.warn(`[Recommender fallback -> ${endpoint}]`, err);
+		}
+	}
 
 	const res = await api<{
 		items?: R[];

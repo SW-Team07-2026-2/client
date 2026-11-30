@@ -6,6 +6,7 @@ import {
 } from '#lib/common/catalog/concerts';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
 import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
+import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { CatalogFeedController } from '../../_shared/logic/catalogFeedController.svelte';
 import { concertDetailState } from './concertDetailState.svelte';
 
@@ -87,6 +88,12 @@ export class ConcertCategoryController {
 	};
 
 	selectConcert = (payload: ConcertSelectPayload): void => {
+		const idx = this.feed.items.findIndex((c) => c.id === payload.concert.id);
+		trackFeedItemClick('CONCERT', payload.concert.id, {
+			feedMode: catalogFeed.resolvedFeedMode,
+			query: catalogFeed.debouncedQuery,
+			rank: idx >= 0 ? idx + 1 : 1
+		});
 		concertDetailState.cacheConcert(payload.concert);
 		void goto(`/concert/${payload.concert.id}`, { reset: false });
 	};

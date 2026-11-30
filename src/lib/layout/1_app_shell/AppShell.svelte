@@ -12,7 +12,14 @@
 		MOBILE_NAV_ITEMS,
 		type MobileShellPane
 	} from './logic/appShell.svelte';
-	import { AiGhostCursor, aiUiDriver, Bot, ChatBot, type BotState } from './part/chat_bot';
+	import {
+		AiGhostCursor,
+		aiUiDriver,
+		Bot,
+		ChatBot,
+		type BotState,
+		type MobileBotBubble
+	} from './part/chat_bot';
 	import PcHeader from './design/PcHeader.svelte';
 	import MbHeader from './design/MbHeader.svelte';
 	import MbNavigationBar from './design/MbNavigationBar.svelte';
@@ -41,6 +48,7 @@
 
 	let pcBotOpen = $state(false);
 	let botState = $state<BotState>('idle');
+	let mobileBotBubble = $state<MobileBotBubble | null>(null);
 	let pcLogoWrapEl = $state<HTMLDivElement | undefined>(undefined);
 	let mobileLogoSvgEl = $state<SVGSVGElement | undefined>(undefined);
 	let mobileBotRef = $state<{ wink?: (side: 'left' | 'right') => void } | null>(null);
@@ -52,7 +60,7 @@
 		Boolean(rootSplash?.active && !rootSplash.revealed)
 	);
 	const isMobileHeaderHidden = $derived(
-		!mobileHeaderAlwaysVisible && ctrl.isMobileHeaderHidden
+		!mobileHeaderAlwaysVisible && ctrl.isMobileHeaderHidden && !mobileBotBubble
 	);
 
 	// 모바일 로그인 상태일 때만 안 읽은 알림 배지(점) 동기화
@@ -147,6 +155,7 @@
 					embedded={true}
 					open={ctrl.activeMobilePane === 'left'}
 					bind:botState
+					bind:mobileBubble={mobileBotBubble}
 					onClose={ctrl.closeMobileOverlay}
 					onOpen={() => ctrl.openMobileOverlay('chatbot')}
 				/>
@@ -158,6 +167,14 @@
 					scrolled={ctrl.isMobileHeaderScrolled}
 					logoHiddenForSplash={isLogoHiddenForSplash}
 					bind:logoSvgEl={mobileLogoSvgEl}
+					botBubble={ctrl.activeMobilePane === 'center' ? mobileBotBubble : null}
+					onBotBubbleClick={() => {
+						mobileBotBubble = null;
+						ctrl.openMobileOverlay('chatbot');
+					}}
+					onBotBubbleDismiss={() => {
+						mobileBotBubble = null;
+					}}
 					onLogoClick={ctrl.handleMobileLogoClick}
 				/>
 			{/snippet}

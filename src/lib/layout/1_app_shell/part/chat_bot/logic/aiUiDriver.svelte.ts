@@ -1,4 +1,3 @@
-import { goto } from '$app/navigation';
 import { isMobile } from '#lib/common/logic';
 import {
 	ALBUM_FORM_OPTIONS,
@@ -7,11 +6,11 @@ import {
 	CONCERT_REGION_OPTIONS,
 	CONCERT_STATUS_OPTIONS,
 	CONCERT_TYPE_OPTIONS,
+	DEFAULT_PRICE_MAX,
+	DEFAULT_PRICE_MIN,
 	GENRES,
 	GOODS_FORM_OPTIONS,
-	cloneContentFilterState,
-	createEmptyFilterSlice,
-	type ContentFilterState
+	cloneContentFilterState
 } from '#lib/common/type/filterOptions';
 import { createSpring, createSpringLoop, prefersReducedMotion } from '#lib/common/type/spring';
 import {
@@ -36,7 +35,7 @@ export interface AiUiFilterPayload {
 }
 
 export interface AiUiStep {
-	type: 'click' | 'type' | 'highlight' | 'navigate' | 'set_filter';
+	type: 'click' | 'type' | 'highlight' | 'set_filter';
 	target: string;
 	text?: string;
 	filters?: AiUiFilterPayload;
@@ -133,9 +132,9 @@ function findDynamicTarget(targetId: string): HTMLElement | null {
 		const orderedCards = allowSoldOut
 			? visibleCards
 			: [
-					...visibleCards.filter((c) => !isSoldOutCard(c)),
-					...visibleCards.filter((c) => isSoldOutCard(c))
-				];
+				...visibleCards.filter((c) => !isSoldOutCard(c)),
+				...visibleCards.filter((c) => isSoldOutCard(c))
+			];
 
 		if (!keyword || keyword === 'first') {
 			return orderedCards[0] ?? null;
@@ -230,6 +229,78 @@ function setNativeInputValue(input: HTMLInputElement | HTMLTextAreaElement, valu
 	input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+function resolveVisualAnchor(el: HTMLElement): HTMLElement {
+	const targetAttr = el.getAttribute('data-ai-target');
+	if (targetAttr === 'filter-date-range' || targetAttr === 'filter-price-range') {
+		return el;
+	}
+	if (
+		el instanceof HTMLButtonElement ||
+		el instanceof HTMLAnchorElement ||
+		el instanceof HTMLInputElement ||
+		el instanceof HTMLTextAreaElement ||
+		el instanceof HTMLSelectElement ||
+		el.matches(
+			'[role="button"], [role="radio"], [role="tab"], [role="option"], [role="switch"], [role="gridcell"]'
+		)
+	) {
+		return el;
+	}
+	const inner = el.querySelector<HTMLElement>(
+		'input:not([type="hidden"]), textarea, button, a[href], [role="button"]'
+	);
+	return inner && isElementVisible(inner) ? inner : el;
+}
+
+function waitForRectStable(
+	el: HTMLElement,
+	maxWaitMs: number,
+	signal: AbortSignal
+): Promise<void> {
+	if (typeof requestAnimationFrame === 'undefined' || signal.aborted) {
+		return Promise.resolve();
+	}
+	return new Promise((resolve) => {
+		const deadline = performance.now() + maxWaitMs;
+		let last = el.getBoundingClientRect();
+		let stableFrames = 0;
+		let rafId = 0;
+
+		const finish = () => {
+			if (rafId) cancelAnimationFrame(rafId);
+			signal.removeEventListener('abort', onAbort);
+			resolve();
+		};
+		const onAbort = () => finish();
+		signal.addEventListener('abort', onAbort, { once: true });
+
+		const check = () => {
+			if (signal.aborted || !el.isConnected || performance.now() >= deadline) {
+				finish();
+				return;
+			}
+			const next = el.getBoundingClientRect();
+			const moved =
+				Math.abs(next.left - last.left) +
+				Math.abs(next.top - last.top) +
+				Math.abs(next.width - last.width) +
+				Math.abs(next.height - last.height);
+			last = next;
+			if (moved < 0.6) {
+				stableFrames += 1;
+				if (stableFrames >= 2) {
+					finish();
+					return;
+				}
+			} else {
+				stableFrames = 0;
+			}
+			rafId = requestAnimationFrame(check);
+		};
+		rafId = requestAnimationFrame(check);
+	});
+}
+
 /**
  * AI 가상 마우스(Ghost Cursor) 및 UI 자동 조작 드라이버
  * - 조작 중 최상단 투명 차단 레이어로 사용자 오조작을 방지하고 정지 버튼/ESC로만 중단 허용
@@ -251,6 +322,7 @@ class AiUiDriver {
 	private sx = createSpring(0, 210, 24);
 	private sy = createSpring(0, 210, 24);
 	private moveResolver: (() => void) | null = null;
+	private trackedAnchor: HTMLElement | null = null;
 
 	private loop = createSpringLoop({
 		springs: [this.sx, this.sy],
@@ -260,6 +332,13 @@ class AiUiDriver {
 			Math.abs(this.sx.v) < 3 &&
 			Math.abs(this.sy.v) < 3,
 		onFrame: () => {
+			if (this.trackedAnchor && this.trackedAnchor.isConnected) {
+				const r = this.trackedAnchor.getBoundingClientRect();
+				if (r.width > 2 && r.height > 2) {
+					this.sx.t = r.left + r.width / 2;
+					this.sy.t = r.top + r.height / 2;
+				}
+			}
 			this.x = this.sx.x;
 			this.y = this.sy.x;
 		},
@@ -307,6 +386,44 @@ class AiUiDriver {
 		});
 	}
 
+	private async moveToElement(
+		el: HTMLElement,
+		signal: AbortSignal
+	): Promise<{ anchor: HTMLElement; cx: number; cy: number }> {
+		const anchor = resolveVisualAnchor(el);
+		const initial = anchor.getBoundingClientRect();
+		if (initial.top < 20 || initial.bottom > window.innerHeight - 20) {
+			anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			await waitForRectStable(anchor, 420, signal);
+		} else {
+			await waitForRectStable(anchor, 180, signal);
+		}
+		if (signal.aborted) {
+			const r = anchor.getBoundingClientRect();
+			return { anchor, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+		}
+
+		const startRect = anchor.getBoundingClientRect();
+		this.trackedAnchor = anchor;
+		try {
+			await this.moveTo(
+				startRect.left + startRect.width / 2,
+				startRect.top + startRect.height / 2,
+				signal
+			);
+		} finally {
+			this.trackedAnchor = null;
+		}
+
+		const finalRect = anchor.getBoundingClientRect();
+		const cx = finalRect.left + finalRect.width / 2;
+		const cy = finalRect.top + finalRect.height / 2;
+		if (!signal.aborted && (Math.abs(this.x - cx) > 1.5 || Math.abs(this.y - cy) > 1.5)) {
+			this.snapTo(cx, cy);
+		}
+		return { anchor, cx, cy };
+	}
+
 	private setHighlightFromElement(el: HTMLElement) {
 		const rect = el.getBoundingClientRect();
 		const style = window.getComputedStyle(el);
@@ -339,6 +456,7 @@ class AiUiDriver {
 			this.runAbort = null;
 		}
 		this.loop.stop();
+		this.trackedAnchor = null;
 		this.moveResolver?.();
 		this.moveResolver = null;
 		this.visible = false;
@@ -408,16 +526,6 @@ class AiUiDriver {
 
 				this.caption = step.caption || '';
 
-				if (step.type === 'navigate') {
-					await goto(step.target);
-					await sleep(340, signal);
-					if (!signal.aborted) {
-						completedSteps += 1;
-						details.push(step.caption || `${step.target} 이동`);
-					}
-					continue;
-				}
-
 				if (step.type === 'set_filter') {
 					const rawCat = step.target.replace(/^\/+/, '').toLowerCase();
 					const category: FilterableCategoryKey | null =
@@ -430,25 +538,21 @@ class AiUiDriver {
 						break;
 					}
 
-					// 1) 다른 탭에 있다면 가상 마우스로 네비게이션 탭 클릭 (미발견 시 goto 폴백)
+					// 1) 다른 탭에 있다면 반드시 가상 마우스로 네비게이션 탭 클릭
 					const targetPath = `/${category}`;
 					if (window.location.pathname.replace(/\/+$/, '') !== targetPath) {
-						const navBtn = await waitForTarget(`nav-${category}`, 700, signal);
-						if (navBtn && !signal.aborted) {
-							this.caption = `${category === 'concert' ? '공연' : category === 'artist' ? '아티스트' : category === 'album' ? '앨범' : '굿즈'} 탭 이동`;
-							const nRect = navBtn.getBoundingClientRect();
-							await this.moveTo(nRect.left + nRect.width / 2, nRect.top + nRect.height / 2, signal);
-							if (signal.aborted) break;
-							await this.triggerClickEffect(
-								nRect.left + nRect.width / 2,
-								nRect.top + nRect.height / 2,
-								signal
-							);
-							navBtn.click();
-							navBtn.blur();
-						} else {
-							await goto(targetPath);
+						const navBtn = await waitForTarget(`nav-${category}`, 900, signal);
+						if (!navBtn) {
+							failedError = `화면에서 '${category}' 탭 버튼을 찾지 못했습니다.`;
+							details.push(`${step.caption || category} 이동 실패`);
+							break;
 						}
+						this.caption = `${category === 'concert' ? '공연' : category === 'artist' ? '아티스트' : category === 'album' ? '앨범' : '굿즈'} 탭 이동`;
+						const { cx: nx, cy: ny } = await this.moveToElement(navBtn, signal);
+						if (signal.aborted) break;
+						await this.triggerClickEffect(nx, ny, signal);
+						navBtn.click();
+						navBtn.blur();
 						await sleep(380, signal);
 						if (signal.aborted) break;
 					}
@@ -464,29 +568,37 @@ class AiUiDriver {
 					if (f.feedMode === 'recommend' || f.feedMode === 'popular' || f.feedMode === 'follow') {
 						const feedLabel =
 							f.feedMode === 'recommend' ? '추천' : f.feedMode === 'popular' ? '인기' : '팔로우';
-						const feedEl =
-							(await waitForTarget(`chip:${feedLabel}`, 400, signal)) ??
-							(mobile ? await waitForTarget('feed-option', 400, signal) : null);
-						if (feedEl && !signal.aborted) {
-							this.caption = `${feedLabel} 피드 전환`;
-							const fdRect = feedEl.getBoundingClientRect();
-							await this.moveTo(
-								fdRect.left + fdRect.width / 2,
-								fdRect.top + fdRect.height / 2,
-								signal
-							);
-							if (signal.aborted) break;
-							await this.triggerClickEffect(
-								fdRect.left + fdRect.width / 2,
-								fdRect.top + fdRect.height / 2,
-								signal
-							);
-							if (!mobile) {
+						if (!mobile) {
+							const feedEl = await waitForTarget(`chip:${feedLabel}`, 700, signal);
+							if (feedEl && !signal.aborted) {
+								this.caption = `${feedLabel} 피드 전환`;
+								const { cx: fdx, cy: fdy } = await this.moveToElement(feedEl, signal);
+								if (signal.aborted) break;
+								await this.triggerClickEffect(fdx, fdy, signal);
 								feedEl.click();
 								feedEl.blur();
 							}
+						} else {
+							const feedMenuBtn = await waitForTarget('feed-option', 700, signal);
+							if (feedMenuBtn && !signal.aborted) {
+								this.caption = '피드 메뉴 열기';
+								const { cx: fmx, cy: fmy } = await this.moveToElement(feedMenuBtn, signal);
+								if (signal.aborted) break;
+								await this.triggerClickEffect(fmx, fmy, signal);
+								resolveClickableElement(feedMenuBtn).click();
+								await sleep(260, signal);
+								if (signal.aborted) break;
+								const optEl = await waitForTarget(`option:${feedLabel}`, 700, signal);
+								if (optEl && !signal.aborted) {
+									this.caption = `${feedLabel} 피드 선택`;
+									const { cx: ox, cy: oy } = await this.moveToElement(optEl, signal);
+									if (signal.aborted) break;
+									await this.triggerClickEffect(ox, oy, signal);
+									optEl.click();
+									optEl.blur();
+								}
+							}
 						}
-						ctrl.setFeedMode(f.feedMode);
 						await sleep(220, signal);
 						if (signal.aborted) break;
 					}
@@ -494,42 +606,46 @@ class AiUiDriver {
 					// 2) 필터 드로어를 실제로 열어 사용자가 적용 과정을 볼 수 있게 함
 					const hasDrawerFilter = Boolean(
 						f.reset !== undefined ||
-							(Array.isArray(f.regions) && f.regions.length > 0) ||
-							(Array.isArray(f.genres) && f.genres.length > 0) ||
-							(Array.isArray(f.artistGenders) && f.artistGenders.length > 0) ||
-							(Array.isArray(f.artistTypes) && f.artistTypes.length > 0) ||
-							(Array.isArray(f.concertTypes) && f.concertTypes.length > 0) ||
-							(Array.isArray(f.forms) && f.forms.length > 0) ||
-							(Array.isArray(f.statuses) && f.statuses.length > 0) ||
-							(Array.isArray(f.dateRange) && f.dateRange.length === 2) ||
-							(Array.isArray(f.priceRange) && f.priceRange.length === 2) ||
-							typeof f.excludeSoldOut === 'boolean'
+						(Array.isArray(f.regions) && f.regions.length > 0) ||
+						(Array.isArray(f.genres) && f.genres.length > 0) ||
+						(Array.isArray(f.artistGenders) && f.artistGenders.length > 0) ||
+						(Array.isArray(f.artistTypes) && f.artistTypes.length > 0) ||
+						(Array.isArray(f.concertTypes) && f.concertTypes.length > 0) ||
+						(Array.isArray(f.forms) && f.forms.length > 0) ||
+						(Array.isArray(f.statuses) && f.statuses.length > 0) ||
+						(Array.isArray(f.dateRange) && f.dateRange.length === 2) ||
+						(Array.isArray(f.priceRange) && f.priceRange.length === 2) ||
+						typeof f.excludeSoldOut === 'boolean'
 					);
 					if (hasDrawerFilter && !ctrl.isFilterOpen(category)) {
 						const openBtn = await waitForTarget('filter-toggle', 900, signal);
-						if (openBtn && !signal.aborted) {
-							this.caption = '필터 열기';
-							const fRect = openBtn.getBoundingClientRect();
-							await this.moveTo(fRect.left + fRect.width / 2, fRect.top + fRect.height / 2, signal);
-							if (signal.aborted) break;
-							await this.triggerClickEffect(
-								fRect.left + fRect.width / 2,
-								fRect.top + fRect.height / 2,
-								signal
-							);
-							openBtn.click();
-							openBtn.blur();
-						} else {
-							ctrl.setFilterOpen(category, true);
+						if (!openBtn) {
+							failedError = '화면에서 필터 버튼을 찾지 못했습니다.';
+							details.push('필터 열기 실패');
+							break;
 						}
+						this.caption = '필터 열기';
+						const { cx: fx, cy: fy } = await this.moveToElement(openBtn, signal);
+						if (signal.aborted) break;
+						await this.triggerClickEffect(fx, fy, signal);
+						openBtn.click();
+						openBtn.blur();
 						await sleep(340, signal);
 						if (signal.aborted) break;
 					}
 
 					if (hasDrawerFilter && f.reset !== false && ctrl.hasActiveFilters(category)) {
-						ctrl.resetCategoryFilter(category);
-						await sleep(160, signal);
-						if (signal.aborted) break;
+						const resetBtn = await waitForTarget('filter-reset', 600, signal);
+						if (resetBtn && !signal.aborted) {
+							this.caption = '기존 필터 초기화';
+							const { cx: rx, cy: ry } = await this.moveToElement(resetBtn, signal);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(rx, ry, signal);
+							resetBtn.click();
+							resetBtn.blur();
+							await sleep(200, signal);
+							if (signal.aborted) break;
+						}
 					}
 
 					// 3) 칩/토글 필터는 실제 화면의 칩 버튼을 가상 마우스로 클릭
@@ -556,138 +672,207 @@ class AiUiDriver {
 						if (signal.aborted) break;
 						const chipEl = await waitForTarget(`chip:${label}`, 500, signal);
 						if (!chipEl) continue;
-						const cInit = chipEl.getBoundingClientRect();
-						if (cInit.top < 20 || cInit.bottom > window.innerHeight - 20) {
-							chipEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-							await sleep(220, signal);
-						}
-						if (signal.aborted) break;
-						const cRect = chipEl.getBoundingClientRect();
 						this.caption = `${label} 선택`;
-						await this.moveTo(cRect.left + cRect.width / 2, cRect.top + cRect.height / 2, signal);
+						const { cx: chipX, cy: chipY } = await this.moveToElement(chipEl, signal);
 						if (signal.aborted) break;
-						await this.triggerClickEffect(
-							cRect.left + cRect.width / 2,
-							cRect.top + cRect.height / 2,
-							signal
-						);
+						await this.triggerClickEffect(chipX, chipY, signal);
 						chipEl.click();
 						chipEl.blur();
-						await sleep(180, signal);
+						await sleep(140, signal);
 					}
 					if (signal.aborted) break;
 
-					// 4) 날짜 범위 / 가격대 슬라이더는 해당 파트 위로 커서를 이동해 시각적으로 적용
+					// 4) 날짜 범위: 실제 달력의 시작일 셀 -> 종료일 셀을 가상 마우스로 직접 클릭
 					if (Array.isArray(f.dateRange) && f.dateRange.length === 2) {
-						const dateEl = await waitForTarget('filter-date-range', 600, signal);
+						const startIso = String(f.dateRange[0]);
+						const endIso = String(f.dateRange[1]);
+						const dateEl = await waitForTarget('filter-date-range', 700, signal);
 						if (dateEl && !signal.aborted) {
-							const dInit = dateEl.getBoundingClientRect();
-							if (dInit.top < 20 || dInit.bottom > window.innerHeight - 20) {
-								dateEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-								await sleep(240, signal);
+							const clickDateCell = async (iso: string, label: string) => {
+								const findVisibleCell = (): HTMLElement | null => {
+									const cells = dateEl.querySelectorAll<HTMLElement>(
+										`[data-date="${CSS.escape(iso)}"]`
+									);
+									for (const c of cells) {
+										if (isElementVisible(c)) return c;
+									}
+									return null;
+								};
+
+								// 현재 달력에 해당 날짜가 없으면 이전/다음 달 화살표를 클릭해 이동
+								for (let hop = 0; hop < 12 && !signal.aborted; hop++) {
+									if (findVisibleCell()) break;
+									const anyCell = Array.from(
+										dateEl.querySelectorAll<HTMLElement>('[data-date]')
+									).find((c) => isElementVisible(c));
+									const shownIso = anyCell?.dataset.date ?? '';
+									if (!shownIso) break;
+									const goNext = iso > shownIso;
+									const arrow = dateEl.querySelector<HTMLButtonElement>(
+										goNext ? 'button[aria-label="다음 달"]' : 'button[aria-label="이전 달"]'
+									);
+									if (!arrow || arrow.disabled) break;
+									this.caption = goNext ? '다음 달 이동' : '이전 달 이동';
+									const { cx: ax, cy: ay } = await this.moveToElement(arrow, signal);
+									if (signal.aborted) return;
+									await this.triggerClickEffect(ax, ay, signal);
+									arrow.click();
+									arrow.blur();
+									await sleep(340, signal);
+								}
+
+								const cell = findVisibleCell();
+								if (!cell || signal.aborted) return;
+								this.caption = label;
+								const { cx, cy } = await this.moveToElement(cell, signal);
+								if (signal.aborted) return;
+								await this.triggerClickEffect(cx, cy, signal);
+								cell.dispatchEvent(
+									new PointerEvent('pointerdown', {
+										bubbles: true,
+										cancelable: true,
+										clientX: cx,
+										clientY: cy,
+										button: 0,
+										pointerId: 1
+									})
+								);
+								cell.dispatchEvent(
+									new PointerEvent('pointerup', {
+										bubbles: true,
+										cancelable: true,
+										clientX: cx,
+										clientY: cy,
+										button: 0,
+										pointerId: 1
+									})
+								);
+								await sleep(220, signal);
+							};
+
+							await clickDateCell(startIso, `시작일 ${startIso}`);
+							if (!signal.aborted && endIso !== startIso) {
+								await clickDateCell(endIso, `종료일 ${endIso}`);
 							}
-							const dRect = dateEl.getBoundingClientRect();
-							this.caption = `${f.dateRange[0]} ~ ${f.dateRange[1]}`;
-							await this.moveTo(
-								dRect.left + dRect.width / 2,
-								dRect.top + dRect.height / 2,
-								signal
-							);
-							if (signal.aborted) break;
-							await this.triggerClickEffect(
-								dRect.left + dRect.width / 2,
-								dRect.top + dRect.height / 2,
-								signal
-							);
 						}
-						const cur = cloneContentFilterState(ctrl.getFilterState(category));
-						cur.dateRange = [String(f.dateRange[0]), String(f.dateRange[1])];
-						ctrl.updateCategoryFilter(category, cur);
-						await sleep(480, signal);
+						if (!signal.aborted) {
+							const cur = cloneContentFilterState(ctrl.getFilterState(category));
+							if (!cur.dateRange || cur.dateRange[0] !== startIso || cur.dateRange[1] !== endIso) {
+								cur.dateRange = [startIso, endIso];
+								ctrl.updateCategoryFilter(category, cur);
+							}
+							await sleep(260, signal);
+						}
 						if (signal.aborted) break;
 					}
 
+					// 가격대 슬라이더: 트랙 위의 최소가 위치 -> 최대가 위치로 커서 이동하며 적용
 					if (Array.isArray(f.priceRange) && f.priceRange.length === 2) {
-						const priceEl = await waitForTarget('filter-price-range', 600, signal);
+						const lo = Number(f.priceRange[0]);
+						const hi = Number(f.priceRange[1]);
+						const priceEl = await waitForTarget('filter-price-range', 700, signal);
 						if (priceEl && !signal.aborted) {
 							const pInit = priceEl.getBoundingClientRect();
 							if (pInit.top < 20 || pInit.bottom > window.innerHeight - 20) {
 								priceEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-								await sleep(240, signal);
+								await waitForRectStable(priceEl, 420, signal);
 							}
-							const pRect = priceEl.getBoundingClientRect();
-							this.caption = '가격대 설정';
-							await this.moveTo(
-								pRect.left + pRect.width / 2,
-								pRect.top + pRect.height / 2,
-								signal
-							);
-							if (signal.aborted) break;
-							await this.triggerClickEffect(
-								pRect.left + pRect.width / 2,
-								pRect.top + pRect.height / 2,
-								signal
-							);
+							const track = priceEl.querySelector<HTMLElement>('.range-track') ?? priceEl;
+							const tRect = track.getBoundingClientRect();
+							const span = Math.max(1, DEFAULT_PRICE_MAX - DEFAULT_PRICE_MIN);
+							const loRatio = Math.max(0, Math.min(1, (lo - DEFAULT_PRICE_MIN) / span));
+							const hiRatio = Math.max(0, Math.min(1, (hi - DEFAULT_PRICE_MIN) / span));
+							const ty = tRect.top + tRect.height / 2;
+
+							if (lo > DEFAULT_PRICE_MIN) {
+								const lx = tRect.left + tRect.width * loRatio;
+								this.caption = `최소 ${lo.toLocaleString('ko-KR')}원`;
+								await this.moveTo(lx, ty, signal);
+								if (signal.aborted) break;
+								await this.triggerClickEffect(lx, ty, signal);
+							}
+							if (hi < DEFAULT_PRICE_MAX) {
+								const hx = tRect.left + tRect.width * hiRatio;
+								this.caption = `최대 ${hi.toLocaleString('ko-KR')}원`;
+								await this.moveTo(hx, ty, signal);
+								if (signal.aborted) break;
+								await this.triggerClickEffect(hx, ty, signal);
+							}
 						}
 						const cur = cloneContentFilterState(ctrl.getFilterState(category));
-						cur.priceRange = [Number(f.priceRange[0]), Number(f.priceRange[1])];
+						cur.priceRange = [lo, hi];
 						ctrl.updateCategoryFilter(category, cur);
-						await sleep(450, signal);
+						await sleep(360, signal);
 						if (signal.aborted) break;
 					}
 
-					// 누락된 필터가 없도록 최종 상태 동기화 보장 (피드 탭만 전환한 경우 기존 필터 유지)
-					if (hasDrawerFilter) {
-						const current = ctrl.getFilterState(category);
-						const base: ContentFilterState =
-							f.reset === false
-								? cloneContentFilterState(current)
-								: { ...createEmptyFilterSlice(), sort: current.sort };
-						const nextState: ContentFilterState = {
-							...base,
-							...(Array.isArray(f.genres) ? { genres: [...f.genres] } : {}),
-							...(Array.isArray(f.artistGenders) ? { artistGenders: [...f.artistGenders] } : {}),
-							...(Array.isArray(f.artistTypes) ? { artistTypes: [...f.artistTypes] } : {}),
-							...(Array.isArray(f.regions) ? { regions: [...f.regions] } : {}),
-							...(Array.isArray(f.statuses) ? { statuses: [...f.statuses] } : {}),
-							...(Array.isArray(f.concertTypes) ? { concertTypes: [...f.concertTypes] } : {}),
-							...(Array.isArray(f.forms) ? { forms: [...f.forms] } : {}),
-							...(Array.isArray(f.priceRange) && f.priceRange.length === 2
-								? { priceRange: [Number(f.priceRange[0]), Number(f.priceRange[1])] }
-								: {}),
-							...(Array.isArray(f.dateRange) && f.dateRange.length === 2
-								? { dateRange: [String(f.dateRange[0]), String(f.dateRange[1])] }
-								: {}),
-							...(typeof f.excludeSoldOut === 'boolean' ? { excludeSoldOut: f.excludeSoldOut } : {})
-						};
-						ctrl.updateCategoryFilter(category, nextState);
-					}
-
-					if (typeof f.q === 'string' && f.q.trim()) {
-						ctrl.submitSearch(f.q.trim());
-					}
-
-					// 5) 필터 드로어를 닫아 필터링된 결과를 바로 보여줌
+					// 5) 필터 드로어를 가상 마우스로 닫아 필터링된 결과를 바로 보여줌
 					if (ctrl.isFilterOpen(category)) {
-						const closeBtn = await waitForTarget('filter-toggle', 500, signal);
+						const closeBtn = await waitForTarget('filter-toggle', 700, signal);
 						if (closeBtn && !signal.aborted) {
 							this.caption = '필터 적용 완료';
-							const clRect = closeBtn.getBoundingClientRect();
-							await this.moveTo(
-								clRect.left + clRect.width / 2,
-								clRect.top + clRect.height / 2,
-								signal
-							);
+							const { cx: clx, cy: cly } = await this.moveToElement(closeBtn, signal);
 							if (signal.aborted) break;
-							await this.triggerClickEffect(
-								clRect.left + clRect.width / 2,
-								clRect.top + clRect.height / 2,
-								signal
-							);
+							await this.triggerClickEffect(clx, cly, signal);
 							closeBtn.click();
 							closeBtn.blur();
-						} else {
-							ctrl.setFilterOpen(category, false);
+						}
+						await sleep(220, signal);
+						if (signal.aborted) break;
+					}
+
+					// 6) 검색어가 있으면 가상 마우스로 검색창 클릭 후 한 글자씩 타이핑
+					if (typeof f.q === 'string' && f.q.trim()) {
+						const queryText = f.q.trim();
+						const searchEl = await waitForTarget('search-input', 700, signal);
+						if (searchEl && !signal.aborted) {
+							this.caption = `'${queryText}' 검색`;
+							const { cx: sx, cy: sy } = await this.moveToElement(searchEl, signal);
+							if (signal.aborted) break;
+							await this.triggerClickEffect(sx, sy, signal);
+							if (signal.aborted) break;
+
+							const resolveSearchInput = (): HTMLInputElement | HTMLTextAreaElement | null =>
+								searchEl instanceof HTMLInputElement || searchEl instanceof HTMLTextAreaElement
+									? searchEl
+									: searchEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+										'input, textarea'
+									);
+
+							let inputEl = resolveSearchInput();
+							if (!inputEl) {
+								const trigger =
+									searchEl.querySelector<HTMLElement>('button, [role="button"]') ?? searchEl;
+								trigger.click();
+								const deadline = Date.now() + 700;
+								while (!signal.aborted && Date.now() < deadline) {
+									inputEl = resolveSearchInput();
+									if (inputEl) break;
+									await sleep(40, signal);
+								}
+							} else {
+								inputEl.click();
+							}
+
+							if (inputEl && !signal.aborted) {
+								inputEl.focus();
+								if (prefersReducedMotion()) {
+									setNativeInputValue(inputEl, queryText);
+								} else {
+									let acc = '';
+									for (const ch of queryText) {
+										if (signal.aborted) break;
+										acc += ch;
+										setNativeInputValue(inputEl, acc);
+										await sleep(42, signal);
+									}
+								}
+								if (!signal.aborted) {
+									inputEl.dispatchEvent(
+										new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
+									);
+								}
+							}
 						}
 					}
 
@@ -738,179 +923,203 @@ class AiUiDriver {
 					el = findVisibleTarget('detail-back');
 				}
 
-				if (!el && mobile && step.target === 'nav-cart') {
-					await goto('/cart');
-					await sleep(340, signal);
-					if (!signal.aborted) {
-						completedSteps += 1;
-						details.push(step.caption || '장바구니 이동');
-					}
-					continue;
-				}
+						if (
+							!el &&
+							(step.target.startsWith('mypage-menu-') ||
+								(mobile && (step.target === 'nav-cart' || step.target === 'bgm-toggle')))
+						) {
+							// 1) 모바일 마이페이지 상세 화면 내부에 있다면 먼저 뒤로가기 버튼으로 허브 복귀
+							const backBtn = mobile ? findVisibleTarget('mypage-back') : null;
+							if (backBtn) {
+								this.caption = '마이페이지 목록으로';
+								const { cx: bx, cy: by } = await this.moveToElement(backBtn, signal);
+								if (signal.aborted) break;
+								await this.triggerClickEffect(bx, by, signal);
+								backBtn.click();
+								backBtn.blur();
+								await sleep(340, signal);
+								el = await waitForTarget(step.target, 1000, signal);
+							}
+							// 2) 다른 탭(/concert 등)에 있다면 먼저 마이페이지 탭 클릭
+							if (!el && !signal.aborted) {
+								let mypageTab = findVisibleTarget('nav-mypage');
+								if (!mypageTab && !mobile) {
+									const menuTrigger = findVisibleTarget('profile-menu');
+									if (menuTrigger) {
+										const { cx: pmx, cy: pmy } = await this.moveToElement(menuTrigger, signal);
+										if (signal.aborted) break;
+										await this.triggerClickEffect(pmx, pmy, signal);
+										menuTrigger.click();
+										menuTrigger.blur();
+										await sleep(280, signal);
+										mypageTab = await waitForTarget('nav-mypage', 1000, signal);
+									}
+								}
+								if (mypageTab && !signal.aborted) {
+									this.caption = '마이페이지 열기';
+									const { cx: mx, cy: my } = await this.moveToElement(mypageTab, signal);
+									if (signal.aborted) break;
+									await this.triggerClickEffect(mx, my, signal);
+									mypageTab.click();
+									mypageTab.blur();
+									await sleep(360, signal);
+									el = await waitForTarget(step.target, 1400, signal);
+								}
+							}
+						}
 
-				if (!el) {
-					el = await waitForTarget(step.target, 1600, signal);
-				}
-				if (signal.aborted) break;
-				if (!el) {
-					failedError = `화면에서 '${step.target}' 요소를 찾지 못했습니다.`;
-					details.push(`${step.caption || step.target} 실패`);
-					break;
-				}
-
-				const initialRect = el.getBoundingClientRect();
-				if (initialRect.top < 20 || initialRect.bottom > window.innerHeight - 20) {
-					el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-					await sleep(300, signal);
-				}
-				if (signal.aborted) break;
-
-				const rect = el.getBoundingClientRect();
-				const cx = rect.left + rect.width / 2;
-				const cy = rect.top + rect.height / 2;
-
-				await this.moveTo(cx, cy, signal);
-				if (signal.aborted) break;
-
-				if (step.type === 'highlight') {
-					this.setHighlightFromElement(el);
-					await sleep(1500, signal);
-					this.highlightRect = null;
-					if (!signal.aborted) {
-						completedSteps += 1;
-						details.push(step.caption || `${step.target} 강조 안내`);
-					}
-					continue;
-				}
-
-				this.highlightRect = null;
-				await sleep(90, signal);
-				if (signal.aborted) break;
-
-				if (step.type === 'click') {
-					const beforePath = window.location.pathname;
-					await this.triggerClickEffect(cx, cy, signal);
-					if (signal.aborted) break;
-					const clickable = resolveClickableElement(el);
-					clickable.click();
-					clickable.blur();
-					if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
-						document.activeElement.blur();
-					}
-					await sleep(400, signal);
-					if (signal.aborted) break;
-
-					// 카드 클릭 후 상세 페이지가 실제로 열렸는지 검증 (품절/비활성 카드 오작동 방지)
-					if (step.target.startsWith('card:')) {
-						const openedDetail =
-							window.location.pathname !== beforePath || Boolean(findVisibleTarget('detail-back'));
-						if (!openedDetail) {
-							failedError = `'${step.target}' 카드를 클릭했지만 상세 페이지가 열리지 않았습니다 (품절 또는 비활성 항목일 수 있습니다).`;
-							details.push(`${step.caption || step.target} 상세 진입 실패`);
+						if (!el) {
+							el = await waitForTarget(step.target, 1600, signal);
+						}
+						if (signal.aborted) break;
+						if (!el) {
+							failedError = `화면에서 '${step.target}' 요소를 찾지 못했습니다.`;
+							details.push(`${step.caption || step.target} 실패`);
 							break;
 						}
-					}
 
-					completedSteps += 1;
-					details.push(step.caption || `${step.target} 클릭`);
-					continue;
-				}
+						const { anchor, cx, cy } = await this.moveToElement(el, signal);
+						if (signal.aborted) break;
 
-				if (step.type === 'type') {
-					await this.triggerClickEffect(cx, cy, signal);
-					if (signal.aborted) break;
-
-					const resolveInput = (): HTMLInputElement | HTMLTextAreaElement | null =>
-						el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
-							? el
-							: el.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
-
-					let inputEl = resolveInput();
-					if (!inputEl) {
-						// FdContentSearchInput처럼 닫힘 상태 버튼 클릭 후 <input>이 마운트되는 경우 내부 버튼 클릭
-						const trigger = el.querySelector<HTMLElement>('button, [role="button"]') ?? el;
-						trigger.click();
-						const waitDeadline = Date.now() + 700;
-						while (!signal.aborted && Date.now() < waitDeadline) {
-							inputEl = resolveInput();
-							if (inputEl) break;
-							await sleep(40, signal);
+						if (step.type === 'highlight') {
+							this.setHighlightFromElement(anchor);
+							await sleep(1500, signal);
+							this.highlightRect = null;
+							if (!signal.aborted) {
+								completedSteps += 1;
+								details.push(step.caption || `${step.target} 강조 안내`);
+							}
+							continue;
 						}
-					} else {
-						inputEl.click();
-					}
-					if (signal.aborted) break;
 
-					if (!inputEl) {
-						failedError = `'${step.target}' 내부 입력창을 찾지 못했습니다.`;
-						details.push(`${step.caption || step.target} 입력 실패`);
-						break;
-					}
+						this.highlightRect = null;
+						await sleep(90, signal);
+						if (signal.aborted) break;
 
-					inputEl.focus();
-					const textToType = step.text || '';
-					if (prefersReducedMotion()) {
-						setNativeInputValue(inputEl, textToType);
-					} else {
-						let acc = '';
-						for (const ch of textToType) {
+						if (step.type === 'click') {
+							const beforePath = window.location.pathname;
+							await this.triggerClickEffect(cx, cy, signal);
 							if (signal.aborted) break;
-							acc += ch;
-							setNativeInputValue(inputEl, acc);
-							await sleep(42, signal);
+							const clickable = resolveClickableElement(el);
+							clickable.click();
+							clickable.blur();
+							if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+								document.activeElement.blur();
+							}
+							await sleep(400, signal);
+							if (signal.aborted) break;
+
+							// 카드 클릭 후 상세 페이지가 실제로 열렸는지 검증 (품절/비활성 카드 오작동 방지)
+							if (step.target.startsWith('card:')) {
+								const openedDetail =
+									window.location.pathname !== beforePath || Boolean(findVisibleTarget('detail-back'));
+								if (!openedDetail) {
+									failedError = `'${step.target}' 카드를 클릭했지만 상세 페이지가 열리지 않았습니다 (품절 또는 비활성 항목일 수 있습니다).`;
+									details.push(`${step.caption || step.target} 상세 진입 실패`);
+									break;
+								}
+							}
+
+							completedSteps += 1;
+							details.push(step.caption || `${step.target} 클릭`);
+							continue;
+						}
+
+						if (step.type === 'type') {
+							await this.triggerClickEffect(cx, cy, signal);
+							if (signal.aborted) break;
+
+							const resolveInput = (): HTMLInputElement | HTMLTextAreaElement | null =>
+								el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+									? el
+									: el.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+
+							let inputEl = resolveInput();
+							if (!inputEl) {
+								// FdContentSearchInput처럼 닫힘 상태 버튼 클릭 후 <input>이 마운트되는 경우 내부 버튼 클릭
+								const trigger = el.querySelector<HTMLElement>('button, [role="button"]') ?? el;
+								trigger.click();
+								const waitDeadline = Date.now() + 700;
+								while (!signal.aborted && Date.now() < waitDeadline) {
+									inputEl = resolveInput();
+									if (inputEl) break;
+									await sleep(40, signal);
+								}
+							} else {
+								inputEl.click();
+							}
+							if (signal.aborted) break;
+
+							if (!inputEl) {
+								failedError = `'${step.target}' 내부 입력창을 찾지 못했습니다.`;
+								details.push(`${step.caption || step.target} 입력 실패`);
+								break;
+							}
+
+							inputEl.focus();
+							const textToType = step.text || '';
+							if (prefersReducedMotion()) {
+								setNativeInputValue(inputEl, textToType);
+							} else {
+								let acc = '';
+								for (const ch of textToType) {
+									if (signal.aborted) break;
+									acc += ch;
+									setNativeInputValue(inputEl, acc);
+									await sleep(42, signal);
+								}
+							}
+							if (!signal.aborted) {
+								inputEl.dispatchEvent(
+									new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
+								);
+								completedSteps += 1;
+								details.push(step.caption || `'${textToType}' 입력`);
+								await sleep(260, signal);
+							}
 						}
 					}
-					if (!signal.aborted) {
-						inputEl.dispatchEvent(
-							new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-						);
-						completedSteps += 1;
-						details.push(step.caption || `'${textToType}' 입력`);
-						await sleep(260, signal);
+
+					if (!signal.aborted && !failedError) {
+						await sleep(420, signal);
+					}
+				} finally {
+					window.removeEventListener('keydown', onKeyDown, true);
+					if (this.runAbort === abortCtrl) {
+						this.visible = false;
+						this.pressing = false;
+						this.highlightRect = null;
+						this.ripple = null;
+						this.caption = '';
+						this.isRunning = false;
+						this.runAbort = null;
 					}
 				}
-			}
 
-			if (!signal.aborted && !failedError) {
-				await sleep(420, signal);
+				if (this.abortedByUser || signal.aborted) {
+					return {
+						status: 'aborted',
+						completed_steps: completedSteps,
+						total_steps: totalSteps,
+						details
+					};
+				}
+				if (failedError) {
+					return {
+						status: 'failed',
+						completed_steps: completedSteps,
+						total_steps: totalSteps,
+						details,
+						error: failedError
+					};
+				}
+				return {
+					status: 'completed',
+					completed_steps: completedSteps,
+					total_steps: totalSteps,
+					details
+				};
 			}
-		} finally {
-			window.removeEventListener('keydown', onKeyDown, true);
-			if (this.runAbort === abortCtrl) {
-				this.visible = false;
-				this.pressing = false;
-				this.highlightRect = null;
-				this.ripple = null;
-				this.caption = '';
-				this.isRunning = false;
-				this.runAbort = null;
-			}
 		}
-
-		if (this.abortedByUser || signal.aborted) {
-			return {
-				status: 'aborted',
-				completed_steps: completedSteps,
-				total_steps: totalSteps,
-				details
-			};
-		}
-		if (failedError) {
-			return {
-				status: 'failed',
-				completed_steps: completedSteps,
-				total_steps: totalSteps,
-				details,
-				error: failedError
-			};
-		}
-		return {
-			status: 'completed',
-			completed_steps: completedSteps,
-			total_steps: totalSteps,
-			details
-		};
-	}
-}
 
 export const aiUiDriver = new AiUiDriver();

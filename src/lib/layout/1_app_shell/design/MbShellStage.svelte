@@ -635,10 +635,11 @@
 
 	.mb-shell-center-scroll {
 		width: 100%;
-		min-height: 100dvh;
+		min-height: calc(100dvh - 60px);
 	}
 
 	.mb-shell-center-scroll.is-locked {
+		min-height: 100dvh;
 		padding-top: 60px;
 		box-sizing: border-box;
 	}

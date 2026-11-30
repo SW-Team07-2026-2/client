@@ -3,6 +3,8 @@ import { api } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { qrDialog } from '#lib/common/logic/qrDialog.svelte';
 import { toast } from '#lib/common/logic/toast.svelte';
+import { formatWon } from '#lib/common/utils/format';
+import { CONCERT_API } from '#lib/config/endpoints';
 import { concertDetailState } from '../../4-2_concert/logic/concertDetailState.svelte';
 
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | string;
@@ -108,7 +110,7 @@ const KST_DATETIME_FORMATTER = new Intl.DateTimeFormat('ko-KR', {
 });
 
 export function formatTicketPrice(price: number): string {
-	return `${Math.max(0, Math.round(price)).toLocaleString('ko-KR')}원`;
+	return formatWon(Math.max(0, Math.round(price))) || '0원';
 }
 
 export function formatKstSessionDateTime(iso?: string | null): string {
@@ -271,7 +273,7 @@ export class TicketPartController {
 		const exists = this.bookings.some((b) => b.bookingId === bookingId);
 		if (!exists) {
 			try {
-				const detail = await api<BookingDetailDto>(`/api/concerts/bookings/${bookingId}`);
+				const detail = await api<BookingDetailDto>(CONCERT_API.booking(bookingId));
 				if (detail && typeof detail.bookingId === 'number') {
 					this.syncServerClock(detail.serverTime);
 					this.detailsById = { ...this.detailsById, [bookingId]: detail };
@@ -407,7 +409,7 @@ export class TicketPartController {
 		this.errorMessage = null;
 		try {
 			const qs = new URLSearchParams({ size: String(PAGE_SIZE) });
-			const res = await api<BookingCursorResponse>(`/api/concerts/bookings?${qs.toString()}`);
+			const res = await api<BookingCursorResponse>(`${CONCERT_API.bookings}?${qs.toString()}`);
 			const items = Array.isArray(res?.items) ? res.items : [];
 			const firstServerTime = items.find((b) => b.serverTime)?.serverTime;
 			this.syncServerClock(firstServerTime);
@@ -434,7 +436,7 @@ export class TicketPartController {
 				cursor: this.nextCursor,
 				size: String(PAGE_SIZE)
 			});
-			const res = await api<BookingCursorResponse>(`/api/concerts/bookings?${qs.toString()}`);
+			const res = await api<BookingCursorResponse>(`${CONCERT_API.bookings}?${qs.toString()}`);
 			const nextItems = Array.isArray(res?.items) ? res.items : [];
 			const firstServerTime = nextItems.find((b) => b.serverTime)?.serverTime;
 			this.syncServerClock(firstServerTime);
@@ -475,7 +477,7 @@ export class TicketPartController {
 	fetchDetail = async (bookingId: number): Promise<void> => {
 		this.loadingDetailIds = { ...this.loadingDetailIds, [bookingId]: true };
 		try {
-			const detail = await api<BookingDetailDto>(`/api/concerts/bookings/${bookingId}`);
+			const detail = await api<BookingDetailDto>(CONCERT_API.booking(bookingId));
 			if (!detail) return;
 
 			this.syncServerClock(detail.serverTime);
@@ -533,7 +535,7 @@ export class TicketPartController {
 				this.cancellingBookingId = booking.bookingId;
 				try {
 					const updated = await api<BookingDetailDto>(
-						`/api/concerts/bookings/${booking.bookingId}/cancel`,
+						CONCERT_API.bookingCancel(booking.bookingId),
 						{ method: 'POST' }
 					);
 

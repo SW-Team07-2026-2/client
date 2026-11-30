@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bgm } from '#lib/common/logic';
 	import { CART_ROUTE_PATH } from '#lib/config/routes';
 	import {
 		MYPAGE_NAV_GROUPS,
@@ -147,9 +148,11 @@
 	activeSectionId={ctrl.activeSectionId}
 	detailOpen={ctrl.narrowDetailOpen}
 	cartHref={CART_ROUTE_PATH}
+	bgmPlaying={bgm.isPlaying}
 	loggingOut={ctrl.loggingOut}
 	onSelectSection={ctrl.selectSection}
 	onBackToHub={ctrl.backToHub}
+	onToggleBgm={() => bgm.toggle()}
 	onLogout={ctrl.handleLogout}
 >
 	{#snippet detailContent({ sectionId })}

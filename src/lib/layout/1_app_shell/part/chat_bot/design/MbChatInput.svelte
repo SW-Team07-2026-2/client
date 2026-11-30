@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import LetterLimitInput from '#lib/common/design/LetterLimitInput.svelte';
+	import BorderBeam from '#lib/common/design/rainbow/BorderBeam.svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import type { ChatAttachment } from '../logic/types';
@@ -51,6 +52,7 @@
 	let deckEl: HTMLElement | undefined = $state(undefined);
 	let fileInputEl: HTMLInputElement | undefined = $state(undefined);
 	let fieldEl: HTMLTextAreaElement | HTMLInputElement | undefined = $state(undefined);
+	let isFocused = $state(false);
 
 	$effect(() => {
 		inputEl = fieldEl instanceof HTMLTextAreaElement ? fieldEl : undefined;
@@ -142,12 +144,27 @@
 
 	<form
 		class="chat-input-form"
+		onfocusin={() => (isFocused = true)}
+		onfocusout={(e) => {
+			if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+				isFocused = false;
+			}
+		}}
 		onsubmit={(e) => {
 			e.preventDefault();
 			if (canSubmit) onSend?.(false);
 		}}
 	>
-		<LetterLimitInput
+		<BorderBeam
+			active={isFocused}
+			colorVariant="mono"
+			theme="dark"
+			brightness={3.0}
+			strength={3}
+			borderRadius={22}
+			style={{ width: '100%', display: 'block' }}
+		>
+			<LetterLimitInput
 			{value}
 			{maxLength}
 			nearThreshold={15}
@@ -255,11 +272,11 @@
 			{/snippet}
 
 			{#snippet submitButton({ canSubmit: ready })}
-				<div class="send-btn-offset">
+				<div class="send-btn-offset" class:is-inactive={!isGenerating && !ready}>
 					<FdButton
-						type={isGenerating ? 'button' : 'submit'}
+						type={isGenerating || !ready ? 'button' : 'submit'}
 						setting={sendBtnSetting}
-						disabled={!isGenerating && !ready}
+						aria-disabled={!isGenerating && !ready}
 						onclick={isGenerating ? () => onStop?.() : undefined}
 						aria-label={isGenerating ? '답변 생성 중단' : '메시지 전송'}
 						class="chat-send-fd-btn"
@@ -269,6 +286,7 @@
 				</div>
 			{/snippet}
 		</LetterLimitInput>
+		</BorderBeam>
 	</form>
 </footer>
 
@@ -330,7 +348,7 @@
 
 	.chat-input-form :global(.mb-ll-override) {
 		--ll-bg: var(--surface-dim);
-		--ll-bg-focus: var(--surface-1);
+		--ll-bg-focus: var(--surface-dim);
 		--ll-font-size: 0.94rem;
 		--ll-radius: 22px;
 	}
@@ -371,6 +389,15 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		transition: opacity 0.22s ease;
+	}
+
+	.send-btn-offset.is-inactive {
+		opacity: 0.65;
+	}
+
+	.send-btn-offset.is-inactive :global(.fd-btn.chat-send-fd-btn) {
+		cursor: not-allowed;
 	}
 
 	.send-btn-offset :global(.fd-btn.chat-send-fd-btn) {

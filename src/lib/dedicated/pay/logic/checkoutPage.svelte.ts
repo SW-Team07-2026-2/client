@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { goBackOrFallback, toast } from '#lib/common/logic';
+import { CART_API, CATALOG_API, MEMBER_API } from '#lib/config/endpoints';
 import {
 	SHIPPING_ADDRESS_DETAIL_MAX_LENGTH,
 	SHIPPING_PHONE_MAX_DIGITS,
@@ -126,7 +127,7 @@ export class CheckoutPageController {
 				this.items = draft.items;
 			} else {
 				// 직접 /checkout으로 접근한 경우 현재 장바구니에서 구매 가능한 항목 로드
-				const cart = await api<CartViewResponse>('/api/cart');
+				const cart = await api<CartViewResponse>(CART_API.root);
 				if (token !== this.loadToken) return;
 				const available = (cart?.items ?? []).filter((i) => !i.soldOut);
 				this.items = available.map((item) => ({
@@ -312,7 +313,7 @@ export class CheckoutPageController {
 			// 신규 배송지 저장 옵션이 켜져 있으면 비동기 저장 (실패해도 주문은 계속 진행)
 			if (this.selectedAddressId === 'manual' && this.saveAsNewAddress) {
 				try {
-					await api('/api/members/me/addresses', {
+					await api(MEMBER_API.addresses, {
 						method: 'POST',
 						body: JSON.stringify({
 							...normalizedShipping,
@@ -325,7 +326,7 @@ export class CheckoutPageController {
 			}
 
 			// 1) 서버 주문 생성 (재고 차감 · pgOrderId 발급)
-			const order = await api<OrderCreateResponse>('/api/catalog/orders', {
+			const order = await api<OrderCreateResponse>(CATALOG_API.orders, {
 				method: 'POST',
 				body: JSON.stringify({
 					items: this.items.map((item) => ({
@@ -412,7 +413,7 @@ export class CheckoutPageController {
 
 	private async fetchAddresses(token: number): Promise<void> {
 		try {
-			const res = await api<AddressListResponse>('/api/members/me/addresses');
+			const res = await api<AddressListResponse>(MEMBER_API.addresses);
 			if (token !== this.loadToken) return;
 			const list = Array.isArray(res?.items) ? res.items : [];
 			this.addresses = list;

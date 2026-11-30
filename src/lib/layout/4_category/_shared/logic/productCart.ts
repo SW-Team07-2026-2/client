@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { cartState, toast, type CartViewDto } from '#lib/common/logic';
+import { CART_API } from '#lib/config/endpoints';
 import { CART_ROUTE_PATH } from '#lib/config/routes';
 
 /**
@@ -15,7 +16,7 @@ export async function addOptionToCart(optionId: number, qty: number): Promise<bo
 	}
 
 	try {
-		const res = await api<CartViewDto>(`/api/cart/items/${optionId}`, {
+		const res = await api<CartViewDto>(CART_API.item(optionId), {
 			method: 'PUT',
 			body: JSON.stringify({ qty })
 		});

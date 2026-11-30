@@ -8,6 +8,7 @@ import {
 } from '#lib/common/catalog/artists';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
 import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
+import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 import { artistDetailState } from './artistDetailState.svelte';
@@ -201,6 +202,12 @@ export class ArtistCategoryController {
 
 	/** 아티스트 카드 선택 시 캐시 저장 후 상세 라우트 이동 */
 	selectArtist = (payload: ArtistSelectPayload): void => {
+		const idx = this.feed.items.findIndex((a) => a.id === payload.artist.id);
+		trackFeedItemClick('ARTIST', payload.artist.id, {
+			feedMode: catalogFeed.resolvedFeedMode,
+			query: catalogFeed.debouncedQuery,
+			rank: idx >= 0 ? idx + 1 : 1
+		});
 		artistDetailState.cacheArtist(payload.artist, payload.waveColor);
 		artistDetailState.setFollowing(payload.artist.id, payload.following);
 		void goto(`/artist/${payload.artist.id}`, { reset: false });
