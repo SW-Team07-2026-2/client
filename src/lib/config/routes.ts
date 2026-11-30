@@ -67,20 +67,37 @@ export function isPaymentResultRoute(pathname?: string | null): boolean {
 	);
 }
 
-/** 공연 예매 전용 플로우 경로 여부 (`/booking/*`) */
+/** 공연 예매 전용 플로우 경로 여부 (`/booking/seat/{id}` · `/booking/pay/{id}`) */
 export function isBookingRoute(pathname?: string | null): boolean {
-	if (!pathname) return false;
-	const normalized = pathname.replace(/\/+$/, '') || '/';
-	return normalized.startsWith('/booking/');
+	return parseBookingConcertId(pathname) !== null;
 }
 
-/** `/booking/{id}` 경로에서 공연 ID 파싱 */
+/** 공연 예매 좌석 선택 경로 생성 */
+export function buildBookingSeatHref(concertId: number, sessionId?: number | null): string {
+	const qs = typeof sessionId === 'number' && sessionId > 0 ? `?sessionId=${sessionId}` : '';
+	return `/booking/seat/${concertId}${qs}`;
+}
+
+/** 공연 예매 결제 경로 생성 */
+export function buildBookingPayHref(concertId: number, sessionId?: number | null): string {
+	const qs = typeof sessionId === 'number' && sessionId > 0 ? `?sessionId=${sessionId}` : '';
+	return `/booking/pay/${concertId}${qs}`;
+}
+
+/** `/booking/seat/{id}` 또는 `/booking/pay/{id}` 경로에서 공연 ID 파싱 */
 export function parseBookingConcertId(pathname?: string | null): number | null {
 	if (!pathname) return null;
-	const match = pathname.replace(/\/+$/, '').match(/^\/booking\/(\d+)$/);
+	const match = pathname.replace(/\/+$/, '').match(/^\/booking\/(?:seat|pay)\/(\d+)$/);
 	if (!match) return null;
 	const id = Number(match[1]);
 	return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** `/booking/seat/{id}` | `/booking/pay/{id}` 단계 파싱 */
+export function parseBookingStep(pathname?: string | null): 'seat' | 'pay' | null {
+	if (!pathname) return null;
+	const match = pathname.replace(/\/+$/, '').match(/^\/booking\/(seat|pay)\/\d+$/);
+	return match ? (match[1] as 'seat' | 'pay') : null;
 }
 
 /** 장바구니 · 결제 · 결제 결과 · 공연 예매 등 독립 커머스 플로우 경로 여부 */
@@ -93,6 +110,6 @@ export function isPayFlowRoute(pathname?: string | null): boolean {
 		normalized === PAYMENT_SUCCESS_ROUTE_PATH ||
 		normalized === PAYMENT_FAIL_ROUTE_PATH ||
 		normalized.startsWith('/payments/') ||
-		normalized.startsWith('/booking/')
+		isBookingRoute(normalized)
 	);
 }

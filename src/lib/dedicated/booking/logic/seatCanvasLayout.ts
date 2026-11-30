@@ -1,6 +1,14 @@
-import type { SeatFloorDto, SeatNodeDto, SeatSectionDto } from './types';
+import type { RawSectionShape, SeatFloorDto, SeatNodeDto, SeatSectionDto } from './types';
+
+export const WORLD_SIZE = 2000;
 
 export interface WorldPoint {
+	x: number;
+	y: number;
+}
+
+export interface WorldRowAnchor {
+	row: string | number;
 	x: number;
 	y: number;
 }
@@ -16,14 +24,23 @@ export interface WorldSeat {
 	status: SeatNodeDto['status'];
 	x: number;
 	y: number;
-	angleDeg: number;
+	/** 섹션 alignAngleRad 기준 회전 보정된 로컬 좌표 (단일 패스 배치 드로잉용) */
+	localX: number;
+	localY: number;
+	/** 월드 공간에서의 사각형 회전 각도 (radians) */
+	renderAngleRad: number;
 }
 
 export interface WorldSectionBox {
 	id: number;
 	name: string;
-	shape: string | null;
 	angleDeg: number;
+	/** 좌석 열의 실제 월드 축 각도 (좌석 사각형 정렬용, radians) */
+	alignAngleRad: number;
+	/** 좌석 열이 수평이고 무대가 위쪽을 향하도록 하는 카메라 회전각 (radians) */
+	viewRotationRad: number;
+	/** 섹션 내 모든 좌석이 동일한 각도인지 여부 (true면 단일 패스 배치 드로잉) */
+	hasUniformSeatAngle: boolean;
 	minX: number;
 	minY: number;
 	maxX: number;
@@ -32,17 +49,32 @@ export interface WorldSectionBox {
 	height: number;
 	centerX: number;
 	centerY: number;
-	labelY: number;
+	/** viewRotationRad 회전된 상태에서의 바운드 (피팅 및 패닝 클램핑용) */
+	rotBounds: {
+		minX: number;
+		minY: number;
+		maxX: number;
+		maxY: number;
+		width: number;
+		height: number;
+		centerX: number;
+		centerY: number;
+	};
 	polygon: WorldPoint[];
 	seats: WorldSeat[];
+	rowAnchors: WorldRowAnchor[];
 	totalCount: number;
 	availableCount: number;
 }
 
 export interface WorldFloorScene {
+	floorId: number;
+	floorName: string;
 	seats: WorldSeat[];
 	sections: WorldSectionBox[];
 	seatRadius: number;
+	seatWidth: number;
+	seatHeight: number;
 	bounds: {
 		minX: number;
 		minY: number;
@@ -63,12 +95,90 @@ export interface CanvasCamera {
 	scale: number;
 	tx: number;
 	ty: number;
+	rotation: number;
 }
 
-function hasValidCoordinates(sections: readonly SeatSectionDto[]): boolean {
+export interface SectionZoomLimits {
+	fitScale: number;
+	minScale: number;
+	maxScale: number;
+}
+
+export function normalizeAngle(rad: number): number {
+	let a = rad % (Math.PI * 2);
+	if (a > Math.PI) a -= Math.PI * 2;
+	if (a < -Math.PI) a += Math.PI * 2;
+	return a;
+}
+
+/** 방향성 없는 직선(축) 각도를 [-π/2, π/2)로 정규화 */
+function normalizeAxis(rad: number): number {
+	let a = rad % Math.PI;
+	if (a >= Math.PI * 0.5) a -= Math.PI;
+	if (a < -Math.PI * 0.5) a += Math.PI;
+	return a;
+}
+
+/** 두 직선(축) 사이의 최소 사잇각 [0, π/2] */
+function axisAngleDiff(a: number, b: number): number {
+	return Math.abs(normalizeAxis(a - b));
+}
+
+export function worldToScreen(camera: CanvasCamera, wx: number, wy: number): WorldPoint {
+	const c = Math.cos(camera.rotation);
+	const s = Math.sin(camera.rotation);
+	const rx = c * wx - s * wy;
+	const ry = s * wx + c * wy;
+	return {
+		x: camera.scale * rx + camera.tx,
+		y: camera.scale * ry + camera.ty
+	};
+}
+
+export function screenToWorld(camera: CanvasCamera, sx: number, sy: number): WorldPoint {
+	const ux = (sx - camera.tx) / camera.scale;
+	const uy = (sy - camera.ty) / camera.scale;
+	const c = Math.cos(camera.rotation);
+	const s = Math.sin(camera.rotation);
+	return {
+		x: c * ux + s * uy,
+		y: -s * ux + c * uy
+	};
+}
+
+function parseShapePolygon(shape: SeatSectionDto['shape'], coordScale: number): WorldPoint[] | null {
+	if (!Array.isArray(shape) || shape.length < 3) return null;
+	const pts: WorldPoint[] = [];
+	for (const pair of shape as RawSectionShape) {
+		if (!Array.isArray(pair) || pair.length < 2) continue;
+		const x = Number(pair[0]);
+		const y = Number(pair[1]);
+		if (Number.isFinite(x) && Number.isFinite(y)) {
+			pts.push({ x: x * coordScale, y: y * coordScale });
+		}
+	}
+	return pts.length >= 3 ? pts : null;
+}
+
+function detectCoordinateScale(sections: readonly SeatSectionDto[]): {
+	hasCoords: boolean;
+	coordScale: number;
+} {
 	let count = 0;
 	let nonZero = 0;
+	let maxAbs = 0;
+
 	for (const sec of sections) {
+		if (Array.isArray(sec.shape)) {
+			for (const p of sec.shape as RawSectionShape) {
+				if (Array.isArray(p) && p.length >= 2) {
+					const ax = Math.abs(Number(p[0]));
+					const ay = Math.abs(Number(p[1]));
+					if (Number.isFinite(ax) && ax > maxAbs) maxAbs = ax;
+					if (Number.isFinite(ay) && ay > maxAbs) maxAbs = ay;
+				}
+			}
+		}
 		for (const s of sec.seats) {
 			if (
 				typeof s.x === 'number' &&
@@ -78,37 +188,47 @@ function hasValidCoordinates(sections: readonly SeatSectionDto[]): boolean {
 			) {
 				count += 1;
 				if (s.x !== 0 || s.y !== 0) nonZero += 1;
+				const ax = Math.abs(s.x);
+				const ay = Math.abs(s.y);
+				if (ax > maxAbs) maxAbs = ax;
+				if (ay > maxAbs) maxAbs = ay;
 			}
 		}
 	}
-	return count > 0 && nonZero > 0;
+
+	const hasCoords = count > 0 && nonZero > 0;
+	const isNormalized = hasCoords && maxAbs > 0 && maxAbs <= 1.5;
+	return {
+		hasCoords,
+		coordScale: isNormalized ? WORLD_SIZE : 1
+	};
 }
 
-function estimateSeatRadius(seats: readonly WorldSeat[]): number {
-	if (seats.length < 2) return 14;
+function estimateSeatRadius(seats: readonly { sectionId: number; x: number; y: number }[]): number {
+	if (seats.length < 2) return 10;
 
 	let minDistSq = Infinity;
-	const sample = seats.slice(0, 400);
-	for (let i = 0; i < sample.length; i++) {
-		const a = sample[i];
-		for (let j = i + 1; j < sample.length; j++) {
-			const b = sample[j];
+	const limit = Math.min(seats.length, 320);
+
+	for (let i = 0; i < limit; i++) {
+		const a = seats[i];
+		for (let j = i + 1; j < limit; j++) {
+			const b = seats[j];
 			if (a.sectionId !== b.sectionId) continue;
 			const dx = a.x - b.x;
 			const dy = a.y - b.y;
 			const d2 = dx * dx + dy * dy;
-			if (d2 > 0.01 && d2 < minDistSq) {
+			if (d2 > 1e-4 && d2 < minDistSq) {
 				minDistSq = d2;
 			}
 		}
 	}
 
-	if (!Number.isFinite(minDistSq)) return 14;
+	if (!Number.isFinite(minDistSq)) return 10;
 	const minDist = Math.sqrt(minDistSq);
-	return Math.max(5, Math.min(26, minDist * 0.36));
+	return Math.max(1.8, Math.min(26, minDist * 0.38));
 }
 
-/** Andrew's monotone chain convex hull (O(N log N)) */
 function computeConvexHull(points: readonly WorldPoint[]): WorldPoint[] {
 	if (points.length <= 2) return [...points];
 	const sorted = [...points].sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
@@ -138,9 +258,8 @@ function computeConvexHull(points: readonly WorldPoint[]): WorldPoint[] {
 	return lower.concat(upper);
 }
 
-/** 다각형 각 꼭짓점을 중심에서 바깥 방향으로 pad 만큼 확장 */
-function buildSectionPolygon(
-	seats: readonly WorldSeat[],
+function buildFallbackPolygon(
+	seats: readonly WorldPoint[],
 	minX: number,
 	minY: number,
 	maxX: number,
@@ -155,11 +274,9 @@ function buildSectionPolygon(
 	];
 
 	if (seats.length < 3) return rectFallback;
-
 	const hull = computeConvexHull(seats);
 	if (hull.length < 3) return rectFallback;
 
-	// 볼록 껍질 면적이 너무 작으면(일직선 배치) 직사각형 폴백
 	let area2 = 0;
 	let cx = 0;
 	let cy = 0;
@@ -186,8 +303,22 @@ function buildSectionPolygon(
 	});
 }
 
-function buildFallbackSeats(floor: SeatFloorDto): WorldSeat[] {
-	const seats: WorldSeat[] = [];
+interface RawWorldSeat {
+	id: number;
+	floorName: string;
+	sectionId: number;
+	sectionName: string;
+	row: string | number;
+	number: number | string;
+	price: number;
+	status: SeatNodeDto['status'];
+	x: number;
+	y: number;
+	angleDeg: number;
+}
+
+function buildFallbackSeats(floor: SeatFloorDto): RawWorldSeat[] {
+	const seats: RawWorldSeat[] = [];
 	const SEAT_STEP = 34;
 	const SECTION_GAP_Y = 64;
 	let cursorY = 0;
@@ -237,30 +368,240 @@ function buildFallbackSeats(floor: SeatFloorDto): WorldSeat[] {
 }
 
 /**
- * 층(SeatFloorDto) 데이터를 월드 좌표 씬(구역 폴리곤 · 구역별 좌석 · 무대 · 전체 바운드)으로 정규화
+ * 섹션 폴리곤 변 중 무대 방향(toStage)에 가장 수직인 변의 축 각도 추정 (폴백용)
  */
+function estimatePolygonRowAxis(
+	polygon: readonly WorldPoint[],
+	toStageX: number,
+	toStageY: number
+): number | null {
+	if (polygon.length < 3) return null;
+	let bestAxis: number | null = null;
+	let bestScore = -Infinity;
+
+	for (let i = 0; i < polygon.length; i++) {
+		const a = polygon[i];
+		const b = polygon[(i + 1) % polygon.length];
+		const dx = b.x - a.x;
+		const dy = b.y - a.y;
+		const len = Math.hypot(dx, dy);
+		if (len < 1e-3) continue;
+
+		const ux = dx / len;
+		const uy = dy / len;
+		// 무대 방향과 수직일수록 |ux*toStageX + uy*toStageY|가 0에 가까움
+		const perpFactor = 1 - Math.abs(ux * toStageX + uy * toStageY);
+		const score = perpFactor * Math.sqrt(len);
+		if (score > bestScore) {
+			bestScore = score;
+			bestAxis = normalizeAxis(Math.atan2(uy, ux));
+		}
+	}
+
+	return bestAxis;
+}
+
+/**
+ * 무대 방향 · 좌석 열 배치 · 섹션/좌석 angle을 종합해
+ * 1) 좌석 열 축(alignAngleRad), 2) 무대가 위쪽을 향하고 열이 수평이 되는 카메라 회전각(viewRotationRad),
+ * 3) 백엔드 angle 부호(degSign)를 계산
+ */
+function resolveSectionOrientation(
+	secSeats: readonly RawWorldSeat[],
+	polygon: readonly WorldPoint[],
+	secAngleDeg: number,
+	secCenterX: number,
+	secCenterY: number,
+	stageCenterX: number,
+	stageCenterY: number
+): { alignAngleRad: number; viewRotationRad: number; degSign: 1 | -1 } {
+	const rows = new Map<string, RawWorldSeat[]>();
+	for (const s of secSeats) {
+		const rk = String(s.row ?? '').trim();
+		const list = rows.get(rk);
+		if (list) list.push(s);
+		else rows.set(rk, [s]);
+	}
+
+	// 1. 같은 열 내 좌석들로 열 축(mod π) 계산 (2배각 평균으로 좌우 반전 상쇄 방지)
+	let sumCos2 = 0;
+	let sumSin2 = 0;
+	let rowAxisWeight = 0;
+
+	const rowCentroids: Array<{ key: string; x: number; y: number }> = [];
+
+	for (const [rk, list] of rows.entries()) {
+		let cx = 0;
+		let cy = 0;
+		for (const s of list) {
+			cx += s.x;
+			cy += s.y;
+		}
+		rowCentroids.push({ key: rk, x: cx / list.length, y: cy / list.length });
+
+		if (list.length < 2) continue;
+		const sorted = [...list].sort((a, b) =>
+			String(a.number).localeCompare(String(b.number), 'ko', { numeric: true })
+		);
+		const first = sorted[0];
+		const last = sorted[sorted.length - 1];
+		const dx = last.x - first.x;
+		const dy = last.y - first.y;
+		const len = Math.hypot(dx, dy);
+		if (len > 1e-3) {
+			const theta = Math.atan2(dy, dx);
+			const w = list.length - 1;
+			sumCos2 += Math.cos(theta * 2) * w;
+			sumSin2 += Math.sin(theta * 2) * w;
+			rowAxisWeight += w;
+		}
+	}
+
+	// 2. 열 진행 방향 (뒷열 → 앞열 = 보통 무대 방향)
+	let frontDirX = 0;
+	let frontDirY = 0;
+	let hasFrontDir = false;
+
+	if (rowCentroids.length >= 2) {
+		rowCentroids.sort((a, b) => a.key.localeCompare(b.key, 'ko', { numeric: true }));
+		const front = rowCentroids[0];
+		const back = rowCentroids[rowCentroids.length - 1];
+		const dx = front.x - back.x;
+		const dy = front.y - back.y;
+		const len = Math.hypot(dx, dy);
+		if (len > 1e-3) {
+			frontDirX = dx / len;
+			frontDirY = dy / len;
+			hasFrontDir = true;
+		}
+	}
+
+	// 3. 섹션 중심 → 무대 중심 단위 벡터
+	const rawStageDx = stageCenterX - secCenterX;
+	const rawStageDy = stageCenterY - secCenterY;
+	const rawStageLen = Math.hypot(rawStageDx, rawStageDy);
+	const toStageX = rawStageLen > 1e-3 ? rawStageDx / rawStageLen : 0;
+	const toStageY = rawStageLen > 1e-3 ? rawStageDy / rawStageLen : -1;
+
+	// 4. 최종 열 축 결정 (실제 좌석 열 → 열 진행 수직축 → 섹션/좌석 angle → 폴리곤 변)
+	let alignAngleRad: number;
+	if (rowAxisWeight > 0 && Math.hypot(sumCos2, sumSin2) > 1e-3) {
+		alignAngleRad = normalizeAxis(0.5 * Math.atan2(sumSin2, sumCos2));
+	} else if (hasFrontDir) {
+		alignAngleRad = normalizeAxis(Math.atan2(frontDirY, frontDirX) + Math.PI * 0.5);
+	} else if (Math.abs(secAngleDeg) > 0.01) {
+		alignAngleRad = normalizeAxis((secAngleDeg * Math.PI) / 180);
+	} else {
+		const polyAxis = estimatePolygonRowAxis(polygon, toStageX, toStageY);
+		alignAngleRad = polyAxis ?? 0;
+	}
+
+	// 5. 백엔드 angleDeg 부호 판별 (CW vs CCW)
+	let degSign: 1 | -1 = 1;
+	const sampleAngleDeg =
+		Math.abs(secAngleDeg) > 0.5
+			? secAngleDeg
+			: (secSeats.find((s) => Math.abs(s.angleDeg) > 0.5)?.angleDeg ?? 0);
+
+	if (Math.abs(sampleAngleDeg) > 0.5) {
+		const rawRad = (sampleAngleDeg * Math.PI) / 180;
+		const diffPos = axisAngleDiff(alignAngleRad, rawRad);
+		const diffNeg = axisAngleDiff(alignAngleRad, -rawRad);
+		if (diffNeg + 0.05 < diffPos) {
+			degSign = -1;
+		}
+	}
+
+	// 6. 열이 수평이 되는 두 후보 중 무대가 화면 위쪽 (0, -1)을 향하는 회전각 선택
+	const candA = normalizeAngle(-alignAngleRad);
+	const candB = normalizeAngle(candA + Math.PI);
+
+	const scoreCandidate = (rot: number): number => {
+		const sinR = Math.sin(rot);
+		const cosR = Math.cos(rot);
+		// 회전된 무대 방향의 위쪽(-Y) 성분 (1.0이면 정북/상단)
+		const stageUp = -(sinR * toStageX + cosR * toStageY);
+		// 회전된 앞열(1열) 방향의 위쪽(-Y) 성분 (무대가 열과 거의 나란할 때 타이브레이커)
+		const frontUp = hasFrontDir ? -(sinR * frontDirX + cosR * frontDirY) : 0;
+		return stageUp * 1.0 + frontUp * 0.25 - Math.abs(rot) * 0.01;
+	};
+
+	const viewRotationRad = scoreCandidate(candA) >= scoreCandidate(candB) ? candA : candB;
+
+	return { alignAngleRad, viewRotationRad, degSign };
+}
+
+/**
+ * 최종 회전 화면(viewRotationRad) 기준 각 수평 열의 가장 왼쪽 바깥에 열 번호 앵커 배치
+ */
+function buildRowAnchors(
+	seats: readonly WorldSeat[],
+	viewRotationRad: number,
+	offsetDist: number
+): WorldRowAnchor[] {
+	const cosV = Math.cos(viewRotationRad);
+	const sinV = Math.sin(viewRotationRad);
+
+	const map = new Map<string, { seat: WorldSeat; vx: number }>();
+	for (const s of seats) {
+		const key = String(s.row ?? '').trim();
+		if (!key) continue;
+		const vx = cosV * s.x - sinV * s.y;
+		const prev = map.get(key);
+		if (!prev || vx < prev.vx) {
+			map.set(key, { seat: s, vx });
+		}
+	}
+
+	// 화면 왼쪽(-1, 0)의 월드 방향 벡터 = (-cosV, +sinV)
+	const leftWorldX = -cosV * offsetDist;
+	const leftWorldY = sinV * offsetDist;
+
+	const anchors: WorldRowAnchor[] = [];
+	for (const { seat } of map.values()) {
+		anchors.push({
+			row: seat.row,
+			x: seat.x + leftWorldX,
+			y: seat.y + leftWorldY
+		});
+	}
+	return anchors;
+}
+
+interface SectionDraft {
+	sectionId: number;
+	name: string;
+	angleDeg: number;
+	rawSeats: RawWorldSeat[];
+	polygon: WorldPoint[];
+	polyMinX: number;
+	polyMinY: number;
+	polyMaxX: number;
+	polyMaxY: number;
+	centerX: number;
+	centerY: number;
+	availableCount: number;
+}
+
 export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | null {
 	if (!floor || floor.sections.length === 0) return null;
 
-	const useBackendCoords = hasValidCoordinates(floor.sections);
-	const seats: WorldSeat[] = [];
-	const sectionMetaMap = new Map<number, { shape: string | null; angleDeg: number }>();
+	const { hasCoords, coordScale } = detectCoordinateScale(floor.sections);
+	const rawSeats: RawWorldSeat[] = [];
+	const sectionDtoMap = new Map<number, SeatSectionDto>();
 
 	for (const sec of floor.sections) {
-		sectionMetaMap.set(sec.id, {
-			shape: sec.shape ?? null,
-			angleDeg: typeof sec.angle === 'number' && Number.isFinite(sec.angle) ? sec.angle : 0
-		});
+		sectionDtoMap.set(sec.id, sec);
 	}
 
-	if (useBackendCoords) {
+	if (hasCoords) {
 		for (const sec of floor.sections) {
 			const secAngle = typeof sec.angle === 'number' && Number.isFinite(sec.angle) ? sec.angle : 0;
 			for (const s of sec.seats) {
 				if (typeof s.x !== 'number' || typeof s.y !== 'number') continue;
 				const seatAngle =
 					typeof s.angle === 'number' && Number.isFinite(s.angle) ? s.angle : secAngle;
-				seats.push({
+				rawSeats.push({
 					id: s.id,
 					floorName: floor.name,
 					sectionId: sec.id,
@@ -269,47 +610,49 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 					number: s.number,
 					price: s.price,
 					status: s.status,
-					x: s.x,
-					y: s.y,
+					x: s.x * coordScale,
+					y: s.y * coordScale,
 					angleDeg: seatAngle
 				});
 			}
 		}
 	} else {
-		seats.push(...buildFallbackSeats(floor));
+		rawSeats.push(...buildFallbackSeats(floor));
 	}
 
-	if (seats.length === 0) return null;
+	if (rawSeats.length === 0) return null;
 
-	const seatRadius = useBackendCoords ? estimateSeatRadius(seats) : 12;
-	const secPad = seatRadius * 1.4;
+	const seatRadius = hasCoords ? estimateSeatRadius(rawSeats) : 12;
+	const seatWidth = seatRadius * 2.15;
+	const seatHeight = seatRadius * 2.02;
+	const secPad = seatRadius * 1.6;
 
-	const grouped = new Map<number, WorldSeat[]>();
-	let minX = Infinity;
-	let minY = Infinity;
-	let maxX = -Infinity;
-	let maxY = -Infinity;
-
-	for (const seat of seats) {
-		if (seat.x - seatRadius < minX) minX = seat.x - seatRadius;
-		if (seat.y - seatRadius < minY) minY = seat.y - seatRadius;
-		if (seat.x + seatRadius > maxX) maxX = seat.x + seatRadius;
-		if (seat.y + seatRadius > maxY) maxY = seat.y + seatRadius;
-
+	const grouped = new Map<number, RawWorldSeat[]>();
+	for (const seat of rawSeats) {
 		const list = grouped.get(seat.sectionId);
 		if (list) list.push(seat);
 		else grouped.set(seat.sectionId, [seat]);
 	}
 
-	const sections: WorldSectionBox[] = [];
-	for (const [sectionId, secSeats] of grouped.entries()) {
+	// 1차 패스: 각 섹션 폴리곤 · 전체 바운드 계산 후 무대 위치 확정
+	const drafts: SectionDraft[] = [];
+	let minX = Infinity;
+	let minY = Infinity;
+	let maxX = -Infinity;
+	let maxY = -Infinity;
+
+	for (const [sectionId, secRawSeats] of grouped.entries()) {
+		const secDto = sectionDtoMap.get(sectionId);
+		const secAngleDeg =
+			typeof secDto?.angle === 'number' && Number.isFinite(secDto.angle) ? secDto.angle : 0;
+
 		let sMinX = Infinity;
 		let sMinY = Infinity;
 		let sMaxX = -Infinity;
 		let sMaxY = -Infinity;
 		let availableCount = 0;
 
-		for (const s of secSeats) {
+		for (const s of secRawSeats) {
 			if (s.x - seatRadius < sMinX) sMinX = s.x - seatRadius;
 			if (s.y - seatRadius < sMinY) sMinY = s.y - seatRadius;
 			if (s.x + seatRadius > sMaxX) sMaxX = s.x + seatRadius;
@@ -317,13 +660,17 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 			if (s.status === 'AVAILABLE') availableCount += 1;
 		}
 
-		sMinX -= secPad;
-		sMinY -= secPad;
-		sMaxX += secPad;
-		sMaxY += secPad;
-
-		const meta = sectionMetaMap.get(sectionId);
-		const polygon = buildSectionPolygon(secSeats, sMinX, sMinY, sMaxX, sMaxY, secPad * 1.1);
+		const apiPolygon = hasCoords ? parseShapePolygon(secDto?.shape, coordScale) : null;
+		const polygon =
+			apiPolygon ??
+			buildFallbackPolygon(
+				secRawSeats,
+				sMinX - secPad,
+				sMinY - secPad,
+				sMaxX + secPad,
+				sMaxY + secPad,
+				secPad * 1.1
+			);
 
 		let polyMinX = sMinX;
 		let polyMinY = sMinY;
@@ -336,47 +683,163 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 			if (p.y > polyMaxY) polyMaxY = p.y;
 		}
 
-		sections.push({
-			id: sectionId,
-			name: secSeats[0].sectionName,
-			shape: meta?.shape ?? null,
-			angleDeg: meta?.angleDeg ?? 0,
-			minX: polyMinX,
-			minY: polyMinY,
-			maxX: polyMaxX,
-			maxY: polyMaxY,
-			width: Math.max(1, polyMaxX - polyMinX),
-			height: Math.max(1, polyMaxY - polyMinY),
+		if (polyMinX < minX) minX = polyMinX;
+		if (polyMinY < minY) minY = polyMinY;
+		if (polyMaxX > maxX) maxX = polyMaxX;
+		if (polyMaxY > maxY) maxY = polyMaxY;
+
+		drafts.push({
+			sectionId,
+			name: secDto?.name || secRawSeats[0].sectionName,
+			angleDeg: secAngleDeg,
+			rawSeats: secRawSeats,
+			polygon,
+			polyMinX,
+			polyMinY,
+			polyMaxX,
+			polyMaxY,
 			centerX: (polyMinX + polyMaxX) * 0.5,
 			centerY: (polyMinY + polyMaxY) * 0.5,
-			labelY: polyMinY - seatRadius * 0.6,
-			polygon,
-			seats: secSeats,
-			totalCount: secSeats.length,
 			availableCount
 		});
 	}
 
-	const rawWidth = Math.max(seatRadius * 6, maxX - minX);
-	const stageWidth = Math.min(rawWidth * 0.72, Math.max(seatRadius * 14, rawWidth * 0.55));
-	const stageHeight = Math.max(seatRadius * 2.1, Math.min(seatRadius * 3.2, rawWidth * 0.08));
-	const stageGap = seatRadius * 3.4;
+	const rawWidth = Math.max(seatRadius * 12, maxX - minX);
+	const rawHeight = Math.max(seatRadius * 12, maxY - minY);
+	const stageWidth = Math.min(rawWidth * 0.65, Math.max(seatRadius * 16, rawWidth * 0.45));
+	const stageHeight = Math.max(seatRadius * 3.5, Math.min(rawHeight * 0.085, rawWidth * 0.075));
+	const stageGap = Math.max(seatRadius * 4.5, rawHeight * 0.055);
 	const stageRect = {
 		x: (minX + maxX) * 0.5 - stageWidth * 0.5,
 		y: minY - stageGap - stageHeight,
 		width: stageWidth,
 		height: stageHeight
 	};
+	const stageCenterX = stageRect.x + stageRect.width * 0.5;
+	const stageCenterY = stageRect.y + stageRect.height * 0.5;
 
-	const sceneMinX = Math.min(minX - secPad, stageRect.x);
+	// 2차 패스: 확정된 무대 방향 + 좌석 열 기울기 + 섹션 기울기 종합해 회전각 · 바운드 계산
+	const allSeats: WorldSeat[] = [];
+	const sections: WorldSectionBox[] = [];
+	const seatMargin = Math.max(seatWidth, seatHeight);
+
+	for (const draft of drafts) {
+		const { alignAngleRad, viewRotationRad, degSign } = resolveSectionOrientation(
+			draft.rawSeats,
+			draft.polygon,
+			draft.angleDeg,
+			draft.centerX,
+			draft.centerY,
+			stageCenterX,
+			stageCenterY
+		);
+
+		const cosA = Math.cos(alignAngleRad);
+		const sinA = Math.sin(alignAngleRad);
+		const cosV = Math.cos(viewRotationRad);
+		const sinV = Math.sin(viewRotationRad);
+
+		const secSeats: WorldSeat[] = [];
+		let hasUniformSeatAngle = true;
+
+		for (const s of draft.rawSeats) {
+			const seatRadFromDto = normalizeAngle((s.angleDeg * degSign * Math.PI) / 180);
+			const renderAngleRad = Math.abs(s.angleDeg) > 0.01 ? seatRadFromDto : alignAngleRad;
+
+			if (axisAngleDiff(renderAngleRad, alignAngleRad) > 0.02) {
+				hasUniformSeatAngle = false;
+			}
+
+			const localX = s.x * cosA + s.y * sinA;
+			const localY = -s.x * sinA + s.y * cosA;
+
+			const ws: WorldSeat = {
+				id: s.id,
+				floorName: s.floorName,
+				sectionId: s.sectionId,
+				sectionName: s.sectionName,
+				row: s.row,
+				number: s.number,
+				price: s.price,
+				status: s.status,
+				x: s.x,
+				y: s.y,
+				localX,
+				localY,
+				renderAngleRad
+			};
+			secSeats.push(ws);
+			allSeats.push(ws);
+		}
+
+		let rMinX = Infinity;
+		let rMinY = Infinity;
+		let rMaxX = -Infinity;
+		let rMaxY = -Infinity;
+
+		for (const p of draft.polygon) {
+			const vx = cosV * p.x - sinV * p.y;
+			const vy = sinV * p.x + cosV * p.y;
+			if (vx < rMinX) rMinX = vx;
+			if (vy < rMinY) rMinY = vy;
+			if (vx > rMaxX) rMaxX = vx;
+			if (vy > rMaxY) rMaxY = vy;
+		}
+		for (const s of secSeats) {
+			const vx = cosV * s.x - sinV * s.y;
+			const vy = sinV * s.x + cosV * s.y;
+			if (vx - seatMargin < rMinX) rMinX = vx - seatMargin;
+			if (vy - seatMargin < rMinY) rMinY = vy - seatMargin;
+			if (vx + seatMargin > rMaxX) rMaxX = vx + seatMargin;
+			if (vy + seatMargin > rMaxY) rMaxY = vy + seatMargin;
+		}
+
+		sections.push({
+			id: draft.sectionId,
+			name: draft.name,
+			angleDeg: draft.angleDeg,
+			alignAngleRad,
+			viewRotationRad,
+			hasUniformSeatAngle,
+			minX: draft.polyMinX,
+			minY: draft.polyMinY,
+			maxX: draft.polyMaxX,
+			maxY: draft.polyMaxY,
+			width: Math.max(1, draft.polyMaxX - draft.polyMinX),
+			height: Math.max(1, draft.polyMaxY - draft.polyMinY),
+			centerX: draft.centerX,
+			centerY: draft.centerY,
+			rotBounds: {
+				minX: rMinX,
+				minY: rMinY,
+				maxX: rMaxX,
+				maxY: rMaxY,
+				width: Math.max(1, rMaxX - rMinX),
+				height: Math.max(1, rMaxY - rMinY),
+				centerX: (rMinX + rMaxX) * 0.5,
+				centerY: (rMinY + rMaxY) * 0.5
+			},
+			polygon: draft.polygon,
+			seats: secSeats,
+			rowAnchors: buildRowAnchors(secSeats, viewRotationRad, seatWidth * 1.05),
+			totalCount: secSeats.length,
+			availableCount: draft.availableCount
+		});
+	}
+
+	const sceneMinX = Math.min(minX, stageRect.x);
 	const sceneMinY = stageRect.y;
-	const sceneMaxX = Math.max(maxX + secPad, stageRect.x + stageRect.width);
-	const sceneMaxY = maxY + secPad;
+	const sceneMaxX = Math.max(maxX, stageRect.x + stageRect.width);
+	const sceneMaxY = maxY;
 
 	return {
-		seats,
+		floorId: floor.id,
+		floorName: floor.name,
+		seats: allSeats,
 		sections,
 		seatRadius,
+		seatWidth,
+		seatHeight,
 		bounds: {
 			minX: sceneMinX,
 			minY: sceneMinY,
@@ -389,9 +852,6 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 	};
 }
 
-/**
- * 씬 전체(전체 구역 뷰)가 뷰포트 중앙에 여백을 두고 딱 맞도록 카메라 계산
- */
 export function computeFitCamera(
 	scene: WorldFloorScene,
 	viewWidth: number,
@@ -399,42 +859,58 @@ export function computeFitCamera(
 	padding = 36
 ): CanvasCamera {
 	if (viewWidth <= 0 || viewHeight <= 0) {
-		return { scale: 1, tx: 0, ty: 0 };
+		return { scale: 1, tx: 0, ty: 0, rotation: 0 };
 	}
 	const availW = Math.max(40, viewWidth - padding * 2);
 	const availH = Math.max(40, viewHeight - padding * 2);
 	const scale = Math.min(availW / scene.bounds.width, availH / scene.bounds.height);
-	const clampedScale = Math.max(0.05, Math.min(4, scale));
+	const clampedScale = Math.max(0.05, Math.min(24, scale));
 	const cx = scene.bounds.minX + scene.bounds.width * 0.5;
 	const cy = scene.bounds.minY + scene.bounds.height * 0.5;
 	return {
 		scale: clampedScale,
 		tx: viewWidth * 0.5 - cx * clampedScale,
-		ty: viewHeight * 0.5 - cy * clampedScale
+		ty: viewHeight * 0.5 - cy * clampedScale,
+		rotation: 0
 	};
 }
 
 /**
- * 특정 구역이 뷰포트 중앙에 딱 맞도록 포커스 카메라 계산
+ * 섹션을 좌석 열이 수평이고 무대가 위쪽을 향하도록 회전시켜 뷰포트 중앙에 피팅
  */
 export function computeSectionFitCamera(
 	section: WorldSectionBox,
 	viewWidth: number,
 	viewHeight: number,
-	padding = 48
+	padding = 56
 ): CanvasCamera {
 	if (viewWidth <= 0 || viewHeight <= 0) {
-		return { scale: 1, tx: 0, ty: 0 };
+		return { scale: 1, tx: 0, ty: 0, rotation: 0 };
 	}
 	const availW = Math.max(40, viewWidth - padding * 2);
 	const availH = Math.max(40, viewHeight - padding * 2);
-	const scale = Math.min(availW / section.width, availH / section.height);
-	const clampedScale = Math.max(0.15, Math.min(5, scale));
+	const rb = section.rotBounds;
+	const scale = Math.min(availW / rb.width, availH / rb.height);
+	const clampedScale = Math.max(0.1, Math.min(30, scale));
+
 	return {
 		scale: clampedScale,
-		tx: viewWidth * 0.5 - section.centerX * clampedScale,
-		ty: viewHeight * 0.5 - section.centerY * clampedScale
+		tx: viewWidth * 0.5 - rb.centerX * clampedScale,
+		ty: viewHeight * 0.5 - rb.centerY * clampedScale,
+		rotation: section.viewRotationRad
 	};
+}
+
+export function computeSectionZoomLimits(
+	section: WorldSectionBox,
+	seatWidth: number,
+	viewWidth: number,
+	viewHeight: number
+): SectionZoomLimits {
+	const fitScale = computeSectionFitCamera(section, viewWidth, viewHeight).scale;
+	const minScale = Math.max(0.1, fitScale * 0.8);
+	const maxScale = Math.max(fitScale * 5, 48 / Math.max(2, seatWidth));
+	return { fitScale, minScale, maxScale };
 }
 
 function pointInPolygon(px: number, py: number, poly: readonly WorldPoint[]): boolean {
@@ -451,17 +927,13 @@ function pointInPolygon(px: number, py: number, poly: readonly WorldPoint[]): bo
 	return inside;
 }
 
-/**
- * 전체 구역 뷰에서 클릭/호버된 구역 히트 테스트
- */
 export function hitTestSection(
 	scene: WorldFloorScene,
 	camera: CanvasCamera,
 	screenX: number,
 	screenY: number
 ): WorldSectionBox | null {
-	const wx = (screenX - camera.tx) / camera.scale;
-	const wy = (screenY - camera.ty) / camera.scale;
+	const { x: wx, y: wy } = screenToWorld(camera, screenX, screenY);
 
 	for (let i = scene.sections.length - 1; i >= 0; i--) {
 		const sec = scene.sections[i];
@@ -473,19 +945,18 @@ export function hitTestSection(
 	return null;
 }
 
-/**
- * 포커스된 구역 내 좌석만 대상으로 한 고속 히트 테스트
- */
 export function hitTestSectionSeat(
 	section: WorldSectionBox,
-	seatRadius: number,
+	seatWidth: number,
 	camera: CanvasCamera,
 	screenX: number,
-	screenY: number
+	screenY: number,
+	isTouch = false
 ): WorldSeat | null {
-	const wx = (screenX - camera.tx) / camera.scale;
-	const wy = (screenY - camera.ty) / camera.scale;
-	const hitR = seatRadius * 1.25;
+	const { x: wx, y: wy } = screenToWorld(camera, screenX, screenY);
+	const baseR = seatWidth * 0.62;
+	const minTouchWorldR = isTouch ? Math.min(seatWidth * 1.15, 18 / camera.scale) : baseR;
+	const hitR = Math.max(baseR, minTouchWorldR);
 	const hitR2 = hitR * hitR;
 
 	let best: WorldSeat | null = null;

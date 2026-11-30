@@ -4,7 +4,12 @@ import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { goBackOrFallback } from '#lib/common/logic';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { TOSS_CLIENT_KEY } from '#lib/config/pay';
-import { PAYMENT_FAIL_ROUTE_PATH, PAYMENT_SUCCESS_ROUTE_PATH } from '#lib/config/routes';
+import {
+	buildBookingPayHref,
+	buildBookingSeatHref,
+	PAYMENT_FAIL_ROUTE_PATH,
+	PAYMENT_SUCCESS_ROUTE_PATH
+} from '#lib/config/routes';
 import {
 	cleanupTossPaymentOverlays,
 	loadTossPaymentsSdk,
@@ -127,6 +132,8 @@ export class BookingPageController {
 	private widgets: TossPaymentWidgets | null = null;
 	private paymentMethodsHandle: { destroy?: () => Promise<void> } | null = null;
 	private agreementHandle: { destroy?: () => Promise<void> } | null = null;
+	private widgetMountPromise: Promise<void> | null = null;
+	private seatLoadToken = 0;
 	private destroyed = false;
 	private allowLeave = false;
 	private isConfirmingLeave = false;
@@ -178,9 +185,34 @@ export class BookingPageController {
 			if (this.remainingSec <= 1) {
 				this.remainingSec = 0;
 				this.clearCountdownTimer();
+
 				if (this.phase === 'payment') {
-					toast.error('좌석 선점 시간이 만료되었습니다. 좌석을 다시 선택해 주세요.');
+					toast.error('예매 가능 시간이 만료되었습니다. 좌석을 다시 선택해 주세요.');
 					void this.returnToSeats(false);
+				} else if (this.phase === 'seats') {
+					void alertDialog.confirm({
+						title: '예매 가능 시간이 만료되었습니다',
+						description: this.concert?.queueEnabled
+							? '대기열에 다시 입장하여 예매를 진행해 주세요.'
+							: '좌석 정보를 다시 불러온 뒤 예매를 진행해 주세요.',
+						confirmText: this.concert?.queueEnabled ? '대기열 다시 입장' : '다시 시도',
+						cancelText: '공연으로 돌아가기',
+						closeOnOverlay: false,
+						onConfirm: async () => {
+							this.selectedSeats = [];
+							this.entryToken = null;
+							if (this.concert?.queueEnabled) {
+								await this.enterQueue();
+							} else {
+								await this.loadSeatMap(false);
+							}
+						},
+						onCancel: () => {
+							this.allowLeave = true;
+							const fallback = this.concertId !== null ? `/concert/${this.concertId}` : '/concert';
+							goBackOrFallback(fallback);
+						}
+					});
 				}
 				return;
 			}
@@ -202,22 +234,31 @@ export class BookingPageController {
 		this.entryToken = null;
 		this.queueStatus = null;
 
+		if (
+			typeof window !== 'undefined' &&
+			window.location.pathname.startsWith('/booking/pay/')
+		) {
+			void goto(buildBookingSeatHref(concertId, initialSessionId), {
+				replaceState: true
+			});
+		}
+
 		try {
 			const dto = await api<RawConcertDetailDto>(`/api/concerts/${concertId}`);
 			if (this.destroyed || !dto) return;
 
 			const sessions: ConcertBookingSession[] = Array.isArray(dto.sessions)
 				? dto.sessions
-						.filter((s) => typeof s?.id === 'number')
-						.map((s) => {
-							const st = s.saleStatus?.trim().toUpperCase() ?? '';
-							return {
-								id: s.id,
-								startsAt: s.startsAt ?? dto.startsAt ?? '',
-								saleStatus: st,
-								isClosed: st === 'CLOSED'
-							};
-						})
+					.filter((s) => typeof s?.id === 'number')
+					.map((s) => {
+						const st = s.saleStatus?.trim().toUpperCase() ?? '';
+						return {
+							id: s.id,
+							startsAt: s.startsAt ?? dto.startsAt ?? '',
+							saleStatus: st,
+							isClosed: st === 'CLOSED'
+						};
+					})
 				: [];
 
 			this.concert = {
@@ -270,7 +311,7 @@ export class BookingPageController {
 		this.clearPollTimer();
 		this.phase = 'queue';
 		// 대기열 중 다음 단계 전환 렉 최소화를 위해 토스 결제 SDK를 백그라운드 프리로드
-		void loadTossPaymentsSdk().catch(() => {});
+		void loadTossPaymentsSdk().catch(() => { });
 
 		try {
 			const status = await api<QueueStatusDto>(`/api/concerts/${this.concertId}/queue`, {
@@ -374,9 +415,10 @@ export class BookingPageController {
 		this.clearPollTimer();
 	};
 
-	loadSeatMap = async (): Promise<void> => {
+	loadSeatMap = async (preserveSelected = false): Promise<void> => {
 		if (this.concertId === null || this.destroyed) return;
 
+		const token = ++this.seatLoadToken;
 		this.isLoadingSeats = true;
 		this.phase = 'seats';
 		this.errorMessage = null;
@@ -389,21 +431,46 @@ export class BookingPageController {
 			const map = await api<SeatMapDto>(`/api/concerts/${this.concertId}/seats${qs}`, {
 				headers: this.getEntryHeaders()
 			});
-			if (this.destroyed) return;
+			if (this.destroyed || token !== this.seatLoadToken) return;
 
 			this.seatMap = map;
-			this.selectedSeats = [];
+			if (preserveSelected && this.selectedSeats.length > 0) {
+				const availableIds = new Set<number>();
+				for (const floor of map.floors ?? []) {
+					for (const sec of floor.sections ?? []) {
+						for (const seat of sec.seats ?? []) {
+							if (seat.status === 'AVAILABLE') {
+								availableIds.add(seat.id);
+							}
+						}
+					}
+				}
+				const prevCount = this.selectedSeats.length;
+				const nextSelected = this.selectedSeats.filter((s) => availableIds.has(s.id));
+				const removedCount = prevCount - nextSelected.length;
+				this.selectedSeats = nextSelected;
+
+				if (removedCount > 0) {
+					toast.info(`이미 선택된 좌석 ${removedCount}매가 선택에서 제외되었습니다.`);
+				}
+			} else {
+				this.selectedSeats = [];
+			}
 			if (map.floors && map.floors.length > 0) {
 				const stillExists = map.floors.some((f) => String(f.id) === this.activeFloorId);
 				if (!stillExists) {
 					this.activeFloorId = String(map.floors[0].id);
 				}
 			}
-			if (typeof map.expiresIn === 'number' && map.expiresIn > 0) {
+			if (
+				(this.remainingSec === null || this.remainingSec <= 0) &&
+				typeof map.expiresIn === 'number' &&
+				map.expiresIn > 0
+			) {
 				this.startCountdown(map.expiresIn);
 			}
 		} catch (err) {
-			if (this.destroyed) return;
+			if (this.destroyed || token !== this.seatLoadToken) return;
 			const code = (err as { code?: string })?.code;
 			if (
 				code === 'ENTRY_TOKEN_REQUIRED' ||
@@ -421,7 +488,9 @@ export class BookingPageController {
 					? '예매할 회차를 선택해 주세요.'
 					: '좌석 배치도를 불러오지 못했습니다.';
 		} finally {
-			this.isLoadingSeats = false;
+			if (token === this.seatLoadToken) {
+				this.isLoadingSeats = false;
+			}
 		}
 	};
 
@@ -429,10 +498,22 @@ export class BookingPageController {
 		this.activeFloorId = floorId;
 	};
 
-	changeSession = (sessionId: number): void => {
+	changeSession = async (sessionId: number): Promise<void> => {
 		if (this.selectedSessionId === sessionId) return;
 		const target = this.concert?.sessions.find((s) => s.id === sessionId);
 		if (target?.isClosed) return;
+
+		if (this.selectedSeats.length > 0) {
+			const confirmed = await alertDialog.confirm({
+				title: '회차를 변경하시겠습니까?',
+				description: '회차를 변경하면 현재 선택한 좌석 기록이 모두 사라집니다.',
+				confirmText: '변경하기',
+				cancelText: '취소',
+				closeOnOverlay: true
+			});
+			if (!confirmed || this.destroyed) return;
+		}
+
 		this.selectedSessionId = sessionId;
 		void this.loadSeatMap();
 	};
@@ -477,7 +558,12 @@ export class BookingPageController {
 			this.phase = 'payment';
 			this.widgetError = null;
 			this.isWidgetReady = false;
-			this.startCountdown(created.expiresIn ?? 420);
+			if (this.remainingSec === null || this.remainingSec <= 0) {
+				this.startCountdown(created.expiresIn ?? 420);
+			}
+			void goto(buildBookingPayHref(this.concertId, this.selectedSessionId), {
+				replaceState: true
+			});
 		} catch (err) {
 			if (this.destroyed) return;
 			const apiErr = err as { code?: string; message?: string; result?: { bookingId?: number } };
@@ -539,26 +625,37 @@ export class BookingPageController {
 		}
 	};
 
-	mountTossWidgets = async (
+	private async ensureTossWidgets(
 		methodsSelector: string,
-		agreementSelector: string
-	): Promise<void> => {
-		if (!this.pendingBooking || this.isMountingWidget) return;
-
+		agreementSelector: string,
+		amount: number,
+		forceRemount = false
+	): Promise<void> {
 		if (!TOSS_CLIENT_KEY) {
-			this.widgetError = '결제 클라이언트 키가 설정되지 않았습니다.';
+			throw new Error('결제 클라이언트 키가 설정되지 않았습니다.');
+		}
+
+		if (this.widgetMountPromise) {
+			await this.widgetMountPromise;
+		}
+
+		if (!forceRemount && this.widgets && this.isWidgetReady) {
+			await this.widgets.setAmount({
+				currency: 'KRW',
+				value: Math.max(1000, amount)
+			});
 			return;
 		}
 
-		this.isMountingWidget = true;
-		this.widgetError = null;
-		this.isWidgetReady = false;
+		const run = async () => {
+			this.isMountingWidget = true;
+			this.widgetError = null;
+			this.isWidgetReady = false;
 
-		await this.destroyTossWidgets();
+			await this.destroyTossWidgets();
 
-		try {
 			const TossPayments = await loadTossPaymentsSdk();
-			if (this.destroyed || !this.pendingBooking) return;
+			if (this.destroyed) return;
 
 			const customerKey = auth.user?.userId
 				? `indig_member_${auth.user.userId}`
@@ -568,7 +665,7 @@ export class BookingPageController {
 
 			await widgets.setAmount({
 				currency: 'KRW',
-				value: this.pendingBooking.amount
+				value: Math.max(1000, amount)
 			});
 
 			const [methodsHandle, agreementHandle] = await Promise.all([
@@ -586,11 +683,58 @@ export class BookingPageController {
 			this.paymentMethodsHandle = methodsHandle;
 			this.agreementHandle = agreementHandle;
 			this.isWidgetReady = true;
+		};
+
+		this.widgetMountPromise = run().finally(() => {
+			this.isMountingWidget = false;
+			this.widgetMountPromise = null;
+		});
+
+		await this.widgetMountPromise;
+	}
+
+	/** 좌석 선택 단계에서 백그라운드로 토스 결제 위젯을 미리 마운트 */
+	preloadTossWidgets = async (
+		methodsSelector: string,
+		agreementSelector: string
+	): Promise<void> => {
+		if (this.destroyed || !TOSS_CLIENT_KEY || this.isWidgetReady || this.widgetMountPromise) {
+			return;
+		}
+		try {
+			await this.ensureTossWidgets(
+				methodsSelector,
+				agreementSelector,
+				Math.max(1000, this.totalPrice || 1000)
+			);
+		} catch {
+			// 백그라운드 프리로드 실패 시 결제 단계 진입 시점에 재시도
+		}
+	};
+
+	mountTossWidgets = async (
+		methodsSelector: string,
+		agreementSelector: string,
+		forceRemount = false
+	): Promise<void> => {
+		if (!this.pendingBooking) return;
+
+		if (!TOSS_CLIENT_KEY) {
+			this.widgetError = '결제 클라이언트 키가 설정되지 않았습니다.';
+			return;
+		}
+
+		this.widgetError = null;
+		try {
+			await this.ensureTossWidgets(
+				methodsSelector,
+				agreementSelector,
+				this.pendingBooking.amount,
+				forceRemount
+			);
 		} catch (err) {
 			console.error('Failed to mount Toss widgets for booking:', err);
 			this.widgetError = '결제 위젯을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
-		} finally {
-			this.isMountingWidget = false;
 		}
 	};
 
@@ -656,18 +800,22 @@ export class BookingPageController {
 
 		this.isCancellingHold = true;
 		try {
-			await this.destroyTossWidgets();
 			if (cancelServerHold && typeof bookingId === 'number') {
 				await api(`/api/concerts/bookings/${bookingId}/cancel`, { method: 'POST' });
 			}
 			this.pendingBooking = null;
-			await this.loadSeatMap();
+			await this.loadSeatMap(true);
 		} catch (err) {
 			console.error('Failed to release pending booking:', err);
 			this.pendingBooking = null;
-			await this.loadSeatMap();
+			await this.loadSeatMap(true);
 		} finally {
 			this.isCancellingHold = false;
+			if (!this.destroyed && this.concertId !== null) {
+				void goto(buildBookingSeatHref(this.concertId, this.selectedSessionId), {
+					replaceState: true
+				});
+			}
 		}
 	};
 
@@ -702,6 +850,10 @@ export class BookingPageController {
 	};
 
 	goBackToConcert = async (): Promise<void> => {
+		if (this.phase === 'payment') {
+			await this.returnToSeats(true);
+			return;
+		}
 		if (this.shouldConfirmLeave()) {
 			const confirmed = await this.confirmLeave();
 			if (!confirmed) return;
@@ -712,6 +864,10 @@ export class BookingPageController {
 	};
 
 	handlePopstateLeave = async (): Promise<void> => {
+		if (this.phase === 'payment') {
+			await this.returnToSeats(true);
+			return;
+		}
 		const confirmed = await this.confirmLeave();
 		if (!confirmed) return;
 		this.allowLeave = true;
@@ -745,7 +901,7 @@ export class BookingPageController {
 			this.phase === 'queue' &&
 			this.queueStatus?.state === 'WAITING'
 		) {
-			void api(`/api/concerts/${this.concertId}/queue`, { method: 'DELETE' }).catch(() => {});
+			void api(`/api/concerts/${this.concertId}/queue`, { method: 'DELETE' }).catch(() => { });
 		}
 	};
 }

@@ -6,11 +6,8 @@
 	interface Props {
 		skipIntro?: boolean;
 		titleRevealed?: boolean;
-		isLoggedIn: boolean;
-		nickname?: string;
 		isLoading?: boolean;
 		titleWrapEl?: HTMLDivElement | undefined;
-		onContinue?: () => void;
 		onKakaoLogin?: () => void;
 		background?: Snippet;
 		children?: Snippet;
@@ -19,11 +16,8 @@
 	let {
 		skipIntro = false,
 		titleRevealed = true,
-		isLoggedIn,
-		nickname = '회원',
 		isLoading = false,
 		titleWrapEl = $bindable(undefined),
-		onContinue,
 		onKakaoLogin,
 		background,
 		children
@@ -45,40 +39,26 @@
 	</div>
 
 	<div class="actions">
-		{#if isLoggedIn}
-			<FdButton
-				color="var(--white)"
-				hoverColor="var(--white-2)"
-				pressColor="var(--white-3)"
-				textColor="var(--surface-dim)"
-				onclick={() => onContinue?.()}
-			>
-				<div class="btn-content">
-					<span>{nickname}님으로 계속하기</span>
-				</div>
-			</FdButton>
-		{:else}
-			<FdButton
-				color="#fee500"
-				hoverColor="#ffec3d"
-				pressColor="#edd500"
-				textColor="#191919"
-				disabled={isLoading}
-				onclick={() => onKakaoLogin?.()}
-			>
-				<div class="btn-content">
-					<!-- Kakao SVG -->
-					<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-						<path
-							d="M12 3c-5.523 0-10 3.582-10 8 0 2.87 1.875 5.394 4.717 6.764l-1.189 4.382c-.114.421.36.757.702.502l5.132-3.41c.21.01.423.016.638.016 5.523 0 10-3.582 10-8s-4.477-8-10-8z"
-						/>
-					</svg>
-					<span>
-						{isLoading ? '로그인 중...' : '카카오로 시작하기'}
-					</span>
-				</div>
-			</FdButton>
-		{/if}
+		<FdButton
+			color="#fee500"
+			hoverColor="#ffec3d"
+			pressColor="#edd500"
+			textColor="#191919"
+			disabled={isLoading}
+			onclick={() => onKakaoLogin?.()}
+		>
+			<div class="btn-content">
+				<!-- Kakao SVG -->
+				<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+					<path
+						d="M12 3c-5.523 0-10 3.582-10 8 0 2.87 1.875 5.394 4.717 6.764l-1.189 4.382c-.114.421.36.757.702.502l5.132-3.41c.21.01.423.016.638.016 5.523 0 10-3.582 10-8s-4.477-8-10-8z"
+					/>
+				</svg>
+				<span>
+					{isLoading ? '로그인 중...' : '카카오로 시작하기'}
+				</span>
+			</div>
+		</FdButton>
 	</div>
 </main>
 
@@ -89,7 +69,7 @@
 	{@render children()}
 {/if}
 
-<!-- 배경화면 (PC: 동적 임포트된 WebGL2 FirstBackground / 모바일: 경량 그라디언트 폴백) -->
+<!-- 배경화면 (동적 임포트된 WebGL2 FirstBackground · 모션 축소 환경은 그라디언트 폴백) -->
 <div class="vinyl-bg">
 	{#if background}
 		{@render background()}
@@ -269,7 +249,7 @@
 		main {
 			justify-content: space-between;
 			padding-top: max(1.5rem, env(safe-area-inset-top, 0px));
-			padding-bottom: max(1.5rem, calc(1rem + env(safe-area-inset-bottom, 0px)));
+			padding-bottom: calc(3.25rem + env(safe-area-inset-bottom, 0px));
 			gap: 1rem;
 		}
 

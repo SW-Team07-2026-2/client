@@ -269,6 +269,12 @@
 		}
 
 		if (nextOpen) {
+			for (let i = 0; i < n; i++) {
+				const isSel = i === selectedIndex;
+				rowMotions[i].k.x = isSel ? 1 : 0;
+				rowMotions[i].k.t = isSel ? 1 : 0;
+				rowMotions[i].k.v = 0;
+			}
 			const firstEnabled = options.findIndex((o) => !o.disabled);
 			const initialIdx =
 				selectedIndex >= 0 && !options[selectedIndex]?.disabled ? selectedIndex : firstEnabled;
@@ -276,6 +282,9 @@
 				hoverRow(initialIdx, true);
 			}
 		} else {
+			for (let i = 0; i < n; i++) {
+				rowMotions[i].k.t = i === selectedIndex ? 1 : 0;
+			}
 			hoveredIdx = -1;
 			HO.t = 0;
 		}

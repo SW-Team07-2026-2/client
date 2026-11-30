@@ -22,9 +22,9 @@
 	const showSplash = $derived(rootSplash?.active ?? false);
 	const titleRevealed = $derived(rootSplash?.revealed ?? true);
 
-	// 고사양 WebGL2 배경(FirstBackground)은 모바일·모션축소 환경에서 번들 다운로드 차단 (동적 임포트)
+	// WebGL2 배경(FirstBackground)은 모션 축소 환경에서만 차단하고, 동적 임포트로 초기 번들 분리 유지
 	$effect(() => {
-		if (isMobile.current || prefersReducedMotion()) {
+		if (prefersReducedMotion()) {
 			WebglBg = null;
 			return;
 		}
@@ -66,11 +66,8 @@
 <FirstDisplayView
 	skipIntro={shouldRunSplash}
 	{titleRevealed}
-	isLoggedIn={ctrl.isLoggedIn}
-	nickname={ctrl.nickname}
 	isLoading={ctrl.isLoading}
 	bind:titleWrapEl
-	onContinue={ctrl.continueToArtist}
 	onKakaoLogin={ctrl.startKakaoLogin}
 	{children}
 >
@@ -92,6 +89,7 @@
 				clickEffect="pulse"
 				scale={0.85}
 				detail={1}
+				dpr={undefined}
 				morph={0.35}
 				brightness={1.5}
 				opacity={0.87}

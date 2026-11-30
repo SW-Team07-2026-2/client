@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import { isMobile } from '#lib/common/logic';
 	import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
-	import BookingPageView from './design/BookingPageView.svelte';
+	import BookingMainStep from './design/BookingMainStep.svelte';
 	import { BookingPageController } from './logic/bookingPage.svelte';
 
 	interface Props {
@@ -26,17 +26,29 @@
 	});
 
 	$effect(() => {
-		if (ctrl.phase !== 'payment' || !ctrl.pendingBooking) return;
-		void tick().then(() => {
-			if (ctrl.phase === 'payment' && !ctrl.isWidgetReady && !ctrl.isMountingWidget) {
-				void ctrl.mountTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR);
-			}
-		});
+		if (ctrl.phase === 'seats') {
+			void tick().then(() => {
+				if (ctrl.phase === 'seats' && !ctrl.isWidgetReady && !ctrl.isMountingWidget) {
+					void ctrl.preloadTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR);
+				}
+			});
+			return;
+		}
+		if (ctrl.phase === 'payment' && ctrl.pendingBooking) {
+			void tick().then(() => {
+				if (ctrl.phase === 'payment' && ctrl.pendingBooking) {
+					void ctrl.mountTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR);
+				}
+			});
+		}
 	});
 
 	beforeNavigate((nav) => {
 		if (nav.type === 'popstate' && alertDialog.current) {
 			nav.cancel();
+			if (typeof window !== 'undefined') {
+				window.history.pushState(window.history.state, '', page.url.href);
+			}
 			alertDialog.handleCancel(true);
 			return;
 		}
@@ -46,6 +58,9 @@
 			ctrl.shouldConfirmLeave()
 		) {
 			nav.cancel();
+			if (typeof window !== 'undefined') {
+				window.history.pushState(window.history.state, '', page.url.href);
+			}
 			void ctrl.handlePopstateLeave();
 		}
 	});
@@ -65,7 +80,7 @@
 <svelte:document onvisibilitychange={handleVisibilityChange} />
 
 <!-- 콘서트 예매 전용 페이지 Shell -->
-<BookingPageView
+<BookingMainStep
 	mobile={isMobile.current}
 	phase={ctrl.phase}
 	errorMessage={ctrl.errorMessage}
@@ -92,10 +107,11 @@
 	onChangeSession={ctrl.changeSession}
 	onToggleSeat={ctrl.toggleSeat}
 	onRemoveSeat={ctrl.removeSelectedSeat}
-	onRefreshSeats={() => void ctrl.loadSeatMap()}
+	onRefreshSeats={() => void ctrl.loadSeatMap(true)}
 	onCreateBooking={() => void ctrl.createBooking()}
 	onRequestPayment={() => void ctrl.requestPayment()}
-	onRetryWidget={() => void ctrl.mountTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR)}
+	onRetryWidget={() =>
+		void ctrl.mountTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR, true)}
 	onReturnToSeats={() => void ctrl.returnToSeats(true)}
 	onGoBack={ctrl.goBackToConcert}
 />

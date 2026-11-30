@@ -50,10 +50,12 @@ export interface SeatNodeDto {
 	status: 'AVAILABLE' | 'HELD' | 'PAYING' | 'SOLD' | string;
 }
 
+export type RawSectionShape = ReadonlyArray<readonly [number, number]>;
+
 export interface SeatSectionDto {
 	id: number;
 	name: string;
-	shape?: string | null;
+	shape?: RawSectionShape | string | null;
 	angle?: number | null;
 	seats: SeatNodeDto[];
 }

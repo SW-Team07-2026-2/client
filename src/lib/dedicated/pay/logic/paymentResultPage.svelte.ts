@@ -190,7 +190,7 @@ export class PaymentResultController {
 
 	goToCheckout = (): void => {
 		if (this.isTicketFlow && this.ticketConcertId !== null) {
-			void this.leavePaymentResult(`/booking/${this.ticketConcertId}`);
+			void this.leavePaymentResult(`/booking/seat/${this.ticketConcertId}`);
 			return;
 		}
 		void this.leavePaymentResult(CHECKOUT_ROUTE_PATH);

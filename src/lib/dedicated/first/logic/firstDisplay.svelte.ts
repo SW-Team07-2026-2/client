@@ -1,5 +1,5 @@
 import { goto, preloadCode } from '$app/navigation';
-import { auth, clearSignupFlow } from '#lib/auth';
+import { auth, clearSignupFlow, SIGNUP_FLOW_KEY } from '#lib/auth';
 import { mapArtistItem, type ArtistItemDto, type CatalogArtist } from '#lib/common/catalog/artists';
 import { CATALOG_DEFAULT_PAGE_SIZE, fetchCatalogPage } from '#lib/common/catalog/catalogFeed';
 import { DEFAULT_FOLLOW_SORT } from '#lib/common/type/filterOptions';
@@ -7,9 +7,9 @@ import {
 	buildCatalogRequestKey,
 	catalogFeed,
 	getSavedCategorySlice,
-	getSavedFollowSort,
-	isMobile
+	getSavedFollowSort
 } from '#lib/common/logic';
+import { checkSignupSession } from '#lib/dedicated/welcome/welcome';
 
 /**
  * 첫 화면(FirstDisplay) 전용 로직 컨트롤러
@@ -35,38 +35,47 @@ export class FirstDisplayController {
 		return auth.user?.nickname ?? '회원';
 	}
 
-	/** 마운트 시 인증 상태 동기화 및 모바일 기로그인 자동 이동 설정 */
+	/** 마운트 시 인증 상태 동기화 및 PC·모바일 기로그인/미가입 자동 이동 설정 */
 	attachLifecycle = (hasOverlayChildren: () => boolean): (() => void) => {
 		if (typeof window === 'undefined') return () => {};
 
 		let cancelled = false;
 		auth.captureXsrfFromUrl();
 
-		// /signup 이 아닌 루트(/) 진입 시에는 이전 가입 대기 표식 정리
-		if (!hasOverlayChildren()) {
-			clearSignupFlow();
-		}
-
-		// 모바일에서 이미 로그인된 상태로 '/' 진입 시 스플래시 진행 중 /artist 코드 선행 로드
-		if (!hasOverlayChildren() && isMobile.current && auth.isLoggedIn) {
+		// 이미 로그인된 상태로 '/' 진입 시 스플래시 진행 중 /artist 코드 선행 로드
+		if (!hasOverlayChildren() && auth.isLoggedIn) {
 			void preloadCode('/(user)/artist').catch(() => {
 				// 코드 프리로드 실패 시 goto 시점 로드로 폴백
 			});
 		}
 
-		const redirectMobileAuthedToArtist = async () => {
+		const redirectByAuthState = async () => {
 			const isAuthed = await auth.checkAuth();
 			if (cancelled || hasOverlayChildren()) return;
-			if (isAuthed && auth.isLoggedIn && isMobile.current) {
+			if (isAuthed && auth.isLoggedIn) {
 				await goto('/artist', { replaceState: true });
+				return;
+			}
+
+			// 카카오톡 로그인은 되어있지만 아직 회원이 아닌 경우(SIGNUP 세션 유효) -> /welcome 이동
+			const signupStatus = await checkSignupSession();
+			if (cancelled || hasOverlayChildren()) return;
+			if (signupStatus === 'VALID') {
+				sessionStorage.setItem(SIGNUP_FLOW_KEY, '1');
+				await goto('/welcome', { replaceState: true });
+				return;
+			}
+
+			if (!hasOverlayChildren()) {
+				clearSignupFlow();
 			}
 		};
 
-		void redirectMobileAuthedToArtist();
+		void redirectByAuthState();
 
 		const handlePageShow = (event: PageTransitionEvent) => {
 			if (!event.persisted || cancelled || hasOverlayChildren()) return;
-			if (auth.isLoggedIn && isMobile.current) {
+			if (auth.isLoggedIn) {
 				void goto('/artist', { replaceState: true });
 			}
 		};
@@ -165,10 +174,6 @@ export class FirstDisplayController {
 			// 데이터 프리페치 실패 시 /artist 진입 후 재조회
 		}
 	}
-
-	continueToArtist = (): void => {
-		void goto('/artist', { replaceState: isMobile.current });
-	};
 
 	startKakaoLogin = (): void => {
 		auth.startKakaoLogin();

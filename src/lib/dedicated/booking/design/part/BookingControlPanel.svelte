@@ -19,14 +19,19 @@
 	} from '../../logic/bookingPage.svelte';
 	import type {
 		BookingConcertMeta,
-		SeatMapDto,
 		SelectedSeatItem
 	} from '../../logic/types';
 
+	export interface BookingFloorOption {
+		id: number;
+		name: string;
+	}
+
 	interface Props {
+		mode?: 'seats' | 'payment';
 		concert: BookingConcertMeta | null;
 		selectedSessionId: number | null;
-		seatMap: SeatMapDto | null;
+		floors: readonly BookingFloorOption[];
 		isLoadingSeats: boolean;
 		activeFloorId: string;
 		selectedSeats: readonly SelectedSeatItem[];
@@ -34,6 +39,8 @@
 		totalPrice: number;
 		isCreatingBooking: boolean;
 		canSubmitSeats: boolean;
+		isRequestingPayment?: boolean;
+		canSubmitPayment?: boolean;
 		isExpanded?: boolean;
 		primaryBtnSetting: FluidSetting;
 		disabledBtnSetting: FluidSetting;
@@ -42,13 +49,15 @@
 		onRemoveSeat: (seatId: number) => void;
 		onRefreshSeats: () => void;
 		onCreateBooking: () => void;
+		onRequestPayment?: () => void;
 		onToggleExpand?: () => void;
 	}
 
 	let {
+		mode = 'seats',
 		concert,
 		selectedSessionId,
-		seatMap,
+		floors,
 		isLoadingSeats,
 		activeFloorId,
 		selectedSeats,
@@ -56,6 +65,8 @@
 		totalPrice,
 		isCreatingBooking,
 		canSubmitSeats,
+		isRequestingPayment = false,
+		canSubmitPayment = false,
 		isExpanded = false,
 		primaryBtnSetting,
 		disabledBtnSetting,
@@ -64,17 +75,17 @@
 		onRemoveSeat,
 		onRefreshSeats,
 		onCreateBooking,
+		onRequestPayment,
 		onToggleExpand
 	}: Props = $props();
 
 	const activeFloorName = $derived.by(() => {
-		const floors = seatMap?.floors ?? [];
 		if (floors.length === 0) return '';
 		return (floors.find((f) => String(f.id) === activeFloorId) ?? floors[0])?.name ?? '';
 	});
 
 	const floorSegItems = $derived<SegmentedControlItem[]>(
-		(seatMap?.floors ?? []).map((f) => ({
+		floors.map((f) => ({
 			id: String(f.id),
 			label: f.name
 		}))
@@ -150,22 +161,32 @@
 		listRo?.disconnect();
 		if (refreshBounceTimer) clearTimeout(refreshBounceTimer);
 	});
+	const isPrimaryEnabled = $derived(mode === 'payment' ? canSubmitPayment : canSubmitSeats);
 </script>
 
-<!-- 좌석 선택 컨트롤 · 요약 패널 (큰 화면: 우측 전체 높이 / 작은 화면: 하단 고정 높이 + 가로 좌석 레일 + 펼침 토글 + 금액 통합 버튼) -->
-<aside class="seat-control-panel" class:is-expanded={isExpanded} aria-label="좌석 옵션 및 결제">
-	<!-- 상단 컨트롤: 층 선택 · 아이콘 전용 새로고침 / 회차 드롭다운(큰 화면 전용) -->
-	<div class="control-options">
+<!-- 좌석 선택 · 결제 통합 컨트롤 패널 (큰 화면: 우측 전체 높이 / 작은 화면: 하단 고정 높이) -->
+<aside
+	class="seat-control-panel"
+	class:is-expanded={isExpanded}
+	class:is-payment={mode === 'payment'}
+	aria-label={mode === 'payment' ? '예매 결제 요약' : '좌석 옵션 및 결제'}
+>
+	<!-- 상단 컨트롤: 좌석 모드(층 · 새로고침 · 회차) / 결제 모드(좁은 화면 선점 좌석 요약 + 펼침 토글) -->
+	<div class="control-options" class:is-payment-only-narrow={mode === 'payment'}>
 		<div class="floor-toolbar">
-			{#if floorSegItems.length > 1}
-				<SegmentedControl
-					items={floorSegItems}
-					value={activeFloorId}
-					onChange={onSelectFloor}
-					ariaLabel="층 선택"
-				/>
-			{:else if activeFloorName}
-				<span class="floor-single-label">{activeFloorName}</span>
+			{#if mode === 'seats'}
+				{#if floorSegItems.length > 1}
+					<SegmentedControl
+						items={floorSegItems}
+						value={activeFloorId}
+						onChange={onSelectFloor}
+						ariaLabel="층 선택"
+					/>
+				{:else if activeFloorName}
+					<span class="floor-single-label">{activeFloorName}</span>
+				{/if}
+			{:else}
+				<span class="floor-single-label">선점한 좌석 {selectedSeats.length}매</span>
 			{/if}
 
 			<div class="floor-toolbar-actions">
@@ -194,27 +215,29 @@
 					</svg>
 				</button>
 
-				<button
-					type="button"
-					class="refresh-seats-btn"
-					class:is-bouncing={isRefreshBouncing}
-					disabled={isLoadingSeats}
-					aria-label="좌석 새로고침"
-					title="좌석 새로고침"
-					onmouseenter={() => (isRefreshHovered = true)}
-					onmouseleave={() => (isRefreshHovered = false)}
-					onclick={handleRefreshClick}
-				>
-					<RefreshCcwIcon
-						bind:this={refreshIconRef}
-						size={15}
-						hovered={isRefreshHovered || isLoadingSeats}
-					/>
-				</button>
+				{#if mode === 'seats'}
+					<button
+						type="button"
+						class="refresh-seats-btn"
+						class:is-bouncing={isRefreshBouncing}
+						disabled={isLoadingSeats}
+						aria-label="좌석 새로고침"
+						title="좌석 새로고침"
+						onmouseenter={() => (isRefreshHovered = true)}
+						onmouseleave={() => (isRefreshHovered = false)}
+						onclick={handleRefreshClick}
+					>
+						<RefreshCcwIcon
+							bind:this={refreshIconRef}
+							size={15}
+							hovered={isRefreshHovered || isLoadingSeats}
+						/>
+					</button>
+				{/if}
 			</div>
 		</div>
 
-		{#if sessionOptions.length > 1}
+		{#if mode === 'seats' && sessionOptions.length > 1}
 			<div class="session-dropdown-wrap">
 				<SpringDropdown
 					options={sessionOptions}
@@ -230,7 +253,7 @@
 	<!-- 중단: 선택 좌석 목록 (큰 화면: 세로 리스트 / 작은 화면: 가로 레일 + PC 좌우 버튼) -->
 	<div class="picked-section">
 		<div class="summary-head">
-			<h2 class="summary-heading">선택한 좌석</h2>
+			<h2 class="summary-heading">{mode === 'payment' ? '선점한 좌석' : '선택한 좌석'}</h2>
 			<span class="summary-quota">{selectedSeats.length} / {maxSeats}매</span>
 		</div>
 
@@ -261,14 +284,16 @@
 							<span class="picked-label">{formatSelectedSeatLabel(seat)}</span>
 							<span class="picked-right">
 								<span class="picked-price">{formatBookingPrice(seat.price)}</span>
-								<button
-									type="button"
-									class="picked-remove-btn"
-									aria-label="{formatSelectedSeatLabel(seat)} 선택 해제"
-									onclick={() => onRemoveSeat(seat.id)}
-								>
-									×
-								</button>
+								{#if mode === 'seats'}
+									<button
+										type="button"
+										class="picked-remove-btn"
+										aria-label="{formatSelectedSeatLabel(seat)} 선택 해제"
+										onclick={() => onRemoveSeat(seat.id)}
+									>
+										×
+									</button>
+								{/if}
 							</span>
 						</li>
 					{/each}
@@ -288,10 +313,16 @@
 		{/if}
 	</div>
 
-	<!-- 하단: 총 결제 금액(큰 화면 전용) + 결제하기 버튼 -->
+	<!-- 하단: 총 결제 금액(큰 화면 전용) + 통합 진행/결제 버튼 -->
 	<div class="control-footer">
+		{#if mode === 'payment'}
+			<p class="policy-caption">
+				취소 · 환불은 예매한 회차 시작 24시간 전까지 가능합니다.
+			</p>
+		{/if}
+
 		<div class="summary-total-row">
-			<span>총 결제 금액</span>
+			<span>{mode === 'payment' ? '최종 결제 금액' : '총 결제 금액'}</span>
 			<strong class="summary-total-val">
 				<SlidingNumber value={totalPrice} suffix="원" />
 			</strong>
@@ -300,12 +331,18 @@
 		<FdButton
 			type="button"
 			fullWidth
-			setting={canSubmitSeats ? primaryBtnSetting : disabledBtnSetting}
-			disabled={!canSubmitSeats}
+			setting={isPrimaryEnabled ? primaryBtnSetting : disabledBtnSetting}
+			disabled={!isPrimaryEnabled}
 			class="booking-primary-fd-btn"
-			onclick={onCreateBooking}
+			onclick={() => (mode === 'payment' ? onRequestPayment?.() : onCreateBooking())}
 		>
-			{#if isCreatingBooking}
+			{#if mode === 'payment'}
+				{#if isRequestingPayment}
+					결제창 여는 중...
+				{:else}
+					<SlidingNumber value={totalPrice} suffix="원" inheritSuffixStyle /> 결제하기
+				{/if}
+			{:else if isCreatingBooking}
 				좌석 선점 중...
 			{:else}
 				<span class="cta-wide-text">좌석 선택 완료 · 결제하기</span>
@@ -339,6 +376,22 @@
 		flex-direction: column;
 		gap: 0.7rem;
 		flex-shrink: 0;
+	}
+
+	.control-options.is-payment-only-narrow {
+		display: none;
+	}
+
+	.seat-control-panel.is-payment .picked-section {
+		padding-top: 0;
+		border-top: none;
+	}
+
+	.policy-caption {
+		margin: 0;
+		font-size: 0.74rem;
+		line-height: 1.45;
+		color: var(--muted);
 	}
 
 	.session-dropdown-wrap {
@@ -609,6 +662,19 @@
 
 		.expand-picked-btn {
 			display: inline-flex;
+		}
+
+		.control-options.is-payment-only-narrow {
+			display: flex;
+		}
+
+		.seat-control-panel.is-payment .picked-section {
+			padding-top: 0.4rem;
+			border-top: var(--thin-border);
+		}
+
+		.policy-caption {
+			display: none;
 		}
 
 		.session-dropdown-wrap {

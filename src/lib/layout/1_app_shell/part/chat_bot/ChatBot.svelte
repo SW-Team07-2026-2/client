@@ -148,12 +148,21 @@
 		}
 	});
 
+	let prevOpen = untrack(() => open);
 	$effect(() => {
-		if (open && !ctrl.hasInitiatedGreeting && !ctrl.isServiceUnavailable) {
+		const isOpen = open;
+		if (isOpen && !prevOpen) {
+			untrack(() => {
+				if (!ctrl.isGenerating) {
+					void ctrl.refreshChatHistory(true);
+				}
+			});
+		} else if (isOpen && !ctrl.hasInitiatedGreeting && !ctrl.isServiceUnavailable) {
 			untrack(() => {
 				void ctrl.loadChatHistory(true);
 			});
 		}
+		prevOpen = isOpen;
 	});
 
 	let prevAuthToken = untrack(() => auth.token);

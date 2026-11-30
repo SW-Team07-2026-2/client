@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
-	import { fade } from 'svelte/transition';
-	import DetailTopNav from '#lib/common/design/DetailTopNav.svelte';
+	import { fade, fly } from 'svelte/transition';
 	import { LoadingSpinner, TicketIcon } from '#lib/common/design/icon';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import { formatBookingSessionDate } from '../logic/bookingPage.svelte';
@@ -15,10 +14,11 @@
 		SeatMapDto,
 		SelectedSeatItem
 	} from '../logic/types';
-	import BookingPaymentStep from './part/BookingPaymentStep.svelte';
 	import BookingQueueStep from './BookingQueueStep.svelte';
-	import BookingSeatStep from './part/BookingSeatStep.svelte';
-	import BookingTimer from './part/BookingTimer.svelte';
+	import BookingControlPanel, { type BookingFloorOption } from './part/BookingControlPanel.svelte';
+	import BookingHeader from './part/BookingHeader.svelte';
+	import BookingPaymentPanel from './part/BookingPaymentPanel.svelte';
+	import BookingSeatPanel from './part/BookingSeatPanel.svelte';
 
 	interface Props {
 		mobile: boolean;
@@ -126,7 +126,7 @@
 	});
 
 	const isGlassPhase = $derived(phase === 'loading' || phase === 'queue');
-	const isScrollablePhase = $derived(phase === 'payment');
+	const isStagePhase = $derived(phase === 'seats' || phase === 'payment');
 	const selectedSessionLabel = $derived.by(() => {
 		const dateText = formatBookingSessionDate(selectedSession?.startsAt || concert?.startsAt);
 		if (!concert || concert.sessions.length <= 1 || selectedSessionId === null) {
@@ -135,17 +135,61 @@
 		const idx = concert.sessions.findIndex((s) => s.id === selectedSessionId);
 		return idx >= 0 ? `${idx + 1}회차 · ${dateText}` : dateText;
 	});
-	const canSubmitSeats = $derived(selectedSeats.length > 0 && !isCreatingBooking);
+	const canSubmitSeats = $derived(
+		selectedSeats.length > 0 && !isCreatingBooking && remainingSec !== 0
+	);
 	const canSubmitPayment = $derived(
 		Boolean(pendingBooking) && isWidgetReady && !isRequestingPayment && remainingSec !== 0
 	);
+	const controlFloors = $derived<BookingFloorOption[]>(
+		(seatMap?.floors ?? []).map((f) => ({ id: f.id, name: f.name }))
+	);
 	let reducedMotion = $state(false);
-	let isScrolled = $state(false);
+	let isControlExpanded = $state(false);
+	let controlSlotEl = $state<HTMLDivElement | null>(null);
+	let controlSlotHeight = $state<string | null>(null);
 
-	function handleOverlayScroll(e: Event) {
-		const el = e.currentTarget as HTMLElement;
-		isScrolled = el.scrollTop > 2;
+	function syncExpandedHeight() {
+		if (!controlSlotEl) return;
+		const panelEl = controlSlotEl.firstElementChild as HTMLElement | null;
+		if (!panelEl) return;
+		const maxH = Math.min(window.innerHeight * 0.68, window.innerHeight - 140);
+		const prevHeight = panelEl.style.height;
+		panelEl.style.height = 'auto';
+		const naturalH = panelEl.scrollHeight;
+		panelEl.style.height = prevHeight;
+		const targetH = Math.max(168, Math.min(naturalH, maxH));
+		controlSlotHeight = `${Math.round(targetH)}px`;
 	}
+
+	function handleToggleExpand() {
+		if (!isControlExpanded) {
+			if (controlSlotEl) {
+				controlSlotHeight = `${controlSlotEl.getBoundingClientRect().height}px`;
+			}
+			isControlExpanded = true;
+			requestAnimationFrame(() => {
+				requestAnimationFrame(syncExpandedHeight);
+			});
+		} else {
+			if (controlSlotEl) {
+				controlSlotHeight = `${controlSlotEl.getBoundingClientRect().height}px`;
+			}
+			isControlExpanded = false;
+			requestAnimationFrame(() => {
+				controlSlotHeight = null;
+			});
+		}
+	}
+
+	$effect(() => {
+		void selectedSeats.length;
+		void phase;
+		if (!isControlExpanded) return;
+		untrack(() => {
+			requestAnimationFrame(syncExpandedHeight);
+		});
+	});
 
 	// 풀스크린 예매 오버레이가 떠 있는 동안 뒤쪽 배경 문서의 스크롤바 및 gutter 영역을 잠금
 	onMount(() => {
@@ -161,53 +205,35 @@
 	});
 </script>
 
-<!-- 콘서트 예매 전용 풀스크린 오버레이 (화면 크기 동적 반응형 · 좌석 단계 무스크롤 100dvh 맞춤 · 순수 렌더링) -->
+<!-- 콘서트 예매 메인 단계 컨테이너 (헤더 · 좌석 선택 · 결제 통합 · 순수 렌더링) -->
 <div
 	class="booking-overlay"
 	class:is-glass={isGlassPhase}
-	class:is-scrollable={isScrollablePhase}
-	onscroll={handleOverlayScroll}
-	in:fade={{ duration: reducedMotion ? 0 : 260, easing: cubicOut }}
-	out:fade={{ duration: reducedMotion ? 0 : 220, easing: cubicOut }}
+	in:fade|global={{ duration: reducedMotion ? 0 : 260, easing: cubicOut }}
+	out:fly|global={{
+		y: reducedMotion ? 0 : 44,
+		duration: reducedMotion ? 0 : 320,
+		easing: cubicOut,
+		opacity: 0
+	}}
 	role="dialog"
 	aria-modal="true"
 	aria-label={concert?.title ? `${concert.title} 예매` : '공연 예매'}
 >
-	<!-- 상단 고정 바: 좌측 이전 화살표 · (좁은 화면) 공연 요약 · 우측 시계 -->
-	<div
-		class="booking-top-bar"
-		class:has-blur={!isGlassPhase && isScrollablePhase}
-		class:is-scrolled={!isGlassPhase && isScrollablePhase && isScrolled}
-	>
-		<div class="booking-top-bar-inner">
-			<DetailTopNav {mobile} backLabel="이전" returnToPage={false} onBack={onGoBack}>
-				{#snippet center()}
-					{#if !isGlassPhase && phase !== 'error' && concert}
-						<div class="top-compact-meta">
-							<p class="top-compact-title">{concert.title}</p>
-							<p class="top-compact-sub">
-								<span>{selectedSessionLabel}</span>
-								{#if concert.venueName}
-									<span class="top-compact-venue-wrap">
-										<span class="dot-sep" aria-hidden="true">·</span>
-										<span class="top-compact-venue">{concert.venueName}</span>
-									</span>
-								{/if}
-							</p>
-						</div>
-					{/if}
-				{/snippet}
+	<BookingHeader
+		{mobile}
+		title={concert?.title ?? ''}
+		sessionLabel={selectedSessionLabel}
+		venueName={concert?.venueName ?? ''}
+		showMeta={!isGlassPhase && phase !== 'error' && Boolean(concert)}
+		showTimer={isStagePhase}
+		{remainingSec}
+		hasBlur={false}
+		isScrolled={false}
+		{onGoBack}
+	/>
 
-				{#snippet actions()}
-					{#if remainingSec !== null && (phase === 'seats' || phase === 'payment')}
-						<BookingTimer seconds={remainingSec} urgent={remainingSec <= 60} />
-					{/if}
-				{/snippet}
-			</DetailTopNav>
-		</div>
-	</div>
-
-	<div class="booking-container" class:is-seats={phase === 'seats'}>
+	<div class="booking-container" class:is-stage={isStagePhase}>
 		<!-- 본문 단계별 컴포넌트 렌더링 -->
 		<div class="booking-body">
 			{#if phase === 'loading'}
@@ -225,44 +251,68 @@
 				</div>
 			{:else if phase === 'queue'}
 				<BookingQueueStep {mobile} {queueStatus} />
-			{:else if phase === 'seats'}
-				<BookingSeatStep
-					{concert}
-					{selectedSessionId}
-					{seatMap}
-					{isLoadingSeats}
-					{activeFloorId}
-					{selectedSeats}
-					{selectedSeatIds}
-					{maxSeats}
-					{totalPrice}
-					{isCreatingBooking}
-					{canSubmitSeats}
-					primaryBtnSetting={PRIMARY_BTN_SETTING}
-					disabledBtnSetting={DISABLED_BTN_SETTING}
-					{onSelectFloor}
-					{onChangeSession}
-					{onToggleSeat}
-					{onRemoveSeat}
-					{onRefreshSeats}
-					{onCreateBooking}
-				/>
-			{:else if phase === 'payment'}
-				<BookingPaymentStep
-					{mobile}
-					{selectedSeats}
-					{totalPrice}
-					{isCancellingHold}
-					{isMountingWidget}
-					{widgetError}
-					{isRequestingPayment}
-					{canSubmitPayment}
-					primaryBtnSetting={PRIMARY_BTN_SETTING}
-					disabledBtnSetting={DISABLED_BTN_SETTING}
-					{onReturnToSeats}
-					{onRetryWidget}
-					{onRequestPayment}
-				/>
+			{:else if isStagePhase}
+				<!-- 통합 2단 스테이지: 좌석 캔버스 <-> 결제 수단 패널 교체 · 우측/하단 컨트롤 패널 고정 유지 -->
+				<div class="booking-stage-layout">
+					<div class="stage-primary-slot">
+						{#if phase === 'seats'}
+							<BookingSeatPanel
+								{seatMap}
+								{activeFloorId}
+								{selectedSeatIds}
+								{isLoadingSeats}
+								{onToggleSeat}
+							/>
+						{/if}
+
+						<!-- 좌석 단계에서도 DOM을 유지해 토스 결제 위젯을 비동기 프리로드 -->
+						<div
+							class="stage-payment-layer"
+							class:is-hidden={phase !== 'payment'}
+							aria-hidden={phase !== 'payment'}
+						>
+							<BookingPaymentPanel
+								{isCancellingHold}
+								{isMountingWidget}
+								{widgetError}
+								{onReturnToSeats}
+								{onRetryWidget}
+							/>
+						</div>
+					</div>
+
+					<div
+						bind:this={controlSlotEl}
+						class="stage-control-slot"
+						style:--control-slot-height={controlSlotHeight}
+					>
+						<BookingControlPanel
+							mode={phase === 'payment' ? 'payment' : 'seats'}
+							{concert}
+							{selectedSessionId}
+							floors={controlFloors}
+							{isLoadingSeats}
+							{activeFloorId}
+							{selectedSeats}
+							{maxSeats}
+							{totalPrice}
+							{isCreatingBooking}
+							{canSubmitSeats}
+							{isRequestingPayment}
+							{canSubmitPayment}
+							isExpanded={isControlExpanded}
+							primaryBtnSetting={PRIMARY_BTN_SETTING}
+							disabledBtnSetting={DISABLED_BTN_SETTING}
+							{onSelectFloor}
+							{onChangeSession}
+							{onRemoveSeat}
+							{onRefreshSeats}
+							{onCreateBooking}
+							{onRequestPayment}
+							onToggleExpand={handleToggleExpand}
+						/>
+					</div>
+				</div>
 			{/if}
 		</div>
 	</div>
@@ -297,91 +347,6 @@
 		backdrop-filter: var(--glass-filter-2);
 	}
 
-	.booking-overlay.is-scrollable {
-		overflow-y: auto;
-		overscroll-behavior: contain;
-	}
-
-	.booking-top-bar {
-		flex-shrink: 0;
-		position: sticky;
-		top: 0;
-		z-index: 20;
-		width: 100%;
-		border-bottom: var(--thin-border);
-		border-bottom-color: transparent;
-		transition:
-			border-bottom-color 0.24s ease,
-			background-color 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-			-webkit-backdrop-filter 0.36s ease,
-			backdrop-filter 0.36s ease;
-	}
-
-	.booking-top-bar.has-blur {
-		background: var(--glass-bg);
-		-webkit-backdrop-filter: var(--glass-filter);
-		backdrop-filter: var(--glass-filter);
-	}
-
-	.booking-top-bar.is-scrolled {
-		border-bottom: var(--thin-border);
-	}
-
-	.booking-top-bar-inner {
-		width: 100%;
-		max-width: var(--content-max-width);
-		margin: 0 auto;
-		padding: max(0.85rem, env(safe-area-inset-top, 0px)) var(--content-padding-x) 0.6rem;
-		box-sizing: border-box;
-	}
-
-	.booking-top-bar :global(.detail-top-nav) {
-		margin-bottom: 0;
-	}
-
-	/* 상단 바 중앙 공연 정보 (큰 화면·작은 화면 공통 표시, 작은 화면에서는 공연장 숨김) */
-	.top-compact-meta {
-		display: flex;
-		flex-direction: column;
-		gap: 0.12rem;
-		min-width: 0;
-	}
-
-	.top-compact-title {
-		margin: 0;
-		font-size: 1.04rem;
-		font-weight: var(--fw-bold);
-		color: var(--white);
-		letter-spacing: -0.02em;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.top-compact-sub {
-		margin: 0;
-		font-size: 0.78rem;
-		color: var(--muted);
-		display: flex;
-		align-items: center;
-		gap: 0.28rem;
-		white-space: nowrap;
-		overflow: hidden;
-	}
-
-	.top-compact-venue-wrap {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.28rem;
-		min-width: 0;
-	}
-
-	.top-compact-venue {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
 	.booking-container {
 		flex: 1;
 		min-height: 0;
@@ -396,19 +361,44 @@
 		gap: 1rem;
 	}
 
-	.booking-container.is-seats {
+	.booking-container.is-stage {
 		max-width: none;
 		padding: 0;
 		gap: 0;
 	}
 
-	.booking-overlay.is-scrollable .booking-container {
-		flex: 0 0 auto;
-		padding-bottom: max(4rem, calc(2rem + env(safe-area-inset-bottom, 0px)));
+	.booking-stage-layout {
+		flex: 1;
+		min-height: 0;
+		width: 100%;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) clamp(320px, 32cqi, 400px);
+		grid-template-rows: minmax(0, 1fr);
+		gap: 0;
 	}
 
-	.dot-sep {
-		opacity: 0.5;
+	.stage-primary-slot,
+	.stage-control-slot {
+		min-width: 0;
+		min-height: 0;
+		height: 100%;
+	}
+
+	.stage-primary-slot {
+		position: relative;
+	}
+
+	.stage-payment-layer {
+		width: 100%;
+		height: 100%;
+	}
+
+	.stage-payment-layer.is-hidden {
+		position: absolute;
+		inset: 0;
+		visibility: hidden;
+		pointer-events: none;
+		z-index: -1;
 	}
 
 	.booking-body {
@@ -478,38 +468,35 @@
 		color: var(--white);
 	}
 
-	/* 좁은 화면(화면 폭 동적 반응): 상단 바 텍스트 축소 및 공연장명 숨김 */
 	@container booking-flow (max-width: 820px) {
-		.booking-top-bar-inner {
-			padding: max(0.65rem, env(safe-area-inset-top, 0px)) var(--content-padding-x-mobile) 0.5rem;
-		}
-
 		.booking-container {
 			padding: 0.25rem var(--content-padding-x-mobile)
 				max(1rem, calc(0.65rem + env(safe-area-inset-bottom, 0px)));
 			gap: 0.75rem;
 		}
 
-		.booking-container.is-seats {
+		.booking-container.is-stage {
 			padding: 0;
 			gap: 0;
 		}
 
-		.top-compact-title {
-			font-size: 0.88rem;
+		.booking-stage-layout {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: minmax(0, 1fr) auto;
+			gap: 0;
 		}
 
-		.top-compact-sub {
-			font-size: 0.72rem;
-		}
-
-		.top-compact-venue-wrap {
-			display: none;
+		.stage-control-slot {
+			height: var(--control-slot-height, calc(168px + env(safe-area-inset-bottom, 0px)));
+			max-height: min(68dvh, calc(100dvh - 140px));
+			overflow: hidden;
+			transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.booking-overlay {
+		.booking-overlay,
+		.stage-control-slot {
 			transition: none;
 		}
 	}

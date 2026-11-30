@@ -4,7 +4,7 @@
 	import QrCanvas from '#lib/common/design/dialog/QrCanvas.svelte';
 	import { qrDialog, type QrDialogEntryStatus } from '#lib/common/logic/qrDialog.svelte';
 	import { FluidSetting } from '#lib/common/type/fluid';
-	import BookingPageView from '#lib/dedicated/booking/design/BookingPageView.svelte';
+	import BookingMainStep from '#lib/dedicated/booking/design/BookingMainStep.svelte';
 	import type { BookingConcertMeta, QueueStatusDto } from '#lib/dedicated/booking/logic/types';
 	import type { AlbumCardGroup } from '#lib/layout/4_category/4-3_album/logic/albumCategory.svelte';
 	import PcAlbumItem from '#lib/layout/4_category/4-3_album/design/PcAlbumItem.svelte';
@@ -558,7 +558,7 @@
 	<!-- 0. 콘서트 예매 대기열 프리뷰 -->
 	<section class="test-section">
 		<div class="queue-preview-bar">
-			<h2 class="section-title">Concert Booking Queue Preview (BookingPageView · phase="queue")</h2>
+			<h2 class="section-title">Concert Booking Queue Preview (BookingMainStep · phase="queue")</h2>
 			<div class="queue-preview-controls">
 				<button
 					type="button"
@@ -595,7 +595,7 @@
 		</div>
 
 		<div class="queue-preview-frame">
-			<BookingPageView
+			<BookingMainStep
 				mobile={false}
 				phase="queue"
 				errorMessage={null}

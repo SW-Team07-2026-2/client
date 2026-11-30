@@ -356,7 +356,7 @@ export class ConcertDetailController {
 		}
 		const qs =
 			this.selectedSessionId !== null ? `?sessionId=${this.selectedSessionId}` : '';
-		void goto(`/booking/${this.currentId}${qs}`, { reset: false });
+		void goto(`/booking/seat/${this.currentId}${qs}`, { reset: false });
 	};
 
 	shareLink = async (): Promise<void> => {
