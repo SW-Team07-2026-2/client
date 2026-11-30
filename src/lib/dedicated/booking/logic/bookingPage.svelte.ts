@@ -2,6 +2,7 @@ import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { goBackOrFallback } from '#lib/common/logic';
+import { trackGa } from '#lib/common/logic/analytics';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { formatWon } from '#lib/common/utils/format';
 import { CONCERT_API } from '#lib/config/endpoints';
@@ -480,6 +481,7 @@ export class BookingPageController {
 			const status = await api<QueueStatusDto>(CONCERT_API.queue(this.concertId), {
 				method: 'POST'
 			});
+			trackGa('join_queue', { concert_id: this.concertId });
 			if (this.destroyed) return;
 			await this.handleQueueStatus(status);
 		} catch (err) {
@@ -717,6 +719,11 @@ export class BookingPageController {
 			);
 			if (this.destroyed || !created) return;
 
+			trackGa('hold_seats', {
+				concert_id: this.concertId,
+				value: created.amount,
+				items: [{ item_id: `concert-${this.concertId}`, quantity: this.selectedSeats.length }]
+			});
 			this.pendingBooking = created;
 			this.phase = 'payment';
 			this.widgetError = null;
@@ -939,6 +946,12 @@ export class BookingPageController {
 			const successUrl = `${origin}${PAYMENT_SUCCESS_ROUTE_PATH}?flow=ticket&bookingId=${this.pendingBooking.bookingId}&concertId=${this.concert.id}${sessionParam}`;
 			const failUrl = `${origin}${PAYMENT_FAIL_ROUTE_PATH}?flow=ticket&bookingId=${this.pendingBooking.bookingId}&concertId=${this.concert.id}${sessionParam}`;
 
+			trackGa('begin_checkout', {
+				order_type: 'TICKET',
+				concert_id: this.concert.id,
+				value: this.pendingBooking.amount,
+				items: [{ item_id: `concert-${this.concert.id}`, quantity: seatLabels.length }]
+			});
 			await this.widgets.requestPayment({
 				orderId: this.pendingBooking.pgOrderId,
 				orderName,

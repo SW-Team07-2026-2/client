@@ -6,6 +6,7 @@ import {
 	type SignupAgreementInput,
 	type SignupResult
 } from '#lib/auth';
+import { trackGa } from '#lib/common/logic/analytics';
 import { CATALOG_API, RECOMMENDER_API } from '#lib/config/endpoints';
 
 export interface ArtistItem {
@@ -175,5 +176,7 @@ export async function submitWelcomeSignup(
 ): Promise<SignupResult> {
 	const artistIds = parseArtistIds(selectedIds);
 	const agreementPayloads = buildAgreementPayload(termsList, agreements);
-	return auth.signup(artistIds, agreementPayloads);
+	const result = await auth.signup(artistIds, agreementPayloads);
+	trackGa('sign_up', { method: 'kakao' });
+	return result;
 }
