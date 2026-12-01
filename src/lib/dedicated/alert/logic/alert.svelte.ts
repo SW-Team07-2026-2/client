@@ -79,7 +79,7 @@ class AlertBadgeState {
 export const alertBadge = new AlertBadgeState();
 
 /** 알림 target/targetId를 앱 내부 경로로 매핑 */
-function resolveAlertHref(item: AlertItem): string | null {
+export function resolveAlertHref(item: AlertItem): string | null {
 	const id = item.targetId;
 	switch (item.target) {
 		case 'CONCERT':

@@ -10,6 +10,7 @@
 	import { isMobile, recordAppNavigation, useAnalytics } from '#lib/common/logic';
 	import { isBookingRoute, isPaymentResultRoute, isTermsRoute } from '#lib/config/routes';
 	import { cleanupTossPaymentOverlays } from '#lib/dedicated/pay/logic/tossSdk';
+	import { useAppAlertPoller } from '#lib/dedicated/alert/logic/appAlertPoller.svelte';
 	import {
 		LoadingSplash,
 		setRootSplashContext,
@@ -91,6 +92,9 @@
 
 	// GA4 user_id(회원 번호) · 상세 조회 · 머문 시간 — 운영 주소에서만 (#lib/common/logic/useAnalytics)
 	useAnalytics();
+
+	// 포그라운드 알림 폴링 (웹: 1분 배지 갱신·팝업 없음 / 네이티브 앱: 1분 배지 갱신 + OS 알림 팝업)
+	useAppAlertPoller();
 
 	// 로고 모핑이 필요한 진입/인트로 경로(/, /welcome) 간 전환 시에만 View Transition 활성화
 	const LOGO_TRANSITION_PATHS = new Set(['/', '/welcome']);

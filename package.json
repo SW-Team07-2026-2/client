@@ -11,9 +11,12 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"lint": "prettier --check . && eslint .",
-		"format": "prettier --write ."
+		"format": "prettier --write .",
+		"android:sync": "cap sync android",
+		"android:open": "cap open android"
 	},
 	"devDependencies": {
+		"@capacitor/cli": "9.0.0-rc.1",
 		"@eslint/js": "^10.0.1",
 		"@sveltejs/adapter-auto": "^8.0.0",
 		"@sveltejs/kit": "^3.0.0",
@@ -42,6 +45,10 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"dependencies": {
+		"@capacitor/android": "9.0.0-rc.1",
+		"@capacitor/app": "9.0.1-dev-2580-20260804T205237.0",
+		"@capacitor/core": "9.0.0-rc.1",
+		"@capacitor/local-notifications": "^8.3.1",
 		"border-beam": "^1.4.1",
 		"distortion-waves": "^0.1.0",
 		"qrcode": "^1.5.4",

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<title>INDIG</title>
+		<style>
+			:root {
+				color-scheme: dark;
+			}
+			* {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+			body {
+				min-height: 100dvh;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				padding: 24px;
+				background: #0b0b0f;
+				color: #f4f4f6;
+				font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+				text-align: center;
+			}
+			.card {
+				max-width: 320px;
+				width: 100%;
+			}
+			h1 {
+				font-size: 20px;
+				font-weight: 700;
+				margin-bottom: 10px;
+			}
+			p {
+				font-size: 14px;
+				line-height: 1.5;
+				color: #a1a1aa;
+				margin-bottom: 24px;
+			}
+			button {
+				width: 100%;
+				height: 46px;
+				border: none;
+				border-radius: 12px;
+				background: #ffffff;
+				color: #0b0b0f;
+				font-size: 15px;
+				font-weight: 600;
+				cursor: pointer;
+			}
+		</style>
+	</head>
+	<body>
+		<main class="card">
+			<h1>네트워크 연결을 확인해 주세요</h1>
+			<p>INDIG 서버에 연결할 수 없습니다. 인터넷 연결 상태를 확인한 뒤 다시 시도해 주세요.</p>
+			<button type="button" onclick="window.location.href = 'https://indig.co.kr'">다시 시도</button>
+		</main>
+	</body>
+</html>
