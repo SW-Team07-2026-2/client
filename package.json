@@ -16,6 +16,7 @@
 		"android:open": "cap open android"
 	},
 	"devDependencies": {
+		"@capacitor/assets": "^4.0.0",
 		"@capacitor/cli": "9.0.0-rc.1",
 		"@eslint/js": "^10.0.1",
 		"@sveltejs/adapter-auto": "^8.0.0",
