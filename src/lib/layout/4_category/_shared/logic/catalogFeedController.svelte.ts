@@ -52,6 +52,39 @@ function waitMs(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function getItemKey(item: unknown): string | number | null {
+	if (!item || typeof item !== 'object') return null;
+	const id = (item as { id?: unknown }).id;
+	return typeof id === 'number' || typeof id === 'string' ? id : null;
+}
+
+function mergeUniqueItems<T>(existing: readonly T[], incoming: readonly T[]): {
+	merged: T[];
+	addedCount: number;
+} {
+	const seen = new Set<string | number>();
+	const merged: T[] = [];
+	for (const item of existing) {
+		const key = getItemKey(item);
+		if (key !== null) {
+			if (seen.has(key)) continue;
+			seen.add(key);
+		}
+		merged.push(item);
+	}
+	let addedCount = 0;
+	for (const item of incoming) {
+		const key = getItemKey(item);
+		if (key !== null) {
+			if (seen.has(key)) continue;
+			seen.add(key);
+		}
+		merged.push(item);
+		addedCount += 1;
+	}
+	return { merged, addedCount };
+}
+
 /**
  * 4_category 카탈로그(artist · concert · album · goods) 공용 피드 컨트롤러 기반
  * - 검색어·필터·피드모드·새로고침 변화를 단일 requestKey로 추적해 중복 요청과 경쟁 조건을 차단합니다.
@@ -182,9 +215,10 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 			});
 			if (token !== this.requestToken) return;
 
-			this.items = [...this.items, ...res.items];
+			const { merged, addedCount } = mergeUniqueItems(this.items, res.items);
+			this.items = merged;
 			this.page = res.page;
-			this.hasNext = res.hasNext;
+			this.hasNext = addedCount > 0 && res.hasNext;
 			this.degraded = res.degraded;
 			this.opts.onPageLoaded?.(res, false);
 		} catch (err) {
@@ -279,7 +313,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 
 		// 4) 최종 결과 반영 및 새 콘텐츠 등장
 		if (outcome.ok) {
-			this.items = outcome.res.items;
+			this.items = mergeUniqueItems([], outcome.res.items).merged;
 			this.page = outcome.res.page;
 			this.hasNext = outcome.res.hasNext;
 			this.degraded = outcome.res.degraded;
