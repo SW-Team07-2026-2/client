@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { cartState, toast, type CartViewDto } from '#lib/common/logic';
+import { trackGa } from '#lib/common/logic/analytics';
 import { CART_API } from '#lib/config/endpoints';
 import { CART_ROUTE_PATH } from '#lib/config/routes';
 
@@ -25,6 +26,7 @@ export async function addOptionToCart(optionId: number, qty: number): Promise<bo
 		} else {
 			cartState.markOptionAdded(optionId, qty);
 		}
+		trackGa('add_to_cart', { items: [{ item_id: `option-${optionId}`, quantity: qty }] });
 		return true;
 	} catch (err) {
 		const code = (err as { code?: string })?.code;

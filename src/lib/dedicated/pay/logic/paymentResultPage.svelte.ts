@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
 import { cartState, isMobile, type CartViewDto } from '#lib/common/logic';
+import { trackGa } from '#lib/common/logic/analytics';
 import { CART_API, CATALOG_API, CONCERT_API, PAYMENT_API } from '#lib/config/endpoints';
 import {
 	buildBookingPayHref,
@@ -412,6 +413,7 @@ export class PaymentResultController {
 					completedAt: new Date().toISOString()
 				};
 				this.status = 'succeeded';
+				this.trackTicketPurchase();
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
 				if (this.ticketSeatLabels.length === 0 || !this.ticketVenueName) {
@@ -515,6 +517,16 @@ export class PaymentResultController {
 		}, PaymentResultController.PENDING_POLL_INTERVAL_MS);
 	}
 
+	/** 티켓 결제 승인 성공 -> GA4 purchase (새로고침 뒤 ALREADY_CONFIRMED 는 보내지 않음) */
+	private trackTicketPurchase(): void {
+		trackGa('purchase', {
+			order_type: 'TICKET',
+			transaction_id: this.orderRef,
+			concert_id: this.ticketConcertId ?? undefined,
+			value: this.amount ?? undefined
+		});
+	}
+
 	private async pollTicketBookingStatus(bookingId: number, token: number): Promise<void> {
 		if (token !== this.confirmToken) return;
 
@@ -527,6 +539,7 @@ export class PaymentResultController {
 				this.retryableBookingId = null;
 				this.applyTicketBookingDetail(detail, bookingId);
 				this.status = 'succeeded';
+				this.trackTicketPurchase();
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
 				return;
@@ -596,6 +609,11 @@ export class PaymentResultController {
 			this.amount = typeof res?.amount === 'number' ? res.amount : parsedAmount;
 			this.orderRef = res?.orderRef || orderId;
 			this.status = 'succeeded';
+			trackGa('purchase', {
+				order_type: 'GOODS',
+				transaction_id: this.orderRef,
+				value: this.amount
+			});
 
 			// 결제 성공 시 체크아웃 초안 정리 + 서버 장바구니 최신 상태 동기화
 			clearCheckoutDraft();

@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { goBackOrFallback, toast } from '#lib/common/logic';
+import { trackGa } from '#lib/common/logic/analytics';
 import { CART_API, CATALOG_API, MEMBER_API } from '#lib/config/endpoints';
 import {
 	SHIPPING_ADDRESS_DETAIL_MAX_LENGTH,
@@ -359,6 +360,14 @@ export class CheckoutPageController {
 
 			// 3) 토스 결제창 호출 (결제 성공 후 주문 상세 자동 포커스를 위해 catalogOrderId 쿼리 전달)
 			const origin = typeof window !== 'undefined' ? window.location.origin : '';
+			trackGa('begin_checkout', {
+				order_type: 'GOODS',
+				value: order.amount,
+				items: this.items.map((item) => ({
+					item_id: `option-${item.optionId}`,
+					quantity: item.qty
+				}))
+			});
 			const catalogOrderQs =
 				order.orderId != null ? `?catalogOrderId=${encodeURIComponent(String(order.orderId))}` : '';
 			await this.widgets.requestPayment({
