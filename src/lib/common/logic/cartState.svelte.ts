@@ -16,7 +16,7 @@ export interface CartViewDto {
 }
 
 /**
- * 장바구니 담김 상태 공용 스토어 (`GET /api/cart` · `PUT /api/cart/items/{optionId}` 동기화)
+ * 장바구니 담김 상태 공용 스토어 (`GET /api/cart` · `POST/PUT /api/cart/items/{optionId}` 동기화)
  * - 앨범/굿즈 상세 및 카드 빠른 담기 간 장바구니 보유 옵션을 실시간 공유합니다.
  */
 class CartStateStore {
@@ -83,12 +83,13 @@ class CartStateStore {
 		this.loaded = true;
 	}
 
-	/** 응답 본문이 비어 있는 경우에도 방금 담은 옵션을 즉시 반영 */
+	/** 응답 본문이 비어 있는 경우에도 방금 담은 옵션을 기존 수량에 누적 반영 */
 	markOptionAdded(optionId: number, qty: number): void {
 		if (!Number.isFinite(optionId) || qty <= 0) return;
+		const prev = this.qtyByOption[optionId] ?? 0;
 		this.qtyByOption = {
 			...this.qtyByOption,
-			[optionId]: qty
+			[optionId]: prev + qty
 		};
 	}
 

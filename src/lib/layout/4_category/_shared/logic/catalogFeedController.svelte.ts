@@ -117,6 +117,8 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		};
 
 		if (!active) return;
+		// 검색어 입력 직후 디바운스(0.5s) 대기 중에는 q='' 전체 검색 요청을 보내지 않음
+		if (this.latestParams.feedMode === 'all' && !this.latestParams.query.trim()) return;
 
 		const key = this.buildKey(this.latestParams);
 		if (key === this.lastCompletedKey || key === this.lastRequestedKey) return;
@@ -287,6 +289,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		} else {
 			this.errorMessage = resolveCatalogErrorMessage(outcome.err, this.opts.entityLabel);
 			this.hasLoadedOnce = true;
+			this.lastCompletedKey = '';
 			this.lastRequestedKey = '';
 		}
 

@@ -1,4 +1,4 @@
-import { APP_MODE, BASE_API_URL } from '#lib/config/api';
+import { AI_API_URL, APP_MODE, BASE_API_URL } from '#lib/config/api';
 import { AUTH_API, MEMBER_API } from '#lib/config/endpoints';
 
 /**
@@ -98,6 +98,10 @@ class AuthStore {
 
 	get apiBaseUrl(): string {
 		return BASE_API_URL.replace(/\/+$/, '');
+	}
+
+	get aiApiBaseUrl(): string {
+		return AI_API_URL.replace(/\/+$/, '');
 	}
 
 	constructor() {
@@ -468,7 +472,11 @@ export async function api<T = unknown>(
 		}
 	}
 
-	const url = path.startsWith('http') ? path : `${auth.apiBaseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
+	const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+	const isAiPath =
+		normalizedPath.startsWith('/api/recommender') || normalizedPath.startsWith('/api/chatbot');
+	const baseUrl = isAiPath ? auth.aiApiBaseUrl : auth.apiBaseUrl;
+	const url = path.startsWith('http') ? path : `${baseUrl}${normalizedPath}`;
 	const res = await fetch(url, {
 		...init,
 		method,
@@ -514,6 +522,16 @@ export async function api<T = unknown>(
 		if (authed || auth.getXsrfToken()) {
 			return api<T>(path, init, true);
 		}
+	}
+
+	if (!('isSuccess' in body)) {
+		if (!res.ok) {
+			throw Object.assign(new Error(body.detail || body.message || '요청 처리에 실패했습니다.'), {
+				...body,
+				status: res.status
+			});
+		}
+		return body as T;
 	}
 
 	if (!body.isSuccess) {

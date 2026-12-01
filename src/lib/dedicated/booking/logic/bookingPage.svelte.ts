@@ -649,7 +649,9 @@ export class BookingPageController {
 			this.errorMessage =
 				code === 'SESSION_REQUIRED'
 					? '예매할 회차를 선택해 주세요.'
-					: '좌석 배치도를 불러오지 못했습니다.';
+					: code === 'SESSION_NOT_FOUND'
+						? '선택한 회차 정보를 찾을 수 없습니다.'
+						: '좌석 배치도를 불러오지 못했습니다.';
 		} finally {
 			if (token === this.seatLoadToken) {
 				this.isLoadingSeats = false;
@@ -767,6 +769,12 @@ export class BookingPageController {
 
 			if (code === 'SESSION_CLOSED') {
 				toast.error('이미 시작한 회차는 예매할 수 없습니다.');
+				return;
+			}
+
+			if (code === 'SEAT_SESSION_MISMATCH') {
+				toast.error('서로 다른 회차의 좌석은 함께 예매할 수 없습니다.');
+				await this.loadSeatMap();
 				return;
 			}
 

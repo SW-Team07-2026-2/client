@@ -147,7 +147,7 @@
 		}
 	});
 
-	const isSearchFeedMode = $derived(searchOpen || searchQuery.trim().length > 0);
+	const isSearchFeedMode = $derived(searchQuery.trim().length > 0);
 	let lastStandardFeedMode = $state<'recommend' | 'popular'>('recommend');
 
 	$effect.pre(() => {

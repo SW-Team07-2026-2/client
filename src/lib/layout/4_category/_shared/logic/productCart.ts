@@ -5,7 +5,7 @@ import { CART_API } from '#lib/config/endpoints';
 import { CART_ROUTE_PATH } from '#lib/config/routes';
 
 /**
- * 상품 옵션 장바구니 담기 공용 액션 (`PUT /api/cart/items/{optionId}`)
+ * 상품 옵션 장바구니 담기 공용 액션 (`POST /api/cart/items/{optionId}`)
  * - 앨범 · 굿즈 등 상품 상세 및 빠른 담기에서 공통으로 사용합니다.
  * - 성공 시 공용 cartState 스토어를 즉시 동기화합니다.
  */
@@ -17,7 +17,7 @@ export async function addOptionToCart(optionId: number, qty: number): Promise<bo
 
 	try {
 		const res = await api<CartViewDto>(CART_API.item(optionId), {
-			method: 'PUT',
+			method: 'POST',
 			body: JSON.stringify({ qty })
 		});
 		if (res && Array.isArray(res.items)) {

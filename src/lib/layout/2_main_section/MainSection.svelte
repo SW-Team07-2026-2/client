@@ -365,6 +365,11 @@
 		pointer-events: none;
 	}
 
+	/* 메인 -> 독립 섹션(/alert, /cart 등) 세로 퇴장 시 퇴장 헤더가 독립 섹션(z:2) 위로 뜨지 않도록 하강 */
+	.main-section-root.is-vertical-sliding .main-pinned-header.is-overlay-exit {
+		z-index: 1;
+	}
+
 	.main-section-root.is-sliding .main-pinned-header {
 		will-change: transform;
 	}

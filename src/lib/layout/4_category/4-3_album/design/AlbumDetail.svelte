@@ -330,7 +330,7 @@
 		{#if onSelectSimilarAlbum}
 			<CategoryItemRail
 				kind="album"
-				title="비슷한 음반 · LP"
+				title="추천 음반 · LP"
 				{mobile}
 				items={similarAlbums}
 				onSelectAlbum={onSelectSimilarAlbum}

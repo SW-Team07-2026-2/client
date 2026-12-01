@@ -233,7 +233,7 @@
 		{#if onSelectArtist}
 			<CategoryItemRail
 				kind="artist"
-				title="비슷한 아티스트"
+				title="추천 아티스트"
 				{mobile}
 				items={similarArtists}
 				isArtistFollowing={isSimilarArtistFollowing}

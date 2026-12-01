@@ -428,7 +428,7 @@
 		{#if onSelectSimilarConcert}
 			<CategoryItemRail
 				kind="concert"
-				title="비슷한 공연"
+				title="추천 공연"
 				{mobile}
 				items={similarConcerts}
 				onSelectConcert={onSelectSimilarConcert}

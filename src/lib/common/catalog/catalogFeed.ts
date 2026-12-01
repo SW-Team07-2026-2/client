@@ -168,10 +168,20 @@ function appendPriceParams(params: URLSearchParams, priceRange: [number, number]
 export function resolveCatalogEndpoint(
 	category: CatalogCategoryKey,
 	feedMode: CatalogFeedMode = 'all',
-	filterState?: Partial<ContentFilterState>
+	filterState?: Partial<ContentFilterState>,
+	query?: string
 ): string {
 	const target = CATALOG_ENDPOINTS[category];
 	if (feedMode === 'follow') return target.following;
+	if (!query?.trim()) {
+		const tab = CATEGORY_TO_RECOMMENDER_TAB[category];
+		if (feedMode === 'recommend') {
+			return auth.isLoggedIn ? RECOMMENDER_API.recommend(tab) : RECOMMENDER_API.popular(tab);
+		}
+		if (feedMode === 'popular') {
+			return RECOMMENDER_API.popular(tab);
+		}
+	}
 	// 공연 기간(from/to) 필터는 GET /api/concerts 엔드포인트에서 지원 (v2 명세서 §4-1)
 	if (category === 'concert' && filterState?.dateRange) {
 		return CONCERT_API.list;
@@ -265,7 +275,12 @@ export async function fetchCatalogPage<T, R = T>(opts: {
 	const safeSize = Math.min(50, Math.max(1, opts.pageSize ?? CATALOG_DEFAULT_PAGE_SIZE));
 	const endpoint =
 		opts.endpoint ??
-		resolveCatalogEndpoint(opts.category ?? 'artist', opts.feedMode ?? 'all', opts.filterState);
+		resolveCatalogEndpoint(
+			opts.category ?? 'artist',
+			opts.feedMode ?? 'all',
+			opts.filterState,
+			opts.query
+		);
 
 	const params = opts.category
 		? buildCatalogQueryParams({
@@ -286,59 +301,8 @@ export async function fetchCatalogPage<T, R = T>(opts: {
 			return p;
 		})();
 
-	// 추천 / 인기 피드 + 키워드 검색어(q)가 없는 경우 AI 추천 API 우선 조회 (실패·미준비 시 기본 목록 API로 폴백)
-	const shouldUseRecommender =
-		!opts.endpoint &&
-		Boolean(opts.category) &&
-		!opts.query?.trim() &&
-		(opts.feedMode === 'recommend' || opts.feedMode === 'popular');
-
-	if (shouldUseRecommender && opts.category) {
-		const tab = CATEGORY_TO_RECOMMENDER_TAB[opts.category];
-		const recEndpoint =
-			opts.feedMode === 'recommend' && auth.isLoggedIn
-				? RECOMMENDER_API.recommend(tab)
-				: RECOMMENDER_API.popular(tab);
-
-		try {
-			const recRes = await api<{
-				items?: Array<RecommendedItemEnvelope<R> | R>;
-				page?: number;
-				size?: number;
-				hasNext?: boolean;
-				degraded?: boolean;
-			}>(`${recEndpoint}?${params.toString()}`);
-
-			const rawRecItems = Array.isArray(recRes?.items) ? recRes.items : [];
-			const unwrapped: R[] = rawRecItems
-				.map((entry) => {
-					if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
-						return entry.data as R;
-					}
-					return entry as R;
-				})
-				.filter((item): item is R => item !== null && item !== undefined);
-
-			// 추천 서버가 정상 응답하고(degraded=false) 데이터가 있으면 바로 반환
-			if (!recRes?.degraded || unwrapped.length > 0) {
-				const items = opts.mapItem
-					? unwrapped.map((item) => opts.mapItem!(item))
-					: (unwrapped as unknown as T[]);
-				return {
-					items,
-					page: typeof recRes?.page === 'number' ? recRes.page : opts.page,
-					size: typeof recRes?.size === 'number' ? recRes.size : safeSize,
-					hasNext: Boolean(recRes?.hasNext),
-					degraded: Boolean(recRes?.degraded)
-				};
-			}
-		} catch (err) {
-			console.warn(`[Recommender fallback -> ${endpoint}]`, err);
-		}
-	}
-
 	const res = await api<{
-		items?: R[];
+		items?: Array<RecommendedItemEnvelope<R> | R>;
 		page?: number;
 		size?: number;
 		hasNext?: boolean;
@@ -346,9 +310,18 @@ export async function fetchCatalogPage<T, R = T>(opts: {
 	}>(`${endpoint}?${params.toString()}`);
 
 	const rawItems = Array.isArray(res?.items) ? res.items : [];
+	const unwrapped: R[] = rawItems
+		.map((entry) => {
+			if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
+				return entry.data as R;
+			}
+			return entry as R;
+		})
+		.filter((item): item is R => item !== null && item !== undefined);
+
 	const items = opts.mapItem
-		? rawItems.map((item) => opts.mapItem!(item))
-		: (rawItems as unknown as T[]);
+		? unwrapped.map((item) => opts.mapItem!(item))
+		: (unwrapped as unknown as T[]);
 	const degraded = Boolean(res?.degraded);
 
 	return {

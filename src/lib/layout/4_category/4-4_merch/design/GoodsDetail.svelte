@@ -232,7 +232,7 @@
 		{#if onSelectSimilarGoods}
 			<CategoryItemRail
 				kind="goods"
-				title="비슷한 굿즈"
+				title="추천 굿즈"
 				{mobile}
 				items={similarGoods}
 				isGoodsCartLoading={isSimilarGoodsCartLoading}

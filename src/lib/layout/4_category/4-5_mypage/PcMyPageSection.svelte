@@ -179,7 +179,7 @@
 			order={MYPAGE_SECTION_ORDER}
 			class="pc-mypage-tabs"
 		>
-			<TabsContents>
+			<TabsContents class="pc-mypage-tabs-contents">
 				{#each MYPAGE_ROOT_CHILDREN as item (item.id)}
 					{#if prewarmAllParts || ctrl.activeSectionId === item.id}
 						<TabsContent
@@ -220,8 +220,15 @@
 	}
 
 	.pc-mypage-stage {
+		position: relative;
+		z-index: 1;
 		min-width: 0;
 		min-height: 380px;
 		padding: 0.25rem 0.25rem 1.5rem;
+	}
+
+	/* 세로 전환 탭이므로 가로 clip을 해제해 보유 음반 호버 시 좌·우측이 잘리지 않도록 함 */
+	.pc-mypage-stage :global(.pc-mypage-tabs-contents) {
+		overflow-x: visible;
 	}
 </style>

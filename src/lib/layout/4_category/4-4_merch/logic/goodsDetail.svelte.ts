@@ -158,7 +158,7 @@ export class GoodsDetailController {
 		this.qty = Math.max(1, Math.min(this.maxOrderQty, this.qty + delta));
 	};
 
-	/** 장바구니 담기: PUT /api/cart/items/{optionId} { qty } */
+	/** 장바구니 담기: POST /api/cart/items/{optionId} { qty } */
 	addToCart = async (): Promise<void> => {
 		const opt = this.selectedOption;
 		if (!opt || opt.soldOut || this.cartSubmitting) return;

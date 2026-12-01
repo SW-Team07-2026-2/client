@@ -17,7 +17,7 @@ import {
 	type ContentFilterState
 } from '#lib/common/type/filterOptions';
 
-const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_DEBOUNCE_MS = 500;
 
 const CATEGORY_BASE_ROUTES: Record<CatalogCategoryKey, string> = {
 	artist: '/artist',
@@ -193,7 +193,7 @@ export function buildCatalogRequestKey(
 	const q = opts.query.trim();
 	const sort = isFollow ? fs?.sort?.trim() || DEFAULT_FOLLOW_SORT : '';
 	const refresh = opts.refreshTick ?? 0;
-	const authKey = isFollow ? (opts.authKey ?? '') : '';
+	const authKey = isFollow || opts.feedMode === 'recommend' ? (opts.authKey ?? '') : '';
 
 	const genres =
 		fs?.genres && fs.genres.length > 0
@@ -203,7 +203,7 @@ export function buildCatalogRequestKey(
 	if (category === 'artist') {
 		return JSON.stringify([
 			category,
-			isFollow,
+			opts.feedMode,
 			q,
 			genres,
 			(fs?.artistGenders ?? []).join(','),
@@ -217,7 +217,7 @@ export function buildCatalogRequestKey(
 		const dateKey = fs?.dateRange ? `${fs.dateRange[0]}..${fs.dateRange[1]}` : '';
 		return JSON.stringify([
 			category,
-			isFollow,
+			opts.feedMode,
 			q,
 			(fs?.statuses ?? []).join(','),
 			(fs?.concertTypes ?? []).join(','),
@@ -231,7 +231,7 @@ export function buildCatalogRequestKey(
 	}
 	return JSON.stringify([
 		category,
-		isFollow,
+		opts.feedMode,
 		q,
 		(fs?.forms ?? []).join(','),
 		normalizePriceRangeKey(fs?.priceRange),

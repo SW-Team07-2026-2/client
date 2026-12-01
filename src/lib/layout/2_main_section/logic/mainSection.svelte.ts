@@ -327,8 +327,13 @@ export class MainSectionController {
 				this.exitingDeltaY = baseExitingDeltaY + fromHeaderH;
 				this.isVerticalSliding = true;
 
-				const hadHeader = !isMobile.current && !fromIsDetail;
-				const hadControl = getMainSection(prevKey).supportsOptions && !fromIsDetail;
+				const headerVisibleAtExit =
+					!isMobile.current && !fromIsDetail && (fromHeaderH <= 0 || baseExitingDeltaY + fromHeaderH > 0);
+				const hadHeader = headerVisibleAtExit;
+				const hadControl =
+					getMainSection(prevKey).supportsOptions &&
+					!fromIsDetail &&
+					(isMobile.current || baseExitingDeltaY + fromHeaderH + 60 > 0);
 				this.headerSection = hadHeader ? prevKey : null;
 				this.headerOffsetY = hadHeader ? baseExitingDeltaY : 0;
 				this.controlSection = hadControl ? prevKey : null;

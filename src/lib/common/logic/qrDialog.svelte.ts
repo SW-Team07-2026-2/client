@@ -153,6 +153,10 @@ function buildSeatMetrics(seats?: BookingSeatItem[] | null): QrSeatMetric[] {
 export function formatQrCountdown(ms: number): string {
 	const totalSec = Math.max(0, Math.floor(ms / 1000));
 	const h = Math.floor(totalSec / 3600);
+	if (h >= 24) {
+		const days = Math.floor(h / 24);
+		return `${days}day`;
+	}
 	const m = Math.floor((totalSec % 3600) / 60);
 	const s = totalSec % 60;
 	const pad = (n: number) => String(n).padStart(2, '0');
@@ -475,6 +479,18 @@ class QrDialogManager {
 					void this.refreshBookingDetailOnly(entryId, bookingId);
 					return;
 				}
+			}
+
+			if (apiErr?.status === 404 || code === 'NOT_FOUND') {
+				this.stopQrRefresh();
+				this.current = {
+					...this.current,
+					entryStatus: 'UNAVAILABLE',
+					qrLoading: false,
+					qrToken: null,
+					qrError: '예매 정보를 찾을 수 없습니다.'
+				};
+				return;
 			}
 
 			// 일시 오류(네트워크 / 5xx 등): 현재 유효한 QR은 유지하고 재시도 타이머를 계속 예약 (QA 2-6)

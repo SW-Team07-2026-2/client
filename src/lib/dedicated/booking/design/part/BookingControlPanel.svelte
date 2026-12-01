@@ -345,7 +345,7 @@
 			{:else if isCreatingBooking}
 				좌석 선점 중...
 			{:else}
-				<span class="cta-wide-text">좌석 선택 완료 · 결제하기</span>
+				<span class="cta-wide-text">선택한 좌석 선점하기</span>
 				<span class="cta-narrow-text">
 					{#if selectedSeats.length > 0}
 						<SlidingNumber value={totalPrice} suffix="원" inheritSuffixStyle /> 결제하기

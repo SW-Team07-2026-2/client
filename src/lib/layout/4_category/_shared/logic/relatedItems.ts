@@ -15,7 +15,7 @@ import {
 	type PhysicalItemDto
 } from '#lib/common/catalog/albums';
 import { mapArtistItem, type ArtistItemDto, type CatalogArtist } from '#lib/common/catalog/artists';
-import { CATALOG_ENDPOINTS, type CatalogCategoryKey } from '#lib/common/catalog/catalogFeed';
+import { type CatalogCategoryKey } from '#lib/common/catalog/catalogFeed';
 import {
 	mapConcertSummary,
 	type CatalogConcert,
@@ -242,7 +242,7 @@ export async function fetchArtistGoods(
 	}
 }
 
-/* ── 2) 비슷한 추천 아이템 조회 (AI 추천 /api/recommender/similar 우선 + 기본 목록 폴백) ── */
+/* ── 2) 추천 아이템 조회 (/api/recommender/similar) ── */
 
 interface SimilarEnvelope<T> {
 	data?: T;
@@ -252,13 +252,13 @@ async function fetchSimilarFromRecommender<T>(
 	targetType: RecommenderTargetType,
 	itemId: number,
 	size: number
-): Promise<T[] | null> {
+): Promise<T[]> {
 	try {
 		const res = await api<PageItemsResponse<SimilarEnvelope<T> | T>>(
 			`${RECOMMENDER_API.similar(targetType, itemId)}?size=${Math.min(30, Math.max(1, size))}`
 		);
 		const raw = Array.isArray(res?.items) ? res.items : [];
-		const unwrapped = raw
+		return raw
 			.map((entry) => {
 				if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
 					return entry.data as T;
@@ -266,9 +266,9 @@ async function fetchSimilarFromRecommender<T>(
 				return entry as T;
 			})
 			.filter((item): item is T => item !== null && item !== undefined);
-		return unwrapped.length > 0 ? unwrapped : null;
-	} catch {
-		return null;
+	} catch (err) {
+		console.error(`Failed to fetch similar ${targetType} #${itemId}:`, err);
+		return [];
 	}
 }
 
@@ -276,116 +276,59 @@ export async function fetchSimilarArtists(
 	excludeArtistId: number,
 	size = RELATED_RAIL_LIMIT
 ): Promise<CatalogArtist[]> {
-	try {
-		const recItems = await fetchSimilarFromRecommender<ArtistItemDto>(
-			'ARTIST',
-			excludeArtistId,
-			size + 2
-		);
-		if (recItems) {
-			return recItems
-				.map(mapArtistItem)
-				.filter((a) => a.id !== excludeArtistId)
-				.slice(0, size);
-		}
-		const res = await api<PageItemsResponse<ArtistItemDto>>(
-			`${CATALOG_ENDPOINTS.artist.search}?size=${size + 2}`
-		);
-		const items = Array.isArray(res?.items) ? res.items : [];
-		return items
-			.map(mapArtistItem)
-			.filter((a) => a.id !== excludeArtistId)
-			.slice(0, size);
-	} catch (err) {
-		console.error('Failed to fetch similar artists:', err);
-		return [];
-	}
+	const recItems = await fetchSimilarFromRecommender<ArtistItemDto>(
+		'ARTIST',
+		excludeArtistId,
+		size + 2
+	);
+	return recItems
+		.map(mapArtistItem)
+		.filter((a) => a.id !== excludeArtistId)
+		.slice(0, size);
 }
 
 export async function fetchSimilarConcerts(
 	excludeConcertId: number,
 	size = RELATED_RAIL_LIMIT
 ): Promise<CatalogConcert[]> {
-	try {
-		const recItems = await fetchSimilarFromRecommender<ConcertSummaryDto>(
-			'CONCERT',
-			excludeConcertId,
-			size + 2
-		);
-		if (recItems) {
-			return recItems
-				.map(mapConcertSummary)
-				.filter((c) => c.id !== excludeConcertId)
-				.slice(0, size);
-		}
-		const res = await api<PageItemsResponse<ConcertSummaryDto>>(
-			`${CATALOG_ENDPOINTS.concert.search}?size=${size + 2}`
-		);
-		const items = Array.isArray(res?.items) ? res.items : [];
-		return items
-			.map(mapConcertSummary)
-			.filter((c) => c.id !== excludeConcertId)
-			.slice(0, size);
-	} catch (err) {
-		console.error('Failed to fetch similar concerts:', err);
-		return [];
-	}
+	const recItems = await fetchSimilarFromRecommender<ConcertSummaryDto>(
+		'CONCERT',
+		excludeConcertId,
+		size + 2
+	);
+	return recItems
+		.map(mapConcertSummary)
+		.filter((c) => c.id !== excludeConcertId)
+		.slice(0, size);
 }
 
 export async function fetchSimilarAlbums(
 	excludeAlbumId: number,
 	size = RELATED_RAIL_LIMIT
 ): Promise<AlbumCardGroup[]> {
-	try {
-		const recItems = await fetchSimilarFromRecommender<PhysicalItemDto>(
-			'PHYSICAL_ALBUM',
-			excludeAlbumId,
-			size + 8
-		);
-		if (recItems) {
-			const groups = await buildAlbumCardGroups(recItems.map(mapPhysicalItem), excludeAlbumId);
-			if (groups.length > 0) return groups.slice(0, size);
-		}
-		const res = await api<PageItemsResponse<PhysicalItemDto>>(
-			`${CATALOG_ENDPOINTS.album.search}?size=${size + 8}`
-		);
-		const items = Array.isArray(res?.items) ? res.items : [];
-		const groups = await buildAlbumCardGroups(items.map(mapPhysicalItem), excludeAlbumId);
-		return groups.slice(0, size);
-	} catch (err) {
-		console.error('Failed to fetch similar albums:', err);
-		return [];
-	}
+	const recItems = await fetchSimilarFromRecommender<PhysicalItemDto>(
+		'PHYSICAL_ALBUM',
+		excludeAlbumId,
+		size + 8
+	);
+	if (recItems.length === 0) return [];
+	const groups = await buildAlbumCardGroups(recItems.map(mapPhysicalItem), excludeAlbumId);
+	return groups.slice(0, size);
 }
 
 export async function fetchSimilarGoods(
 	excludeGoodsId: number,
 	size = RELATED_RAIL_LIMIT
 ): Promise<CatalogGoods[]> {
-	try {
-		const recItems = await fetchSimilarFromRecommender<GoodsItemDto>(
-			'GOODS',
-			excludeGoodsId,
-			size + 2
-		);
-		if (recItems) {
-			return recItems
-				.map(mapGoodsItem)
-				.filter((g) => g.id !== excludeGoodsId)
-				.slice(0, size);
-		}
-		const res = await api<PageItemsResponse<GoodsItemDto>>(
-			`${CATALOG_ENDPOINTS.goods.search}?size=${size + 2}`
-		);
-		const items = Array.isArray(res?.items) ? res.items : [];
-		return items
-			.map(mapGoodsItem)
-			.filter((g) => g.id !== excludeGoodsId)
-			.slice(0, size);
-	} catch (err) {
-		console.error('Failed to fetch similar goods:', err);
-		return [];
-	}
+	const recItems = await fetchSimilarFromRecommender<GoodsItemDto>(
+		'GOODS',
+		excludeGoodsId,
+		size + 2
+	);
+	return recItems
+		.map(mapGoodsItem)
+		.filter((g) => g.id !== excludeGoodsId)
+		.slice(0, size);
 }
 
 /* ── 3) 상세 내 추천 아이템 클릭 시 캐시 저장 + 추천 클릭 메트릭 + 상세 이동 공용 핸들러 ── */

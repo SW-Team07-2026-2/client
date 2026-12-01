@@ -32,6 +32,8 @@ export interface ConcertSummaryDto {
 	genre?: string | null;
 	artists?: ConcertArtistSummaryDto[] | null;
 	startsAt?: string | null;
+	lastStartsAt?: string | null;
+	sessionId?: number | null;
 	price?: number | null;
 	saleStatus?: string | null;
 	venue?: ConcertVenueSummaryDto | null;
@@ -60,18 +62,31 @@ const CONCERT_REGION_LABEL_MAP: Record<string, string> = Object.fromEntries(
 	CONCERT_REGION_OPTIONS.map((opt) => [opt.value, opt.label])
 );
 
-function formatConcertDateText(startsAt?: string | null): string {
-	if (!startsAt) return '';
-	const trimmed = startsAt.trim();
-	if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
-		return trimmed.slice(0, 10).replace(/-/g, '.');
+function formatConcertDateText(iso?: string | null): string {
+	if (!iso) return '';
+	const trimmed = iso.trim();
+	// 날짜 전용 문자열(YYYY-MM-DD)은 그대로 포맷, 시각 포함 ISO(UTC Z 등)는 KST로 변환
+	if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+		return trimmed.replace(/-/g, '.');
 	}
 	const parsed = new Date(trimmed);
-	if (Number.isNaN(parsed.getTime())) return trimmed;
-	const y = parsed.getFullYear();
-	const m = String(parsed.getMonth() + 1).padStart(2, '0');
-	const d = String(parsed.getDate()).padStart(2, '0');
+	if (Number.isNaN(parsed.getTime())) {
+		return /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? trimmed.slice(0, 10).replace(/-/g, '.') : trimmed;
+	}
+	const kst = new Date(parsed.getTime() + 9 * 60 * 60 * 1000);
+	const y = kst.getUTCFullYear();
+	const m = String(kst.getUTCMonth() + 1).padStart(2, '0');
+	const d = String(kst.getUTCDate()).padStart(2, '0');
 	return `${y}.${m}.${d}`;
+}
+
+function formatConcertDateRange(startsAt?: string | null, lastStartsAt?: string | null): string {
+	const start = formatConcertDateText(startsAt);
+	const end = formatConcertDateText(lastStartsAt);
+	if (start && end && end !== start) {
+		return `${start} ~ ${end}`;
+	}
+	return start || end;
 }
 
 export function mapConcertSummary(item: ConcertSummaryDto): CatalogConcert {
@@ -92,7 +107,7 @@ export function mapConcertSummary(item: ConcertSummaryDto): CatalogConcert {
 		title: item.title ?? '',
 		artistName: artistNames.join(', '),
 		genre: item.genre ? getGenreLabel(item.genre) : null,
-		dateText: formatConcertDateText(item.startsAt),
+		dateText: formatConcertDateRange(item.startsAt, item.lastStartsAt),
 		venue: venueName,
 		price: typeof item.price === 'number' ? item.price : null,
 		status: mappedStatus,
