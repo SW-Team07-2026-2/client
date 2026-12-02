@@ -331,6 +331,16 @@ export class AlbumDetailController {
 		}
 
 		try {
+			const cached = albumDetailState.getCachedAlbum(productId);
+			if (cached?.isDigitalOnly) {
+				const ok = await this.fetchAlbumDetail(cached.albumId ?? productId, 0, token);
+				if (token !== this.loadToken) return;
+				if (!ok && !this.albumTitle) {
+					this.errorMessage = '앨범 정보를 불러오지 못했습니다.';
+				}
+				return;
+			}
+
 			const product = await fetchDetailWithPrefetch<ProductDetailDto>(
 				`/api/catalog/products/${productId}`
 			);
@@ -372,9 +382,14 @@ export class AlbumDetailController {
 			}
 		} catch (err) {
 			if (token !== this.loadToken) return;
-			console.error('Failed to fetch album/product detail:', err);
-			if (!this.albumTitle) {
-				this.errorMessage = '앨범 정보를 불러오지 못했습니다.';
+			// 피지컬 상품이 없는 디지털 전용 앨범 직접 URL 접근 시 /api/catalog/albums/{id} 폴백
+			const ok = await this.fetchAlbumDetail(productId, 0, token);
+			if (token !== this.loadToken) return;
+			if (!ok) {
+				console.error('Failed to fetch album/product detail:', err);
+				if (!this.albumTitle) {
+					this.errorMessage = '앨범 정보를 불러오지 못했습니다.';
+				}
 			}
 		} finally {
 			if (token === this.loadToken) {
@@ -387,13 +402,14 @@ export class AlbumDetailController {
 		albumId: number,
 		activeProductId: number,
 		token: number
-	): Promise<void> {
+	): Promise<boolean> {
 		try {
 			const dto = await fetchDetailWithPrefetch<AlbumDetailFullDto>(
 				`/api/catalog/albums/${albumId}`
 			);
-			if (token !== this.loadToken || !dto) return;
+			if (token !== this.loadToken || !dto) return false;
 
+			this.albumId = dto.id ?? albumId;
 			this.albumTitle = dto.title?.trim() || this.albumTitle;
 			this.albumTypeLabel = resolveAlbumTypeLabel(dto.type);
 			this.artistId = dto.artistId ?? this.artistId;
@@ -419,10 +435,15 @@ export class AlbumDetailController {
 				this.editions = mappedEditions;
 				if (!mappedEditions.some((e) => e.id === activeProductId) && mappedEditions.length > 0) {
 					this.selectedEditionId = mappedEditions[0].id;
+					if (activeProductId === 0) {
+						void this.fetchEditionOptions(mappedEditions[0].id, token);
+					}
 				}
 			}
+			return true;
 		} catch (err) {
 			console.warn('Failed to fetch parent album detail:', err);
+			return false;
 		}
 	}
 

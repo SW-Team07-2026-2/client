@@ -64,8 +64,8 @@ export const CATALOG_ENDPOINTS: Record<
 		following: CONCERT_API.following
 	},
 	album: {
-		search: CATALOG_API.physicalAlbumSearch,
-		following: CATALOG_API.physicalAlbumFollowing
+		search: CATALOG_API.albumSearch,
+		following: CATALOG_API.albumFollowing
 	},
 	goods: {
 		search: CATALOG_API.goodsSearch,
@@ -96,6 +96,9 @@ export function resolveCatalogErrorMessage(err: unknown, entityLabel: string): s
 	}
 	if (anyErr.status === 400 || anyErr.code === 'INVALID_REQUEST') {
 		return '잘못된 요청입니다. 검색 조건을 확인해 주세요.';
+	}
+	if (anyErr.status === 429) {
+		return '요청이 많아 잠시 제한되었습니다. 잠시 후 다시 시도해 주세요.';
 	}
 	if (anyErr.status === 404) {
 		return `요청하신 ${entityLabel} 정보를 찾을 수 없습니다.`;

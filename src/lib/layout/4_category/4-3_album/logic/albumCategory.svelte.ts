@@ -1,8 +1,9 @@
 import { goto } from '$app/navigation';
 import {
-	mapPhysicalItem,
+	mapAlbumOrPhysicalItem,
 	resolveAlbumCoverUrl,
 	resolveAlbumMediaKind,
+	type AlbumSearchItemDto,
 	type CatalogAlbum,
 	type PhysicalItemDto
 } from '#lib/common/catalog/albums';
@@ -61,16 +62,21 @@ function toMediaItem(album: CatalogAlbum): AlbumMediaItem {
  *   소속 LP·CD·카세트 전체를 부채꼴 미디어 + 포맷 뱃지 목록 + 최저가로 통합 제공합니다.
  */
 export class AlbumCategoryController {
-	readonly feed: CatalogFeedController<CatalogAlbum, PhysicalItemDto>;
+	readonly feed: CatalogFeedController<CatalogAlbum, AlbumSearchItemDto | PhysicalItemDto>;
 
 	constructor() {
-		this.feed = new CatalogFeedController<CatalogAlbum, PhysicalItemDto>({
+		this.feed = new CatalogFeedController<CatalogAlbum, AlbumSearchItemDto | PhysicalItemDto>({
 			category: 'album',
 			entityLabel: '앨범',
-			mapItem: mapPhysicalItem,
+			mapItem: mapAlbumOrPhysicalItem,
 			onPageLoaded: (res) => {
 				albumDetailState.cacheAlbums(this.feed.items);
-				albumDetailState.ensureAlbumCovers(res.items.map((item) => item.albumId));
+				const missingMetaIds = res.items
+					.filter((item) => !item.albumMeta)
+					.map((item) => item.albumId);
+				if (missingMetaIds.length > 0) {
+					albumDetailState.ensureAlbumCovers(missingMetaIds);
+				}
 			}
 		});
 	}
@@ -116,12 +122,14 @@ export class AlbumCategoryController {
 				}
 			}
 			for (const item of items) {
+				if (item.isDigitalOnly) continue;
 				const fromFeed = toMediaItem(item);
 				const existing = mediaById.get(item.id);
 				mediaById.set(item.id, existing ? { ...existing, ...fromFeed, imageUrl: existing.imageUrl || fromFeed.imageUrl } : fromFeed);
 			}
 
 			const mediaItems = Array.from(mediaById.values()).slice(0, 4);
+			const isDigitalOnly = mediaItems.length === 0 && items.every((it) => it.isDigitalOnly);
 
 			const formatMap = new Map<
 				string,
@@ -161,29 +169,31 @@ export class AlbumCategoryController {
 			const sortedFormats = Array.from(formatMap.keys()).sort(
 				(a, b) => (FORMAT_ORDER[a] ?? 99) - (FORMAT_ORDER[b] ?? 99)
 			);
-			const formatPrices: AlbumFormatPrice[] = sortedFormats.map((format) => {
-				const entry = formatMap.get(format)!;
-				return {
-					format,
-					minPrice: entry.minPrice,
-					maxPrice: entry.maxPrice,
-					soldOut: entry.soldOut
-				};
-			});
+			const formatPrices: AlbumFormatPrice[] = isDigitalOnly
+				? []
+				: sortedFormats.map((format) => {
+						const entry = formatMap.get(format)!;
+						return {
+							format,
+							minPrice: entry.minPrice,
+							maxPrice: entry.maxPrice,
+							soldOut: entry.soldOut
+						};
+					});
 
 			const title = meta?.title || primary.albumTitle?.trim() || primary.title;
 			const frontCoverUrl = meta?.coverUrl || resolveAlbumCoverUrl(primary);
 
 			result.push({
 				key,
-				routeId: primary.id,
+				routeId: isDigitalOnly ? (albumId ?? primary.id) : primary.id,
 				albumId,
 				title,
 				artistName: primary.artistName,
 				frontCoverUrl,
 				mediaItems,
 				formatPrices,
-				isSoldOut: allSoldOut,
+				isSoldOut: isDigitalOnly ? false : allSoldOut,
 				primaryItem: primary
 			});
 		}

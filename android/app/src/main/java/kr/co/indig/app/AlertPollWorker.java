@@ -222,7 +222,9 @@ public class AlertPollWorker extends Worker {
 
         long id = item.optLong("id", System.currentTimeMillis());
         String message = item.optString("message", "새로운 알림이 도착했습니다.");
-        String targetUrl = WEB_BASE_URL + resolveAlertPath(item);
+        String path = resolveAlertPath(item);
+        String separator = path.contains("?") ? "&" : "?";
+        String targetUrl = WEB_BASE_URL + path + (id > 0 ? (separator + "readAlertId=" + id) : "");
 
         Intent intent = new Intent(context, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);

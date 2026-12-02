@@ -141,7 +141,7 @@
 	aria-label={section.label}
 >
 	{#if isMobile.current}
-		<MbMyPageSection {ctrl} />
+		<MbMyPageSection {ctrl} {active} />
 	{:else}
 		<PcMyPageSection {ctrl} />
 	{/if}

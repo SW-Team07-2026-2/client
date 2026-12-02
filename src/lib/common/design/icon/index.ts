@@ -38,3 +38,8 @@ export { default as TicketIcon, type TicketIconAnimation } from './TicketIcon.sv
 export { default as Trash2Icon, type Trash2IconAnimation } from './Trash2Icon.svelte';
 export { default as TruckIcon, type TruckIconAnimation } from './TruckIcon.svelte';
 export { default as UserRoundIcon, type UserRoundIconAnimation } from './UserRoundIcon.svelte';
+export { default as NavAlbumIcon } from './nav/NavAlbumIcon.svelte';
+export { default as NavArtistIcon } from './nav/NavArtistIcon.svelte';
+export { default as NavConcertIcon } from './nav/NavConcertIcon.svelte';
+export { default as NavGoodsIcon } from './nav/NavGoodsIcon.svelte';
+export { default as NavUserIcon } from './nav/NavUserIcon.svelte';

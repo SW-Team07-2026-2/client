@@ -30,6 +30,7 @@
 
 	const coverUrl = $derived(group.frontCoverUrl);
 	const isSoldOut = $derived(group.isSoldOut);
+	const isDigitalOnly = $derived(group.mediaItems.length === 0);
 	const isActive = $derived(interactive && (hovered || focused));
 	const imgCrossOrigin = $derived<'anonymous' | undefined>(
 		useCorsFallback ? undefined : resolveImageCrossOrigin(coverUrl)
@@ -100,6 +101,7 @@
 	class="pc-album-item scroll-reveal"
 	class:is-active={isActive}
 	class:is-sold-out={isSoldOut}
+	class:is-digital-only={isDigitalOnly}
 	onpointerenter={(e) => {
 		if (e.pointerType === 'mouse') hovered = true;
 	}}
@@ -131,13 +133,15 @@
 		<!-- 제자리 고정 1:1 앨범 슬리브: hover 시 앞판이 하단 축 기준으로 앞으로 기울며 역사다리꼴 형성 + 위쪽으로 실물 미디어 펼침 -->
 		<div class="album-stage">
 			<div class="album-folder">
-				<!-- 1) 뒤판(포켓 내부 배경) -->
-				<div class="album-backplate" aria-hidden="true"></div>
+				{#if !isDigitalOnly}
+					<!-- 1) 뒤판(포켓 내부 배경) -->
+					<div class="album-backplate" aria-hidden="true"></div>
 
-				<!-- 2) 내부 실물 상품(LP/CD/카세트 — 1개면 위로 상승, 여러 개면 부채꼴로 펼침) -->
-				<AlbumMediaBack items={group.mediaItems} {coverUrl} open={isActive} {interactive} />
+					<!-- 2) 내부 실물 상품(LP/CD/카세트 — 1개면 위로 상승, 여러 개면 부채꼴로 펼침) -->
+					<AlbumMediaBack items={group.mediaItems} {coverUrl} open={isActive} {interactive} />
+				{/if}
 
-				<!-- 3~4) 앞판 래퍼: 윗모서리에 붙은 유체 물결(뒤) + 사각형 앨범 커버(앞)가 함께 3D 틸트 -->
+				<!-- 3~4) 앞판 래퍼: 윗모서리에 붙은 유체 물결(뒤) + 사각형 앨범 커버(앞)가 함께 3D 틸트 (디지털 전용은 열리지 않고 물결만 표시) -->
 				<div class="album-sleeve-shell">
 					<div class="album-sleeve-wave" aria-hidden="true">
 						<FdLine
@@ -186,17 +190,19 @@
 			</div>
 		</div>
 
-		<div class="album-meta-list">
-			{#each group.formatPrices as row (row.format)}
-				{@const rowPrice = formatAlbumPriceRange(row.minPrice, row.maxPrice)}
-				<div class="album-meta-row" class:is-row-soldout={row.soldOut}>
-					<span class="album-format">{row.format}</span>
-					{#if rowPrice}
-						<span class="album-price">{rowPrice}</span>
-					{/if}
-				</div>
-			{/each}
-		</div>
+		{#if group.formatPrices.length > 0}
+			<div class="album-meta-list">
+				{#each group.formatPrices as row (row.format)}
+					{@const rowPrice = formatAlbumPriceRange(row.minPrice, row.maxPrice)}
+					<div class="album-meta-row" class:is-row-soldout={row.soldOut}>
+						<span class="album-format">{row.format}</span>
+						{#if rowPrice}
+							<span class="album-price">{rowPrice}</span>
+						{/if}
+					</div>
+				{/each}
+			</div>
+		{/if}
 	</button>
 </article>
 
@@ -257,7 +263,7 @@
 		border: var(--thin-border);
 		box-shadow: inset 0 12px 24px rgba(0, 0, 0, 0.55);
 		opacity: 0;
-		transition: opacity 0.3s ease;
+		transition: opacity 0.48s ease;
 	}
 
 	.pc-album-item.is-active .album-backplate {
@@ -274,10 +280,10 @@
 		transform-origin: 50% 100%;
 		transform: perspective(640px) translateZ(0px) rotateX(0deg);
 		will-change: transform;
-		transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
-	.pc-album-item.is-active .album-sleeve-shell {
+	.pc-album-item.is-active:not(.is-digital-only) .album-sleeve-shell {
 		transform: perspective(640px) translateZ(-28px) rotateX(-50deg);
 		transition: transform 0.46s cubic-bezier(0.22, 1.12, 0.36, 1);
 	}
@@ -304,8 +310,8 @@
 		border: var(--thin-border);
 		box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
 		transition:
-			box-shadow 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-			border-color 0.28s ease;
+			box-shadow 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+			border-color 0.42s ease;
 	}
 
 	.pc-album-item.is-active .album-sleeve {

@@ -51,6 +51,16 @@
 				<span class="real-cd-hub" aria-hidden="true">
 					<span class="real-cd-hole"></span>
 				</span>
+			{:else if kind === 'cassette'}
+				<span class="real-cassette-window" aria-hidden="true">
+					<span class="real-cassette-reel"></span>
+					<span class="real-cassette-bridge"></span>
+					<span class="real-cassette-reel"></span>
+				</span>
+				<span class="real-cassette-bottom" aria-hidden="true">
+					<span class="real-cassette-pin"></span>
+					<span class="real-cassette-pin"></span>
+				</span>
 			{/if}
 		</div>
 	{:else if kind === 'lp'}
@@ -255,6 +265,70 @@
 			transparent 42%,
 			rgba(0, 0, 0, 0.24) 100%
 		);
+	}
+
+	.real-cassette-window {
+		position: relative;
+		z-index: 2;
+		width: 64%;
+		height: 30%;
+		margin-bottom: 10%;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--bg) 76%, transparent);
+		border: 1.5px solid color-mix(in srgb, var(--white) 34%, transparent);
+		box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 10%;
+		box-sizing: border-box;
+		pointer-events: none;
+	}
+
+	.real-cassette-reel {
+		width: 24%;
+		aspect-ratio: 1 / 1;
+		border-radius: 999px;
+		background: var(--bg);
+		border: 1.5px solid color-mix(in srgb, var(--white) 46%, transparent);
+		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--surface-3) 75%, transparent);
+		flex-shrink: 0;
+	}
+
+	.real-cassette-bridge {
+		width: 28%;
+		height: 46%;
+		border-radius: 2px;
+		background: color-mix(in srgb, var(--surface-dim) 78%, transparent);
+		border: 1px solid color-mix(in srgb, var(--white) 16%, transparent);
+	}
+
+	.real-cassette-bottom {
+		position: absolute;
+		bottom: 0;
+		left: 50%;
+		z-index: 2;
+		transform: translateX(-50%);
+		width: 68%;
+		height: 18%;
+		background: color-mix(in srgb, var(--bg) 82%, var(--surface-dim));
+		border-top: 1.5px solid color-mix(in srgb, var(--white) 26%, transparent);
+		border-left: 1.5px solid color-mix(in srgb, var(--white) 22%, transparent);
+		border-right: 1.5px solid color-mix(in srgb, var(--white) 22%, transparent);
+		border-radius: 6px 6px 0 0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 18%;
+		box-sizing: border-box;
+		pointer-events: none;
+	}
+
+	.real-cassette-pin {
+		width: 5px;
+		height: 5px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--white) 38%, transparent);
 	}
 
 	/* ── 폴백 1) CSS 가상 LP 바이닐 레코드 ── */

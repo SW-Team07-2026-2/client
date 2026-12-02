@@ -78,6 +78,30 @@ class AlertBadgeState {
 
 export const alertBadge = new AlertBadgeState();
 
+type ExternalReadListener = (id: number) => void;
+const externalReadListeners = new Set<ExternalReadListener>();
+
+/**
+ * 알림 팝업 클릭 등 알림함 외부에서 특정 알림을 읽음 처리할 때 사용
+ * - POST /api/members/notifications/{id}/read 호출
+ * - 전역 배지 차감 및 이미 로드된 AlertController 목록의 isRead 상태 동기화
+ */
+export async function markAlertAsRead(id: number): Promise<void> {
+	if (!Number.isFinite(id) || id <= 0) return;
+
+	for (const listener of externalReadListeners) {
+		listener(id);
+	}
+	alertBadge.decrement();
+
+	try {
+		await api(`${MEMBER_API.notifications}/${id}/read`, { method: 'POST' });
+	} catch {
+		// 읽음 처리 실패 시 배지 서버 값으로 재동기화
+		void alertBadge.refresh();
+	}
+}
+
 /** 알림 target/targetId를 앱 내부 경로로 매핑 */
 export function resolveAlertHref(item: AlertItem): string | null {
 	const id = item.targetId;
@@ -116,6 +140,24 @@ export class AlertController {
 	hasNext = $state(false);
 
 	private loaded = false;
+
+	constructor() {
+		externalReadListeners.add(this.applyExternalRead);
+	}
+
+	private applyExternalRead = (id: number): void => {
+		let changed = false;
+		const next = this.items.map((it) => {
+			if (it.id === id && !it.isRead) {
+				changed = true;
+				return { ...it, isRead: true };
+			}
+			return it;
+		});
+		if (changed) {
+			this.items = next;
+		}
+	};
 
 	get unreadCount(): number {
 		return this.items.filter((item) => !item.isRead).length;

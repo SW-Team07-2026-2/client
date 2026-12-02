@@ -31,8 +31,35 @@ interface AlbumDetailResponseDto {
 	physicalAlbums?: PhysicalItemDto[] | null;
 }
 
-const COVER_FETCH_CONCURRENCY = 4;
+const COVER_FETCH_CONCURRENCY = 2;
+const COVER_FETCH_PACING_MS = 120;
+const RATE_LIMIT_COOLDOWN_MS = 5000;
 const MAX_FAN_MEDIA_ITEMS = 4;
+
+function buildAlbumMetaEntry(dto: {
+	title?: string | null;
+	type?: string | null;
+	thumbnailUrl?: string | null;
+	physicalAlbums?: PhysicalItemDto[] | null;
+}): AlbumMetaCacheEntry {
+	const coverUrl = dto?.thumbnailUrl?.trim() || null;
+	const title = dto?.title?.trim() || null;
+	const type = dto?.type?.trim() || null;
+	const physicals = Array.isArray(dto?.physicalAlbums) ? dto.physicalAlbums : [];
+	const mediaItems: AlbumMediaItem[] = physicals.slice(0, MAX_FAN_MEDIA_ITEMS).map((p) => {
+		const mapped = mapPhysicalItem(p);
+		return {
+			id: mapped.id,
+			kind: resolveAlbumMediaKind(mapped),
+			formatLabel: mapped.format || p.format?.trim() || '',
+			imageUrl: mapped.mediaImageUrl?.trim() ?? '',
+			price: mapped.price ?? null,
+			soldOut: mapped.stockStatus === '품절',
+			label: mapped.title || mapped.format || undefined
+		};
+	});
+	return { title, type, coverUrl, mediaItems };
+}
 
 /**
  * 앨범 목록 <-> 상세 간 앨범 데이터 캐시 및
@@ -42,6 +69,9 @@ class AlbumDetailStateStore {
 	private cache = new Map<number, CatalogAlbum>();
 	private albumMetaCache = $state<Record<number, AlbumMetaCacheEntry>>({});
 	private inFlightAlbumIds = new Set<number>();
+	private pendingQueue: number[] = [];
+	private activeWorkers = 0;
+	private rateLimitedUntil = 0;
 	private visitedAlbumDetail = false;
 
 	/**
@@ -57,11 +87,41 @@ class AlbumDetailStateStore {
 	cacheAlbum(album: CatalogAlbum): void {
 		const prev = this.cache.get(album.id);
 		this.cache.set(album.id, { ...prev, ...album });
+		// AI 추천/인기 응답에 albumMeta가 내장되어 있으면 추가 HTTP 호출 없이 즉시 캐시 시딩
+		const albId = album.albumId;
+		if (
+			typeof albId === 'number' &&
+			Number.isFinite(albId) &&
+			album.albumMeta &&
+			!Object.prototype.hasOwnProperty.call(this.albumMetaCache, albId)
+		) {
+			this.albumMetaCache = {
+				...this.albumMetaCache,
+				[albId]: buildAlbumMetaEntry(album.albumMeta)
+			};
+		}
 	}
 
 	cacheAlbums(albums: CatalogAlbum[]): void {
+		const metaBatch: Record<number, AlbumMetaCacheEntry> = {};
+		let hasNewMeta = false;
 		for (const album of albums) {
-			this.cacheAlbum(album);
+			const prev = this.cache.get(album.id);
+			this.cache.set(album.id, { ...prev, ...album });
+			const albId = album.albumId;
+			if (
+				typeof albId === 'number' &&
+				Number.isFinite(albId) &&
+				album.albumMeta &&
+				!Object.prototype.hasOwnProperty.call(this.albumMetaCache, albId) &&
+				!Object.prototype.hasOwnProperty.call(metaBatch, albId)
+			) {
+				metaBatch[albId] = buildAlbumMetaEntry(album.albumMeta);
+				hasNewMeta = true;
+			}
+		}
+		if (hasNewMeta) {
+			this.albumMetaCache = { ...this.albumMetaCache, ...metaBatch };
 		}
 	}
 
@@ -77,56 +137,61 @@ class AlbumDetailStateStore {
 
 	/**
 	 * 목록에 등장한 고유 albumId들의 실제 앨범 커버와 소속 피지컬 상품 목록을
-	 * 중복 없이 백그라운드 조회해 캐싱합니다.
+	 * 전역 단일 큐(동시 2건 + 페이싱)로 안전하게 백그라운드 조회해 캐싱합니다.
+	 * (429 Rate Limit 감지 시 즉시 쿨다운하여 Gateway 차단을 방지)
 	 */
 	ensureAlbumCovers(albumIds: readonly (number | null | undefined)[]): void {
-		const queue: number[] = [];
-		const seen = new Set<number>();
+		if (Date.now() < this.rateLimitedUntil) return;
 
+		let added = false;
 		for (const rawId of albumIds) {
 			if (typeof rawId !== 'number' || !Number.isFinite(rawId)) continue;
-			if (seen.has(rawId)) continue;
 			if (Object.prototype.hasOwnProperty.call(this.albumMetaCache, rawId)) continue;
 			if (this.inFlightAlbumIds.has(rawId)) continue;
-			seen.add(rawId);
-			queue.push(rawId);
+			if (this.pendingQueue.includes(rawId)) continue;
+			this.pendingQueue.push(rawId);
+			added = true;
 		}
 
-		if (queue.length === 0) return;
+		if (!added && this.pendingQueue.length === 0) return;
 
-		let cursor = 0;
-		const workerCount = Math.min(COVER_FETCH_CONCURRENCY, queue.length);
+		while (this.activeWorkers < COVER_FETCH_CONCURRENCY && this.pendingQueue.length > 0) {
+			this.activeWorkers += 1;
+			void this.runCoverWorker();
+		}
+	}
 
-		const runWorker = async () => {
-			while (cursor < queue.length) {
-				const albumId = queue[cursor++];
+	private async runCoverWorker(): Promise<void> {
+		try {
+			while (this.pendingQueue.length > 0) {
+				if (Date.now() < this.rateLimitedUntil) {
+					this.pendingQueue.length = 0;
+					break;
+				}
+				const albumId = this.pendingQueue.shift();
+				if (albumId === undefined) break;
+				if (
+					Object.prototype.hasOwnProperty.call(this.albumMetaCache, albumId) ||
+					this.inFlightAlbumIds.has(albumId)
+				) {
+					continue;
+				}
+
 				this.inFlightAlbumIds.add(albumId);
 				try {
 					const dto = await api<AlbumDetailResponseDto>(`/api/catalog/albums/${albumId}`);
-					const coverUrl = dto?.thumbnailUrl?.trim() || null;
-					const title = dto?.title?.trim() || null;
-					const type = dto?.type?.trim() || null;
-					const physicals = Array.isArray(dto?.physicalAlbums) ? dto.physicalAlbums : [];
-					const mediaItems: AlbumMediaItem[] = physicals
-						.slice(0, MAX_FAN_MEDIA_ITEMS)
-						.map((p) => {
-							const mapped = mapPhysicalItem(p);
-							return {
-								id: mapped.id,
-								kind: resolveAlbumMediaKind(mapped),
-								formatLabel: mapped.format || p.format?.trim() || '',
-								imageUrl: mapped.mediaImageUrl?.trim() ?? '',
-								price: mapped.price ?? null,
-								soldOut: mapped.stockStatus === '품절',
-								label: mapped.title || mapped.format || undefined
-							};
-						});
-
 					this.albumMetaCache = {
 						...this.albumMetaCache,
-						[albumId]: { title, type, coverUrl, mediaItems }
+						[albumId]: buildAlbumMetaEntry(dto ?? {})
 					};
-				} catch {
+				} catch (err) {
+					const status = (err as { status?: number } | null)?.status;
+					if (status === 429) {
+						// 429 발생 시 나머지 백그라운드 커버 조회를 즉시 중단하고 쿨다운 (빈 캐시 오염 방지)
+						this.rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+						this.pendingQueue.length = 0;
+						break;
+					}
 					this.albumMetaCache = {
 						...this.albumMetaCache,
 						[albumId]: { title: null, type: null, coverUrl: null, mediaItems: [] }
@@ -134,11 +199,13 @@ class AlbumDetailStateStore {
 				} finally {
 					this.inFlightAlbumIds.delete(albumId);
 				}
-			}
-		};
 
-		for (let i = 0; i < workerCount; i++) {
-			void runWorker();
+				if (this.pendingQueue.length > 0) {
+					await new Promise((r) => setTimeout(r, COVER_FETCH_PACING_MS));
+				}
+			}
+		} finally {
+			this.activeWorkers = Math.max(0, this.activeWorkers - 1);
 		}
 	}
 

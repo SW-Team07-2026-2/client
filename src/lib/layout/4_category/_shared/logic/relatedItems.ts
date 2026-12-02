@@ -14,7 +14,12 @@ import {
 	type CatalogAlbum,
 	type PhysicalItemDto
 } from '#lib/common/catalog/albums';
-import { mapArtistItem, type ArtistItemDto, type CatalogArtist } from '#lib/common/catalog/artists';
+import {
+	mapArtistItem,
+	type ArtistAlbumSummary,
+	type ArtistItemDto,
+	type CatalogArtist
+} from '#lib/common/catalog/artists';
 import { type CatalogCategoryKey } from '#lib/common/catalog/catalogFeed';
 import {
 	mapConcertSummary,
@@ -117,10 +122,12 @@ export async function buildAlbumCardGroups(
 		const cachedCover = albumId !== null ? albumDetailState.getAlbumMeta(albumId)?.coverUrl : null;
 		const frontCoverUrl = cachedCover || resolveAlbumCoverUrl(primary);
 
-		const mediaItems = list.map(toMediaItem);
+		const physicalList = list.filter((it) => !it.isDigitalOnly);
+		const isDigitalOnly = physicalList.length === 0 && list.every((it) => it.isDigitalOnly);
+		const mediaItems = physicalList.map(toMediaItem);
 		const priceByFormat = new Map<string, AlbumFormatPrice>();
 
-		for (const item of list) {
+		for (const item of physicalList) {
 			const fmt = item.format || item.rawFormat || 'LP';
 			const soldOut = item.stockStatus === '품절';
 			const existing = priceByFormat.get(fmt);
@@ -142,20 +149,22 @@ export async function buildAlbumCardGroups(
 			}
 		}
 
-		const formatPrices = Array.from(priceByFormat.values()).sort(
-			(a, b) => (FORMAT_ORDER[a.format] ?? 99) - (FORMAT_ORDER[b.format] ?? 99)
-		);
+		const formatPrices: AlbumFormatPrice[] = isDigitalOnly
+			? []
+			: Array.from(priceByFormat.values()).sort(
+					(a, b) => (FORMAT_ORDER[a.format] ?? 99) - (FORMAT_ORDER[b.format] ?? 99)
+				);
 
 		result.push({
 			key,
-			routeId: primary.id,
+			routeId: isDigitalOnly ? (albumId ?? primary.id) : primary.id,
 			albumId,
 			title: primary.albumTitle?.trim() || primary.title,
 			artistName: primary.artistName,
 			frontCoverUrl,
 			mediaItems,
 			formatPrices,
-			isSoldOut: list.every((it) => it.stockStatus === '품절'),
+			isSoldOut: isDigitalOnly ? false : physicalList.every((it) => it.stockStatus === '품절'),
 			primaryItem: primary
 		});
 	}
@@ -197,12 +206,42 @@ export async function fetchArtistConcerts(
 export async function fetchArtistAlbums(
 	artistId: number,
 	artistPhysicalAlbums?: readonly CatalogAlbum[],
+	artistAlbums?: readonly ArtistAlbumSummary[],
+	artistName?: string,
 	size = RELATED_RAIL_LIMIT
 ): Promise<RelatedRailResult<AlbumCardGroup>> {
-	const source = artistPhysicalAlbums ?? [];
-	if (source.length === 0) return { items: [], hasMore: false };
+	const physicalSource = artistPhysicalAlbums ?? [];
+	const albumSource = artistAlbums ?? [];
+	if (physicalSource.length === 0 && albumSource.length === 0) return { items: [], hasMore: false };
 	try {
-		const owned = source.filter((a) => a.artistId == null || a.artistId === artistId);
+		const owned: CatalogAlbum[] = physicalSource.filter(
+			(a) => a.artistId == null || a.artistId === artistId
+		);
+		const coveredAlbumIds = new Set<number>(
+			owned
+				.map((a) => a.albumId)
+				.filter((id): id is number => typeof id === 'number' && Number.isFinite(id))
+		);
+
+		for (const alb of albumSource) {
+			const albId = typeof alb.id === 'number' ? alb.id : Number(alb.id);
+			if (!Number.isFinite(albId) || coveredAlbumIds.has(albId)) continue;
+			coveredAlbumIds.add(albId);
+			owned.push({
+				id: albId,
+				albumId: albId,
+				albumTitle: alb.title,
+				artistId,
+				title: alb.title,
+				artistName: artistName?.trim() ?? '',
+				releaseYear: alb.year ?? null,
+				format: '디지털',
+				stockStatus: '판매중',
+				isDigitalOnly: true,
+				coverUrl: alb.coverUrl ?? null
+			});
+		}
+
 		const groups = await buildAlbumCardGroups(owned);
 		return {
 			items: groups.slice(0, size),
@@ -279,7 +318,7 @@ export async function fetchSimilarArtists(
 	const recItems = await fetchSimilarFromRecommender<ArtistItemDto>(
 		'ARTIST',
 		excludeArtistId,
-		size + 2
+		size
 	);
 	return recItems
 		.map(mapArtistItem)
@@ -294,7 +333,7 @@ export async function fetchSimilarConcerts(
 	const recItems = await fetchSimilarFromRecommender<ConcertSummaryDto>(
 		'CONCERT',
 		excludeConcertId,
-		size + 2
+		size
 	);
 	return recItems
 		.map(mapConcertSummary)
@@ -309,7 +348,7 @@ export async function fetchSimilarAlbums(
 	const recItems = await fetchSimilarFromRecommender<PhysicalItemDto>(
 		'PHYSICAL_ALBUM',
 		excludeAlbumId,
-		size + 8
+		size
 	);
 	if (recItems.length === 0) return [];
 	const groups = await buildAlbumCardGroups(recItems.map(mapPhysicalItem), excludeAlbumId);
@@ -323,7 +362,7 @@ export async function fetchSimilarGoods(
 	const recItems = await fetchSimilarFromRecommender<GoodsItemDto>(
 		'GOODS',
 		excludeGoodsId,
-		size + 2
+		size
 	);
 	return recItems
 		.map(mapGoodsItem)

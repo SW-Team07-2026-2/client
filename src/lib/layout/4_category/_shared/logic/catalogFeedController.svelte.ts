@@ -223,7 +223,10 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 			this.opts.onPageLoaded?.(res, false);
 		} catch (err) {
 			if (token !== this.requestToken) return;
-			this.errorMessage = resolveCatalogErrorMessage(err, this.opts.entityLabel);
+			// 이미 1페이지 이상 로드된 상태에서 추가 페이지 로드(예: 429)가 실패하면 기존 목록을 지우지 않고 유지
+			if (this.items.length === 0) {
+				this.errorMessage = resolveCatalogErrorMessage(err, this.opts.entityLabel);
+			}
 		} finally {
 			if (token === this.requestToken) {
 				this.isLoadingMore = false;

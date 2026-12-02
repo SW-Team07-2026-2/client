@@ -15,9 +15,10 @@
 
 	interface Props {
 		ctrl: MyPageTreeController;
+		active?: boolean;
 	}
 
-	let { ctrl }: Props = $props();
+	let { ctrl, active = true }: Props = $props();
 </script>
 
 {#snippet renderPart(sectionId: MyPageSectionId)}
@@ -144,6 +145,7 @@
 
 <!-- 모바일 전용 마이페이지 섹션: Kokonut UI MbStackPanel + 공용 Part -->
 <MbStackPanel
+	{active}
 	groups={MYPAGE_NAV_GROUPS}
 	activeSectionId={ctrl.activeSectionId}
 	detailOpen={ctrl.narrowDetailOpen}

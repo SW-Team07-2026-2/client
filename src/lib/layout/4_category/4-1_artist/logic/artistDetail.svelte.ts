@@ -178,9 +178,13 @@ export class ArtistDetailController {
 
 	private async fetchRelatedRails(artistId: number, token: number): Promise<void> {
 		const cachedPhysicals = this.artist?.physicalAlbums;
+		const cachedAlbums = this.artist?.albums;
+		const hasCachedAlbums = Boolean(cachedPhysicals?.length || cachedAlbums?.length);
 		const [concertsRes, cachedAlbumsRes, goodsRes, similar] = await Promise.all([
 			fetchArtistConcerts(artistId),
-			cachedPhysicals?.length ? fetchArtistAlbums(artistId, cachedPhysicals) : Promise.resolve(null),
+			hasCachedAlbums
+				? fetchArtistAlbums(artistId, cachedPhysicals, cachedAlbums, this.artist?.name)
+				: Promise.resolve(null),
 			fetchArtistGoods(artistId, this.artist?.goods),
 			fetchSimilarArtists(artistId)
 		]);
@@ -199,9 +203,11 @@ export class ArtistDetailController {
 	private async syncArtistAlbums(
 		artistId: number,
 		physicalAlbums: CatalogArtist['physicalAlbums'],
+		albums: CatalogArtist['albums'],
+		artistName: string | undefined,
 		token: number
 	): Promise<void> {
-		const albumsRes = await fetchArtistAlbums(artistId, physicalAlbums);
+		const albumsRes = await fetchArtistAlbums(artistId, physicalAlbums, albums, artistName);
 		if (token !== this.loadToken) return;
 		this.artistAlbums = albumsRes.items;
 		this.hasMoreAlbums = albumsRes.hasMore;
@@ -222,7 +228,7 @@ export class ArtistDetailController {
 				this.syncOtherFollowerCount();
 			}
 			artistDetailState.cacheArtist(mapped, this.accentColor);
-			void this.syncArtistAlbums(artistId, mapped.physicalAlbums, token);
+			void this.syncArtistAlbums(artistId, mapped.physicalAlbums, mapped.albums, mapped.name, token);
 			if (this.artistGoods.length === 0 && mapped.goods && mapped.goods.length > 0) {
 				const ownedGoods = mapped.goods.filter(
 					(g) => g.artistId == null || g.artistId === artistId

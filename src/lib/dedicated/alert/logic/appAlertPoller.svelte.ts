@@ -1,8 +1,9 @@
 import { goto } from '$app/navigation';
+import { page } from '$app/state';
 import { api, auth } from '#lib/auth';
 import { isNativeApp } from '#lib/common/logic';
 import { MEMBER_API } from '#lib/config/endpoints';
-import { alertBadge, resolveAlertHref, type AlertItem } from './alert.svelte';
+import { alertBadge, markAlertAsRead, resolveAlertHref, type AlertItem } from './alert.svelte';
 
 const POLL_INTERVAL_MS = 60_000;
 const LAST_SEEN_STORAGE_KEY = 'indig_app_last_seen_alert_id';
@@ -55,6 +56,12 @@ export function useAppAlertPoller(): void {
 				actionHandle = await LocalNotifications.addListener(
 					'localNotificationActionPerformed',
 					(event) => {
+						const rawAlertId = event.notification.extra?.alertId;
+						const alertId = typeof rawAlertId === 'number' ? rawAlertId : Number(rawAlertId);
+						if (Number.isFinite(alertId) && alertId > 0) {
+							void markAlertAsRead(alertId);
+						}
+
 						const href = event.notification.extra?.href;
 						if (typeof href === 'string' && href.startsWith('/')) {
 							void goto(href);
@@ -117,6 +124,7 @@ export function useAppAlertPoller(): void {
 						body: item.message || '새로운 알림이 도착했습니다.',
 						channelId: ALERT_CHANNEL_ID,
 						extra: {
+							alertId: item.id,
 							href: resolveAlertHref(item) ?? '/alert'
 						}
 					}));
@@ -153,5 +161,24 @@ export function useAppAlertPoller(): void {
 				void actionHandle.remove();
 			}
 		};
+	});
+
+	// 백그라운드(WorkManager) 알림 팝업 클릭으로 ?readAlertId= 쿼리가 붙어 진입한 경우 자동 읽음 처리
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		if (!auth.isLoggedIn) return;
+
+		const rawId = page.url.searchParams.get('readAlertId');
+		if (!rawId) return;
+
+		const alertId = Number(rawId);
+		const url = new URL(window.location.href);
+		url.searchParams.delete('readAlertId');
+		const cleanUrl = url.pathname + (url.search || '') + (url.hash || '');
+		window.history.replaceState(window.history.state, '', cleanUrl);
+
+		if (Number.isFinite(alertId) && alertId > 0) {
+			void markAlertAsRead(alertId);
+		}
 	});
 }

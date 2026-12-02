@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import FdDiv from '#lib/common/design/fluid/FdDiv.svelte';
+	import {
+		NavAlbumIcon,
+		NavArtistIcon,
+		NavConcertIcon,
+		NavGoodsIcon,
+		NavUserIcon
+	} from '#lib/common/design/icon';
 	import { FluidSetting } from '#lib/common/type/fluid';
 	import type { AppShellMobileNavItem } from '../logic/appShell.svelte';
 	import { MbNavScrubController } from '../logic/mbNavScrub.svelte';
@@ -111,159 +118,17 @@
 				>
 					<span class="mobile-icon" aria-hidden="true">
 						{#if item.value === '/mypage'}
-							{#if isActive}
-								<svg viewBox="0 0 24 24" fill="currentColor">
-									<path
-										fill-rule="evenodd"
-										clip-rule="evenodd"
-										d="M7.5 6a4.5 4.5 0 119 0 4.5 4.5 0 01-9 0zM3.751 20.105a8.25 8.25 0 0116.498 0 .75.75 0 01-.437.695A18.683 18.683 0 0112 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 01-.437-.695z"
-									/>
-								</svg>
-							{:else}
-								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"
-									/>
-								</svg>
-							{/if}
+							<NavUserIcon active={isActive} size={21} />
 						{:else if item.value === '/artist'}
-								{#if isActive}
-									<svg viewBox="0 0 24 24" fill="none">
-										<path
-											fill="currentColor"
-											stroke="currentColor"
-											stroke-width="1"
-											d="M12 15a3 3 0 01-3-3V4.5a3 3 0 016 0v7.5a3 3 0 01-3 3z"
-										/>
-										<path
-											stroke="currentColor"
-											stroke-width="1.9"
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5"
-										/>
-									</svg>
-								{:else}
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15a3 3 0 01-3-3V4.5a3 3 0 016 0v7.5a3 3 0 01-3 3z"
-										/>
-									</svg>
-								{/if}
-							{:else if item.value === '/concert'}
-								{#if isActive}
-									<svg viewBox="0 0 24 24" fill="none">
-										<defs>
-											<mask id="mobile-nav-ticket-mask">
-												<path
-													fill="white"
-													stroke="white"
-													stroke-width="1.2"
-													stroke-linejoin="round"
-													d="M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 010 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a2.999 2.999 0 010-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375z"
-												/>
-												<path
-													fill="none"
-													stroke="black"
-													stroke-width="1.8"
-													stroke-linecap="round"
-													stroke-linejoin="round"
-													d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3"
-												/>
-											</mask>
-										</defs>
-										<rect
-											width="24"
-											height="24"
-											fill="currentColor"
-											mask="url(#mobile-nav-ticket-mask)"
-										/>
-									</svg>
-								{:else}
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 010 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a2.999 2.999 0 010-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375z"
-										/>
-									</svg>
-								{/if}
-							{:else if item.value === '/album'}
-								{#if isActive}
-									<svg viewBox="0 0 24 24" fill="none">
-										<defs>
-											<mask id="mobile-nav-album-mask">
-												<circle cx="12" cy="12" r="9.6" fill="white" />
-												<circle cx="12" cy="12" r="3" fill="black" />
-												<path
-													fill="none"
-													stroke="black"
-													stroke-width="1.35"
-													stroke-linecap="round"
-													d="M12 5.7a6.3 6.3 0 016.3 6.3"
-												/>
-											</mask>
-										</defs>
-										<rect
-											width="24"
-											height="24"
-											fill="currentColor"
-											mask="url(#mobile-nav-album-mask)"
-										/>
-									</svg>
-								{:else}
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
-										<circle cx="12" cy="12" r="9" stroke-linecap="round" stroke-linejoin="round" />
-										<circle cx="12" cy="12" r="3" stroke-linecap="round" stroke-linejoin="round" />
-										<path stroke-linecap="round" d="M12 3a9 9 0 019 9" />
-									</svg>
-								{/if}
-							{:else if item.value === '/goods'}
-								{#if isActive}
-									<svg viewBox="0 0 24 24" fill="none">
-										<defs>
-											<mask id="mobile-nav-goods-mask">
-												<path
-													fill="white"
-													stroke="white"
-													stroke-width="1.1"
-													stroke-linejoin="round"
-													d="M19.606 8.507l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25c-.669 0-1.189-.578-1.119-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z"
-												/>
-												<circle cx="8.625" cy="10.5" r="0.95" fill="black" />
-												<circle cx="15.375" cy="10.5" r="0.95" fill="black" />
-											</mask>
-										</defs>
-										<path
-											fill="none"
-											stroke="currentColor"
-											stroke-width="1.9"
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5"
-										/>
-										<rect
-											width="24"
-											height="24"
-											fill="currentColor"
-											mask="url(#mobile-nav-goods-mask)"
-										/>
-									</svg>
-								{:else}
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25c-.669 0-1.189-.578-1.119-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007zM8.625 10.5a.375.375 0 11-.75 0 .375.375 0 01.75 0zm7.5 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"
-										/>
-									</svg>
-								{/if}
-							{/if}
-						</span>
+							<NavArtistIcon active={isActive} size={21} />
+						{:else if item.value === '/concert'}
+							<NavConcertIcon active={isActive} size={21} />
+						{:else if item.value === '/album'}
+							<NavAlbumIcon active={isActive} size={21} />
+						{:else if item.value === '/goods'}
+							<NavGoodsIcon active={isActive} size={21} />
+						{/if}
+					</span>
 				</button>
 			{/each}
 		</div>
@@ -391,10 +256,5 @@
 		align-items: center;
 		justify-content: center;
 		pointer-events: none;
-	}
-
-	.mobile-icon svg {
-		width: 100%;
-		height: 100%;
 	}
 </style>

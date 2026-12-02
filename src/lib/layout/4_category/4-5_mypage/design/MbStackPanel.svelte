@@ -27,6 +27,7 @@
 	}
 
 	interface Props {
+		active?: boolean;
 		groups: readonly MyPageNavGroup[];
 		activeSectionId: MyPageSectionId;
 		detailOpen: boolean;
@@ -41,6 +42,7 @@
 	}
 
 	let {
+		active = true,
 		groups,
 		activeSectionId,
 		detailOpen,
@@ -74,7 +76,31 @@
 	let isRenderedDetail = $state(untrack(() => detailOpen));
 	let dragX = $state(0);
 	let isDragging = $state(false);
+	let entryIconPulse = $state(false);
+	let wasActiveForPulse = false;
 	const isHubHidden = $derived(isRenderedDetail && !busy && !isDragging);
+
+	$effect(() => {
+		const isNowActive = active;
+		if (!isNowActive) {
+			wasActiveForPulse = false;
+			entryIconPulse = false;
+			return;
+		}
+		if (wasActiveForPulse || prefersReducedMotion()) return;
+		wasActiveForPulse = true;
+
+		const startTimer = setTimeout(() => {
+			entryIconPulse = true;
+		}, 160);
+		const endTimer = setTimeout(() => {
+			entryIconPulse = false;
+		}, 920);
+		return () => {
+			clearTimeout(startTimer);
+			clearTimeout(endTimer);
+		};
+	});
 
 	let titleOrigin: TitleOrigin | null = null;
 	let lastOpenerId: MyPageSectionId | null = null;
@@ -509,15 +535,15 @@
 									>
 										<span class="docs-item-leading">
 											{#if item.id === 'account'}
-												<UserRoundIcon size={17} strokeWidth={1.9} class="docs-leading-icon" />
+												<UserRoundIcon size={17} strokeWidth={1.9} hovered={entryIconPulse} class="docs-leading-icon" />
 											{:else if item.id === 'collection'}
-												<BookmarkIcon size={17} strokeWidth={1.9} class="docs-leading-icon" />
+												<BookmarkIcon size={17} strokeWidth={1.9} hovered={entryIconPulse} class="docs-leading-icon" />
 											{:else if item.id === 'order'}
-												<TruckIcon size={17} strokeWidth={1.9} class="docs-leading-icon" />
+												<TruckIcon size={17} strokeWidth={1.9} hovered={entryIconPulse} class="docs-leading-icon" />
 											{:else if item.id === 'ticket'}
-												<TicketIcon size={17} strokeWidth={1.9} class="docs-leading-icon" />
+												<TicketIcon size={17} strokeWidth={1.9} hovered={entryIconPulse} class="docs-leading-icon" />
 											{:else}
-												<MapPinIcon size={17} strokeWidth={1.9} class="docs-leading-icon" />
+												<MapPinIcon size={17} strokeWidth={1.9} hovered={entryIconPulse} class="docs-leading-icon" />
 											{/if}
 											<span class="docs-item-label">{item.label}</span>
 										</span>
@@ -554,7 +580,8 @@
 							>
 								<span class="docs-item-leading">
 									<svg
-										class="docs-leading-icon"
+										class="docs-leading-icon bgm-note-icon"
+										class:is-entry-pulse={entryIconPulse}
 										viewBox="0 0 24 24"
 										width="17"
 										height="17"
@@ -582,7 +609,10 @@
 						<li>
 							<a href={cartHref} class="docs-nav-item" data-ai-target="nav-cart" data-sveltekit-reset="false">
 								<span class="docs-item-leading">
-									<ShoppingBagIcon size={17} class="docs-leading-icon" />
+									<ShoppingBagIcon
+										size={17}
+										class="docs-leading-icon bgm-note-icon {entryIconPulse ? 'is-entry-pulse' : ''}"
+									/>
 									<span class="docs-item-label">장바구니</span>
 								</span>
 								<PanelBottomCloseIcon size={15} strokeWidth={2} class="docs-link-icon" />
@@ -597,7 +627,7 @@
 								onclick={onLogout}
 							>
 								<span class="docs-item-leading">
-									<LogOutIcon size={17} strokeWidth={1.9} class="docs-leading-icon" />
+									<LogOutIcon size={17} strokeWidth={1.9} hovered={entryIconPulse} class="docs-leading-icon" />
 									<span class="docs-item-label">{loggingOut ? '로그아웃 중...' : '로그아웃'}</span>
 								</span>
 								<SquareArrowOutUpRightIcon size={15} strokeWidth={2} class="docs-link-icon" />
@@ -859,5 +889,28 @@
 	.docs-nav-item :global(.docs-link-icon) {
 		flex-shrink: 0;
 		color: var(--muted);
+	}
+
+	.bgm-note-icon {
+		transform-origin: center;
+	}
+
+	.bgm-note-icon.is-entry-pulse {
+		animation: mb-bgm-note-bounce 0.56s cubic-bezier(0.22, 1, 0.36, 1) 1;
+	}
+
+	@keyframes mb-bgm-note-bounce {
+		0% {
+			transform: translateY(0) rotate(0deg) scale(1);
+		}
+		30% {
+			transform: translateY(-2.5px) rotate(-10deg) scale(1.08);
+		}
+		62% {
+			transform: translateY(0.5px) rotate(6deg) scale(0.98);
+		}
+		100% {
+			transform: translateY(0) rotate(0deg) scale(1);
+		}
 	}
 </style>

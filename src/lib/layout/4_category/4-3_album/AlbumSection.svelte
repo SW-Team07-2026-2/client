@@ -45,14 +45,12 @@
 					role="presentation"
 					onpointerenter={(e) => {
 						if (e.pointerType !== 'mouse') return;
-						prefetchDetailApi(`/api/catalog/products/${group.primaryItem.id}`);
 						if (typeof group.albumId === 'number') {
 							prefetchDetailApi(`/api/catalog/albums/${group.albumId}`);
 						}
 						prefetchDetailImage(group.frontCoverUrl);
 					}}
 					ontouchstart={() => {
-						prefetchDetailApi(`/api/catalog/products/${group.primaryItem.id}`);
 						if (typeof group.albumId === 'number') {
 							prefetchDetailApi(`/api/catalog/albums/${group.albumId}`);
 						}

@@ -35,6 +35,8 @@ export const CATALOG_API = {
 
 	albums: '/api/catalog/albums',
 	album: (id: number | string) => `/api/catalog/albums/${id}`,
+	albumSearch: '/api/catalog/search/albums',
+	albumFollowing: '/api/catalog/following/albums',
 	physicalAlbumSearch: '/api/catalog/search/physical-albums',
 	physicalAlbumFollowing: '/api/catalog/following/physical-albums',
 

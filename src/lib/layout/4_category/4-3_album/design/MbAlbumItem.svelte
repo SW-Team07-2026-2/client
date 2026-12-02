@@ -138,17 +138,19 @@
 					{/if}
 				</div>
 
-				<div class="album-meta-list">
-					{#each group.formatPrices as row (row.format)}
-						{@const rowPrice = formatAlbumPriceRange(row.minPrice, row.maxPrice)}
-						<div class="album-meta-row" class:is-row-soldout={row.soldOut}>
-							<span class="album-format">{row.format}</span>
-							{#if rowPrice}
-								<span class="album-price">{rowPrice}</span>
-							{/if}
-						</div>
-					{/each}
-				</div>
+				{#if group.formatPrices.length > 0}
+					<div class="album-meta-list">
+						{#each group.formatPrices as row (row.format)}
+							{@const rowPrice = formatAlbumPriceRange(row.minPrice, row.maxPrice)}
+							<div class="album-meta-row" class:is-row-soldout={row.soldOut}>
+								<span class="album-format">{row.format}</span>
+								{#if rowPrice}
+									<span class="album-price">{rowPrice}</span>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
 			</div>
 		{/if}
 	</button>
