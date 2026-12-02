@@ -172,6 +172,7 @@
 			onpointerleave={() => {
 				pressed = false;
 			}}
+			data-ai-card={`/goods/${goods.id}`}
 			onclick={handleSelect}
 		>
 			<div class="goods-media-frame">

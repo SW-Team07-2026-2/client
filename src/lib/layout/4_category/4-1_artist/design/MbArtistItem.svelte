@@ -317,7 +317,7 @@
 	</div>
 
 	<div class="artist-footer">
-		<button type="button" class="artist-name-btn" tabindex="-1" onclick={handleSelect}>
+		<button type="button" class="artist-name-btn" tabindex="-1" data-ai-card={`/artist/${artist.id}`} onclick={handleSelect}>
 			<span class="artist-name">{artist.name}</span>
 		</button>
 	</div>

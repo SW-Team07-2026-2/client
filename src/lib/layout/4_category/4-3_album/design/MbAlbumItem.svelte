@@ -74,6 +74,7 @@
 		onpointerleave={() => {
 			pressed = false;
 		}}
+		data-ai-card={`/album/${group.routeId}`}
 		onclick={handleSelect}
 	>
 		<!-- 1:1 앨범 커버 -->

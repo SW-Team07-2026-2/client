@@ -176,6 +176,7 @@
 		class="artist-stage"
 		role="button"
 		tabindex="0"
+		data-ai-card={`/artist/${artist.id}`}
 		aria-label={`${artist.name} 아티스트`}
 		onclick={handleSelect}
 		onkeydown={(e) => {

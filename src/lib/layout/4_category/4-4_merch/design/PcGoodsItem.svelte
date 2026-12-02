@@ -90,6 +90,7 @@
 		<button
 			type="button"
 			class="goods-card-btn"
+			data-ai-card={`/goods/${goods.id}`}
 			aria-label={`${goods.name} - ${goods.artistName}`}
 			onclick={handleSelect}
 		>

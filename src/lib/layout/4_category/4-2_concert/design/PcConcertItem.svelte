@@ -155,6 +155,7 @@
 		type="button"
 		class="concert-trigger"
 		tabindex={interactive ? 0 : -1}
+		data-ai-card={`/concert/${concert.id}`}
 		aria-label={`${concert.title} 공연 상세 보기`}
 		onclick={handleSelect}
 	>

@@ -102,26 +102,49 @@ function isElementVisible(el: HTMLElement): boolean {
 }
 
 function normalizeMatchText(raw: string | null | undefined): string {
-	return (raw ?? '').replace(/\s+/g, '').toLowerCase();
+	return (raw ?? '')
+		.replace(/[\s\-_()[\]·•/.,:!?'"`~]+/g, '')
+		.toLowerCase();
+}
+
+function tokenizeMatchText(raw: string | null | undefined): string[] {
+	return (raw ?? '')
+		.replace(/[\-_()[\]·•/.,:!?'"`~]+/g, ' ')
+		.toLowerCase()
+		.split(/\s+/)
+		.map((t) => t.trim())
+		.filter((t) => t.length > 0);
 }
 
 function findDynamicTarget(targetId: string): HTMLElement | null {
 	if (typeof document === 'undefined') return null;
 
-	// 1) 동적 카드 선택: card:<키워드> (빈 값 또는 'first'면 첫 번째 표시 카드, 품절 상품 자동 후순위)
+	// 1) 동적 카드 선택: card:/artist/7 (정확한 경로 매칭) 또는 card:<키워드> ('first'면 첫 카드, 품절 상품 자동 후순위)
 	if (targetId.startsWith('card:')) {
-		const keyword = normalizeMatchText(targetId.slice(5));
+		const rawCardQuery = targetId.slice(5).trim();
+		const keyword = normalizeMatchText(rawCardQuery);
 		const allowSoldOut = keyword.includes('품절');
 		const scope = document.querySelector('main') ?? document.body;
 		const candidates = scope.querySelectorAll<HTMLElement>(
-			'a[href^="/artist/"], a[href^="/concert/"], a[href^="/album/"], a[href^="/goods/"], article a, article button'
+			'[data-ai-card], a[href^="/artist/"], a[href^="/concert/"], a[href^="/album/"], a[href^="/goods/"], article a, article button'
 		);
 		const visibleCards: HTMLElement[] = [];
+		const seen = new Set<HTMLElement>();
 		for (const node of candidates) {
-			if (!isElementVisible(node)) continue;
+			if (seen.has(node) || !isElementVisible(node)) continue;
 			const rect = node.getBoundingClientRect();
 			if (rect.width < 60 && rect.height < 60) continue;
+			seen.add(node);
 			visibleCards.push(node);
+		}
+		// 정확한 상세 경로 매칭 (예: card:/concert/123, card:/goods/45)
+		if (rawCardQuery.startsWith('/')) {
+			const cleanPath = rawCardQuery.split('?')[0].replace(/\/+$/, '');
+			for (const card of visibleCards) {
+				const cardAttr = (card.getAttribute('data-ai-card') ?? '').split('?')[0].replace(/\/+$/, '');
+				const href = (card.getAttribute('href') ?? '').split('?')[0].replace(/\/+$/, '');
+				if (cardAttr === cleanPath || href === cleanPath) return card;
+			}
 		}
 		const isSoldOutCard = (card: HTMLElement): boolean => {
 			if (card.matches(':disabled, [aria-disabled="true"]')) return true;
@@ -139,36 +162,95 @@ function findDynamicTarget(targetId: string): HTMLElement | null {
 		if (!keyword || keyword === 'first') {
 			return orderedCards[0] ?? null;
 		}
+		// 1차: 정규화 부분 문자열 매칭
 		for (const card of orderedCards) {
 			const hay = normalizeMatchText(
-				card.closest('article')?.textContent || card.textContent || card.getAttribute('aria-label')
+				`${card.closest('article')?.textContent ?? ''} ${card.textContent ?? ''} ${card.getAttribute('aria-label') ?? ''}`
 			);
 			if (hay.includes(keyword)) return card;
+		}
+		// 2차: 어순·기호 차이를 허용하는 토큰 매칭 (예: '혁오 로고 캡 차콜' <-> '로고 캡 - 차콜 혁오')
+		const tokens = tokenizeMatchText(rawCardQuery);
+		if (tokens.length > 0) {
+			let bestCard: HTMLElement | null = null;
+			let bestRatio = 0;
+			for (const card of orderedCards) {
+				const hay = normalizeMatchText(
+					`${card.closest('article')?.textContent ?? ''} ${card.textContent ?? ''} ${card.getAttribute('aria-label') ?? ''}`
+				);
+				if (!hay) continue;
+				const matched = tokens.filter((tok) => hay.includes(tok)).length;
+				const ratio = matched / tokens.length;
+				if (matched === tokens.length) return card;
+				if (ratio >= 0.6 && ratio > bestRatio) {
+					bestRatio = ratio;
+					bestCard = card;
+				}
+			}
+			if (bestCard) return bestCard;
 		}
 		return null;
 	}
 
 	// 2) 동적 필터 칩 / 피드 탭 / 드롭다운 옵션 선택: chip:<라벨> 또는 option:<라벨>
 	if (targetId.startsWith('chip:') || targetId.startsWith('option:')) {
-		const query = normalizeMatchText(targetId.slice(targetId.indexOf(':') + 1));
+		const rawQuery = targetId.slice(targetId.indexOf(':') + 1).trim();
+		const query = normalizeMatchText(rawQuery);
 		if (!query) return null;
-		const selector = targetId.startsWith('option:')
-			? '[role="option"], [role="menuitem"], button'
-			: 'button, [role="tab"], [role="option"], [role="radio"], [role="switch"]';
-		const nodes = document.querySelectorAll<HTMLElement>(selector);
-		let partialMatch: HTMLElement | null = null;
-		for (const node of nodes) {
-			if (!isElementVisible(node)) continue;
-			// AI 정지 버튼이나 챗봇 내부 버튼은 제외
-			if (node.closest('.ai-stop-dock, .morph-chat-panel, .embedded-chat-root')) continue;
-			const text = normalizeMatchText(node.textContent || node.getAttribute('aria-label'));
-			if (!text) continue;
-			if (text === query) return node;
-			if (!partialMatch && text.includes(query)) {
-				partialMatch = node;
+		const roundMatch = rawQuery.match(/(\d+)\s*회차/);
+		const roundToken = roundMatch ? `${roundMatch[1]}회차` : null;
+		const queryTokens = tokenizeMatchText(rawQuery);
+
+		const matchFromNodes = (nodes: NodeListOf<HTMLElement>): HTMLElement | null => {
+			let partialMatch: HTMLElement | null = null;
+			let roundHit: HTMLElement | null = null;
+			let bestTokenNode: HTMLElement | null = null;
+			let bestTokenScore = 0;
+
+			for (const node of nodes) {
+				if (!isElementVisible(node)) continue;
+				if (node.closest('.ai-stop-dock, .morph-chat-panel, .embedded-chat-root')) continue;
+				const labelEl = node.querySelector<HTMLElement>('.dd-opt-label');
+				const labelText = normalizeMatchText(labelEl?.textContent);
+				const fullText = normalizeMatchText(node.textContent || node.getAttribute('aria-label'));
+				if (labelText && labelText === query) return node;
+				if (fullText && fullText === query) return node;
+				if (!partialMatch && labelText && labelText.includes(query)) {
+					partialMatch = node;
+				} else if (!partialMatch && fullText && fullText.includes(query)) {
+					partialMatch = node;
+				}
+				if (roundToken && !roundHit && (labelText.includes(roundToken) || fullText.includes(roundToken))) {
+					roundHit = node;
+				}
+				if (queryTokens.length > 1) {
+					const hay = labelText || fullText;
+					if (hay) {
+						const matched = queryTokens.filter((t) => hay.includes(t)).length;
+						const score = matched / queryTokens.length;
+						if (score >= 0.4 && score > bestTokenScore) {
+							bestTokenScore = score;
+							bestTokenNode = node;
+						}
+					}
+				}
 			}
+			return partialMatch ?? roundHit ?? bestTokenNode;
+		};
+
+		if (targetId.startsWith('option:')) {
+			// 드롭다운 실제 옵션([role="option"], [role="menuitem"])만 탐색
+			// (일반 button 폴백을 두면 드롭다운이 닫힌 상태에서 하단 추천 카드 버튼에 오매칭됨)
+			return matchFromNodes(
+				document.querySelectorAll<HTMLElement>('[role="option"], [role="menuitem"]')
+			);
 		}
-		return partialMatch;
+
+		return matchFromNodes(
+			document.querySelectorAll<HTMLElement>(
+				'button, [role="tab"], [role="option"], [role="radio"], [role="switch"]'
+			)
+		);
 	}
 
 	return null;
@@ -968,8 +1050,31 @@ class AiUiDriver {
 							}
 						}
 
+						// 드롭다운을 열지 않고 바로 option:<라벨>을 호출한 경우, 열려 있는 드롭다운이 없으면 자동 오픈
+						if (!el && step.target.startsWith('option:')) {
+							for (const ddTarget of ['detail-option-select', 'detail-primary-option']) {
+								const ddEl = findVisibleTarget(ddTarget);
+								if (!ddEl || signal.aborted) continue;
+								const trig = resolveClickableElement(ddEl);
+								if (trig.getAttribute('aria-expanded') === 'true') continue;
+								this.caption = '옵션 목록 열기';
+								const { cx: ddx, cy: ddy } = await this.moveToElement(ddEl, signal);
+								if (signal.aborted) break;
+								await this.triggerClickEffect(ddx, ddy, signal);
+								trig.click();
+								await sleep(360, signal);
+								el = await waitForTarget(step.target, 700, signal);
+								if (el) break;
+								// 해당 드롭다운에 없는 옵션이면 닫고 다음 드롭다운 탐색
+								trig.click();
+								await sleep(200, signal);
+							}
+						}
+
 						if (!el) {
-							el = await waitForTarget(step.target, 1600, signal);
+							// 검색 디바운스(500ms) + API 로딩 + 전환 애니메이션을 고려해 card: 타겟은 충분히 대기
+							const waitMs = step.target.startsWith('card:') ? 3600 : 1800;
+							el = await waitForTarget(step.target, waitMs, signal);
 						}
 						if (signal.aborted) break;
 						if (!el) {
@@ -998,9 +1103,34 @@ class AiUiDriver {
 
 						if (step.type === 'click') {
 							const beforePath = window.location.pathname;
+							let clickable = resolveClickableElement(el);
+							const isDisabledEl = (node: HTMLElement): boolean =>
+								(node instanceof HTMLButtonElement && node.disabled) ||
+								node.getAttribute('aria-disabled') === 'true';
+
+							// 옵션/형태 변경 직후 비동기 재고 로딩 중일 수 있으므로 잠시(최대 900ms) 활성화 대기
+							if (isDisabledEl(clickable)) {
+								const enableDeadline = Date.now() + 900;
+								while (!signal.aborted && Date.now() < enableDeadline) {
+									await sleep(90, signal);
+									const refreshed = findVisibleTarget(step.target);
+									if (refreshed) {
+										el = refreshed;
+										clickable = resolveClickableElement(el);
+										if (!isDisabledEl(clickable)) break;
+									}
+								}
+							}
+							if (signal.aborted) break;
+
+							// 품절·조건 미충족 등으로 비활성화된 버튼 클릭 시 성공으로 오보고하지 않고 즉시 실패 반환 (AI 재시도 유도)
+							if (isDisabledEl(clickable)) {
+								failedError = `'${step.target}' 버튼이 비활성화(현재 선택된 형태/옵션이 품절) 상태입니다. 앨범 상세에서는 먼저 'detail-primary-option' 클릭 후 판매 중인 형태(예: 'option:CD', 'option:LP', 'option:카세트')를 선택한 뒤 수량('detail-qty-plus')과 장바구니 담기('detail-add-cart')를 실행하세요.`;
+								details.push(`${step.caption || step.target} 비활성화됨`);
+								break;
+							}
 							await this.triggerClickEffect(cx, cy, signal);
 							if (signal.aborted) break;
-							const clickable = resolveClickableElement(el);
 							clickable.click();
 							clickable.blur();
 							if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
@@ -1075,7 +1205,8 @@ class AiUiDriver {
 								);
 								completedSteps += 1;
 								details.push(step.caption || `'${textToType}' 입력`);
-								await sleep(260, signal);
+								// 검색창 입력 시 500ms 디바운스 이후 API 요청이 발사되도록 충분히 대기
+								await sleep(step.target === 'search-input' ? 680 : 260, signal);
 							}
 						}
 					}

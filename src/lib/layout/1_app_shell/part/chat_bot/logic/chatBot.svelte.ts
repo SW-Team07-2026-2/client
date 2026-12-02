@@ -864,9 +864,11 @@ export class ChatBotController {
 					fm === 'recommend' || fm === 'popular' || fm === 'follow' || fm === 'all'
 						? fm
 						: undefined;
+				const livePath =
+					(typeof window !== 'undefined' ? window.location.pathname : page.url?.pathname) || '/';
 				return {
 					nickname: auth.user?.nickname ?? null,
-					current_path: page.url?.pathname || '/',
+					current_path: livePath,
 					device: mobile ? 'mobile' : 'pc',
 					chat_presentation: mobile ? 'fullscreen_pane' : 'floating_panel',
 					bgm_playing: bgm.isPlaying,
@@ -990,10 +992,11 @@ export class ChatBotController {
 				...streamCallbacks
 			});
 
-			// 프론트 UI 조작 실행 -> 완료/중단/실패 결과를 자동으로 서버에 보고 (실패 시 최대 1회 자동 재시도 허용)
+			// 프론트 UI 조작 실행 -> 완료/중단/실패 결과를 자동으로 서버에 보고 (실패 시 최대 2회 자동 재시도 허용)
 			let uiAttempt = 0;
+			const maxUiAttempts = 3;
 			let ranUiSequence = false;
-			while (uiControlState.pending && !streamErrored && !userAborted && uiAttempt < 2) {
+			while (uiControlState.pending && !streamErrored && !userAborted && uiAttempt < maxUiAttempts) {
 				const uiSeq = uiControlState.pending;
 				uiControlState.pending = null;
 				uiAttempt += 1;
@@ -1010,7 +1013,7 @@ export class ChatBotController {
 				if (uiSeq.awaitResult && !userAborted) {
 					doneStatus = null;
 					this.setBotState('thinking');
-					const willMaybeRetry = uiResult.status === 'failed' && uiAttempt < 2;
+					const willMaybeRetry = uiResult.status === 'failed' && uiAttempt < maxUiAttempts;
 					const statusMsg = willMaybeRetry
 						? '실패 원인을 확인해 다시 시도하고 있어요...'
 						: '조작 결과를 정리하고 있어요...';
@@ -1023,7 +1026,7 @@ export class ChatBotController {
 							? '화면 조작 완료'
 							: uiResult.status === 'aborted'
 								? '화면 조작 중단됨'
-								: uiAttempt < 2
+								: uiAttempt < maxUiAttempts
 									? '화면 조작 실패 (재시도 확인 중)'
 									: '화면 조작 일부 실패',
 						'tool_calling',

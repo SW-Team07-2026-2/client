@@ -124,6 +124,7 @@
 	<button
 		type="button"
 		class="album-card-btn"
+		data-ai-card={`/album/${group.routeId}`}
 		aria-label={`${group.title} - ${group.artistName}`}
 		onclick={handleSelect}
 	>
