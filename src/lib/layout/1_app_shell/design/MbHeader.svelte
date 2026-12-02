@@ -131,12 +131,12 @@
 		position: sticky;
 		top: 0;
 		z-index: 50;
-		height: 60px;
+		height: calc(60px + env(safe-area-inset-top, 0px));
 		width: 100%;
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
-		padding: 0 var(--content-padding-x-mobile);
+		padding: env(safe-area-inset-top, 0px) var(--content-padding-x-mobile) 0;
 		box-sizing: border-box;
 		background: var(--glass-bg);
 		-webkit-backdrop-filter: var(--glass-filter);

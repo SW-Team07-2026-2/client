@@ -635,12 +635,12 @@
 
 	.mb-shell-center-scroll {
 		width: 100%;
-		min-height: calc(100dvh - 60px);
+		min-height: calc(100dvh - 60px - env(safe-area-inset-top, 0px));
 	}
 
 	.mb-shell-center-scroll.is-locked {
 		min-height: 100dvh;
-		padding-top: 60px;
+		padding-top: calc(60px + env(safe-area-inset-top, 0px));
 		box-sizing: border-box;
 	}
 
@@ -693,7 +693,7 @@
 	}
 
 	.mb-shell-actor.is-header-hidden {
-		transform: translate3d(0, -60px, 0);
+		transform: translate3d(0, calc(-60px - env(safe-area-inset-top, 0px)), 0);
 		pointer-events: none;
 	}
 
