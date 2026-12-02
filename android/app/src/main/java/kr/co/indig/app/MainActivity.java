@@ -13,7 +13,6 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 
 import androidx.activity.EdgeToEdge;
-import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -49,7 +48,6 @@ public class MainActivity extends BridgeActivity {
         scheduleBackgroundAlertPolling();
 
         configureWebView();
-        registerBackNavigation();
 
         extractAlertUrl(getIntent());
     }
@@ -144,22 +142,6 @@ public class MainActivity extends BridgeActivity {
         } catch (ActivityNotFoundException ignored) {
             return true;
         }
-    }
-
-    private void registerBackNavigation() {
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                WebView webView = bridge != null ? bridge.getWebView() : null;
-                if (webView != null && webView.canGoBack()) {
-                    webView.goBack();
-                } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                    setEnabled(true);
-                }
-            }
-        });
     }
 
     private void requestNotificationPermissionIfNeeded() {

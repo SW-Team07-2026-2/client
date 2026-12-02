@@ -21,7 +21,8 @@ const config: CapacitorConfig = {
 	},
 	android: {
 		allowMixedContent: false,
-		captureInput: true,
+		// true로 켜면 Capacitor의 간이 InputConnection이 한글 IME 조합(composing)을 깨뜨리므로 반드시 false 유지
+		captureInput: false,
 		webContentsDebuggingEnabled: false
 	}
 };

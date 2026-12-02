@@ -1,6 +1,6 @@
-import { Capacitor } from '@capacitor/core';
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth';
+import { isNativeApp } from '#lib/common/logic';
 import { MEMBER_API } from '#lib/config/endpoints';
 import { alertBadge, resolveAlertHref, type AlertItem } from './alert.svelte';
 
@@ -37,7 +37,7 @@ export function useAppAlertPoller(): void {
 		if (typeof window === 'undefined') return;
 		if (!auth.isLoggedIn) return;
 
-		const isNative = Capacitor.isNativePlatform();
+		const isNative = isNativeApp.current;
 		let disposed = false;
 		let inflight = false;
 		let actionHandle: { remove: () => Promise<void> } | null = null;

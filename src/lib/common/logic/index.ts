@@ -2,6 +2,12 @@ export { track, type MetricTargetType, type MetricType } from './analytics';
 export { useAnalytics } from './useAnalytics.svelte';
 export { bgm } from './bgmManager.svelte';
 export { isMobile } from './isMobile.svelte';
+export {
+	isNativeApp,
+	type IsNativeAppAccessor,
+	type NativePlatform
+} from './isNativeApp.svelte';
+export { useNativeBackButton } from './useNativeBackButton.svelte';
 export { toast } from './toast.svelte';
 export {
 	alertDialog,

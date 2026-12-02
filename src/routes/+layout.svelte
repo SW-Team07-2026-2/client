@@ -7,7 +7,7 @@
 	import AlertDialogViewport from '#lib/common/design/dialog/AlertDialogViewport.svelte';
 	import QrDialogViewport from '#lib/common/design/dialog/QrDialogViewport.svelte';
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
-	import { isMobile, recordAppNavigation, useAnalytics } from '#lib/common/logic';
+	import { isMobile, recordAppNavigation, useAnalytics, useNativeBackButton } from '#lib/common/logic';
 	import { isBookingRoute, isPaymentResultRoute, isTermsRoute } from '#lib/config/routes';
 	import { cleanupTossPaymentOverlays } from '#lib/dedicated/pay/logic/tossSdk';
 	import { useAppAlertPoller } from '#lib/dedicated/alert/logic/appAlertPoller.svelte';
@@ -95,6 +95,9 @@
 
 	// 포그라운드 알림 폴링 (웹: 1분 배지 갱신·팝업 없음 / 네이티브 앱: 1분 배지 갱신 + OS 알림 팝업)
 	useAppAlertPoller();
+
+	// 안드로이드 네이티브 앱 뒤로가기 처리 (메인 홈에서 앱 종료, 로그인/리다이렉트 역행 방지)
+	useNativeBackButton();
 
 	// 로고 모핑이 필요한 진입/인트로 경로(/, /welcome) 간 전환 시에만 View Transition 활성화
 	const LOGO_TRANSITION_PATHS = new Set(['/', '/welcome']);
