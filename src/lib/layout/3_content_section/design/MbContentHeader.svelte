@@ -246,7 +246,7 @@
 	}
 
 	.mb-content-header.is-hidden {
-		transform: translate3d(0, calc(-100% - 60px), 0);
+		transform: translate3d(0, calc(-100% - var(--mobile-header-height, 60px)), 0);
 		pointer-events: none;
 	}
 

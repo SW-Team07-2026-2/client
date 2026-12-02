@@ -127,7 +127,7 @@
 	class:is-parked={isParked}
 	inert={isParked ? true : undefined}
 	aria-hidden={isParked ? true : undefined}
-	style:top={sliding ? `${listScrollY - 60}px` : undefined}
+	style:top={sliding ? `calc(${listScrollY}px - var(--mobile-header-height, 60px))` : undefined}
 	data-detail-phase={phase}
 	role="region"
 	aria-label="상세 페이지"
@@ -139,7 +139,7 @@
 
 <style>
 	.mb-detail-frame {
-		--mb-detail-top-offset: 60px;
+		--mb-detail-top-offset: var(--mobile-header-height, 60px);
 		position: fixed;
 		top: 0;
 		left: 0;

@@ -131,7 +131,7 @@
 		position: sticky;
 		top: 0;
 		z-index: 50;
-		height: calc(60px + env(safe-area-inset-top, 0px));
+		height: var(--mobile-header-height, calc(60px + env(safe-area-inset-top, 0px)));
 		width: 100%;
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;

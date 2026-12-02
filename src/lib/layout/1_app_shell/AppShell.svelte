@@ -299,7 +299,7 @@
 	.app-shell-body.is-mobile {
 		display: flex;
 		flex-direction: column;
-		min-height: calc(100dvh - 60px);
+		min-height: calc(100dvh - var(--mobile-header-height, 60px));
 		box-sizing: border-box;
 		padding-bottom: calc(
 			var(--mobile-bottom-bar-height, 72px) + 4px + env(safe-area-inset-bottom, 0px)

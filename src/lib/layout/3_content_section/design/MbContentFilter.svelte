@@ -180,7 +180,7 @@
 <style>
 	.mb-filter-overlay {
 		position: fixed;
-		top: 60px;
+		top: var(--mobile-header-height, 60px);
 		left: 0;
 		right: 0;
 		bottom: 0;

@@ -393,7 +393,7 @@
 
 	.main-pinned-control.is-mobile-fixed {
 		position: fixed;
-		top: calc(60px + var(--mb-scroll-lock-y, 0px));
+		top: calc(var(--mobile-header-height, 60px) + var(--mb-scroll-lock-y, 0px));
 		left: 0;
 		right: 0;
 		z-index: 45;

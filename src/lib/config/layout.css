@@ -45,6 +45,7 @@
 	/* Layout */
 	--pc-header-height: 70px;
 	--pc-min-width: 630px;
+	--mobile-header-height: calc(60px + env(safe-area-inset-top, 0px));
 	--mobile-bottom-bar-height: 72px;
 	--content-max-width: 1240px;
 	--content-padding-x: 1.5rem;
