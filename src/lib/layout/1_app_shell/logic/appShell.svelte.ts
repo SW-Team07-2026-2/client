@@ -160,7 +160,11 @@ export class AppShellController {
 	/* ── 모바일 네비게이션 액션 ── */
 
 	handleMobileLogoClick = (): void => {
-		smoothScrollToTop();
+		if (this.pathname !== '/artist') {
+			void goto('/artist', { reset: false });
+		} else {
+			smoothScrollToTop();
+		}
 	};
 
 	handleMobileNavSelect = (nextValue: string): void => {

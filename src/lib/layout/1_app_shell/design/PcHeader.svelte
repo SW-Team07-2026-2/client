@@ -39,7 +39,7 @@
 		>
 			<FdTitle
 				height={38}
-				href="/"
+				href="/artist"
 				lpPattern={false}
 				disconnectOnHover={true}
 				disconnectOnClick={false}

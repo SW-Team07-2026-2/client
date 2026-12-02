@@ -47,7 +47,7 @@
 			class:is-splash-hidden={logoHiddenForSplash}
 			data-ai-target="nav-home"
 			onclick={() => onLogoClick?.()}
-			aria-label="맨 위로 이동"
+			aria-label="INDIG 홈"
 		>
 			<svg
 				bind:this={logoSvgEl}
