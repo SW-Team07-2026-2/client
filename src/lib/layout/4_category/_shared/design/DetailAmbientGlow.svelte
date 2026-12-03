@@ -83,15 +83,25 @@
 	/* 화면이 작아지면 좌측 오브만 중앙 상단 이미지 뒤로 맞추고 우측 모서리 오브는 숨김 */
 	@media (max-width: 900px) {
 		.detail-ambient-glow {
-			height: calc(var(--detail-glow-height, 760px) * 1.25);
+			height: calc(var(--detail-glow-height, 760px) * 1.65);
 		}
 
 		.detail-ambient-orb.is-primary {
-			top: calc(var(--detail-glow-height, 760px) * -0.02);
+			top: calc(var(--detail-glow-height, 760px) * -0.05 - 150px);
 			left: 50%;
 			transform: translateX(-50%);
-			width: max(680px, 175vw);
-			height: calc(var(--detail-glow-height, 760px) * 1.22);
+			width: max(980px, 260vw);
+			height: calc(var(--detail-glow-height, 760px) * 1.65);
+			opacity: calc(0.56 * var(--detail-glow-intensity, 1));
+			background: radial-gradient(
+				closest-side at 50% 50%,
+				color-mix(in srgb, var(--detail-glow-color, transparent) 90%, transparent) 0%,
+				color-mix(in srgb, var(--detail-glow-color, transparent) 60%, transparent) 24%,
+				color-mix(in srgb, var(--detail-glow-color, transparent) 32%, transparent) 46%,
+				color-mix(in srgb, var(--detail-glow-color, transparent) 14%, transparent) 68%,
+				color-mix(in srgb, var(--detail-glow-color, transparent) 5%, transparent) 86%,
+				transparent 100%
+			);
 		}
 
 		.detail-ambient-orb.is-secondary {
@@ -100,15 +110,25 @@
 	}
 
 	:global(html:not(.is-pc)) .detail-ambient-glow {
-		height: calc(var(--detail-glow-height, 760px) * 1.25);
+		height: calc(var(--detail-glow-height, 760px) * 1.65);
 	}
 
 	:global(html:not(.is-pc)) .detail-ambient-orb.is-primary {
-		top: calc(var(--detail-glow-height, 760px) * -0.02);
+		top: calc(var(--detail-glow-height, 760px) * -0.05 - 150px);
 		left: 50%;
 		transform: translateX(-50%);
-		width: max(680px, 175vw);
-		height: calc(var(--detail-glow-height, 760px) * 1.22);
+		width: max(980px, 260vw);
+		height: calc(var(--detail-glow-height, 760px) * 1.65);
+		opacity: calc(0.56 * var(--detail-glow-intensity, 1));
+		background: radial-gradient(
+			closest-side at 50% 50%,
+			color-mix(in srgb, var(--detail-glow-color, transparent) 90%, transparent) 0%,
+			color-mix(in srgb, var(--detail-glow-color, transparent) 60%, transparent) 24%,
+			color-mix(in srgb, var(--detail-glow-color, transparent) 32%, transparent) 46%,
+			color-mix(in srgb, var(--detail-glow-color, transparent) 14%, transparent) 68%,
+			color-mix(in srgb, var(--detail-glow-color, transparent) 5%, transparent) 86%,
+			transparent 100%
+		);
 	}
 
 	:global(html:not(.is-pc)) .detail-ambient-orb.is-secondary {

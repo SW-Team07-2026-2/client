@@ -13,3 +13,8 @@ export {
 	default as SpringDropdown,
 	type SpringDropdownOption
 } from './SpringDropdown.svelte';
+export {
+	default as TypewriterTitle,
+	type TypewriterSequence,
+	type TypewriterElement
+} from './TypewriterTitle.svelte';

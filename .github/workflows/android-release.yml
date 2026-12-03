@@ -87,5 +87,5 @@ jobs:
           gh release create "${{ steps.meta.outputs.tag_name }}" \
             "./${{ steps.meta.outputs.apk_file }}#${{ steps.meta.outputs.apk_file }}" \
             --title "${{ steps.meta.outputs.release_title }}" \
-            --notes "자동 빌드된 INDIG Android APK (\`${{ steps.meta.outputs.short_sha }}\`)" \
+            --notes "INDIG Android APK 다운로드 (\`${{ steps.meta.outputs.short_sha }}\`)" \
             --latest

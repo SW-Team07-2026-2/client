@@ -129,14 +129,14 @@ html.is-pc body {
 	pointer-events: none;
 }
 
-/* 로고 외 전체 화면(root): 기존 화면은 부드럽게 사라지고, 새 화면은 투명 상태에서 서서히 등장 */
+/* 로고 외 전체 화면(root): 스플래시 배경 페이드(0.48s)와 동일한 리듬으로 전환 */
 ::view-transition-old(root) {
-	animation: vt-root-fade-out 0.28s cubic-bezier(0.4, 0, 1, 1) both;
+	animation: vt-root-fade-out 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 	mix-blend-mode: normal;
 }
 
 ::view-transition-new(root) {
-	animation: vt-root-fade-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
+	animation: vt-root-fade-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
 	mix-blend-mode: normal;
 }
 
@@ -160,17 +160,17 @@ html.is-pc body {
 	}
 }
 
-/* 첫 페이지(/)와 헤더((user))/웰컴(welcome) 간 로고 뷰 트랜지션 */
+/* 첫 페이지(/)와 헤더((user))/웰컴(welcome) 간 로고 뷰 트랜지션 (스플래시 도킹 0.6s · cubic-bezier(0.22, 1, 0.36, 1) 기준 통일) */
 ::view-transition-group(indig-logo) {
 	z-index: 2;
-	animation-duration: 0.8s;
-	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	animation-duration: 0.6s;
+	animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 ::view-transition-old(indig-logo),
 ::view-transition-new(indig-logo) {
-	animation-duration: 0.8s;
-	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	animation-duration: 0.6s;
+	animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 	height: 100%;
 	width: 100%;
 	object-fit: contain;

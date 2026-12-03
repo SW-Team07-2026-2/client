@@ -3,7 +3,6 @@ import { auth, clearSignupFlow, isSignupFlowActive } from '#lib/auth';
 import { toast } from '#lib/common/logic';
 import {
 	checkSignupSession,
-	loadCatalogArtists,
 	loadOnboardingSimilarArtists,
 	loadWelcomeTerms,
 	submitWelcomeSignup,
@@ -12,35 +11,28 @@ import {
 	type WelcomeAgreementsMap,
 	type WelcomeStep
 } from '../welcome';
+import { WelcomeArtistFeedController } from './welcomeArtistFeed.svelte';
 
 /**
  * 웰컴(회원가입 온보딩) 페이지 전용 컨트롤러
- * - 가입 세션 검증, 초기 아티스트/약관 조회, 검색·선택·추가 로딩, G13 가입 완료 처리를 전담합니다.
+ * - 가입 세션 검증, 초기 아티스트 피드(페이지네이션·검색)·약관 조회,
+ *   아티스트 선택/유사 아티스트 확장, G13 가입 완료 처리를 전담합니다.
  */
 export class WelcomePageController {
+	readonly feed = new WelcomeArtistFeedController();
+
 	allowed = $state(false);
 	artistsPassed = $state(false);
 	termsList = $state<TermsItem[]>([]);
 	agreements = $state<WelcomeAgreementsMap>({});
 
-	artists = $state<ArtistItem[]>([]);
-	catalogPage = $state(0);
-	hasNextCatalog = $state(false);
-
 	selectedIds = $state<string[]>([]);
-	searchQuery = $state('');
-	isLoadingMore = $state(false);
 	isSubmitting = $state(false);
 	isCompleting = $state(false);
 	introDone = $state(false);
 
-	get visibleArtists(): ArtistItem[] {
-		const q = this.searchQuery.trim().toLowerCase();
-		if (!q) return this.artists;
-		return this.artists.filter(
-			(a) => a.name.toLowerCase().includes(q) || a.genre?.toLowerCase().includes(q)
-		);
-	}
+	/** 유사 아티스트 확장을 이미 수행한 아티스트 ID 집합 (아티스트당 최초 1회만 확장) */
+	private expandedSimilarIds = new Set<string>();
 
 	/** 마운트 시 가입 세션 확인 및 초기 아티스트·약관 목록 병렬 로드 */
 	init = async (): Promise<void> => {
@@ -67,14 +59,10 @@ export class WelcomePageController {
 		this.allowed = true;
 
 		try {
-			const [catalogRes, fetchedTerms] = await Promise.all([
-				loadCatalogArtists({ page: 0, size: 20 }),
+			const [, fetchedTerms] = await Promise.all([
+				this.feed.loadInitial(),
 				loadWelcomeTerms()
 			]);
-
-			this.artists = catalogRes.items;
-			this.catalogPage = catalogRes.page;
-			this.hasNextCatalog = catalogRes.hasNext;
 			this.termsList = fetchedTerms;
 		} catch (err: unknown) {
 			const message = err instanceof Error ? err.message : '';
@@ -90,52 +78,48 @@ export class WelcomePageController {
 		}
 	};
 
-	toggleArtist = (artist: ArtistItem, _index: number, nextSelected: boolean): void => {
+	/** 검색어 변경 핸들러 (WelcomeArtistFeedController에 위임) */
+	handleSearchChange = (query: string): void => {
+		this.feed.setSearchQuery(query);
+	};
+
+	/** 아티스트 선택/해제 및 클릭 위치 유사 아티스트 추천 확장 (검색 중 포함) */
+	toggleArtist = (artist: ArtistItem, nextSelected: boolean): void => {
 		if (!nextSelected) {
 			this.selectedIds = this.selectedIds.filter((id) => id !== artist.id);
 			return;
 		}
 		if (!this.selectedIds.includes(artist.id)) {
 			this.selectedIds = [...this.selectedIds, artist.id];
-			void this.appendSimilarArtistsFor(artist.id);
+			const fromSearch = this.feed.isSearching;
+			if (fromSearch) {
+				this.feed.recordSearchSelection(artist);
+			}
+			if (!this.expandedSimilarIds.has(artist.id)) {
+				this.expandedSimilarIds.add(artist.id);
+				void this.appendSimilarArtistsFor(artist, fromSearch);
+			}
 		}
 	};
 
-	private appendSimilarArtistsFor = async (artistId: string): Promise<void> => {
-		const existingIds = this.artists.map((a) => a.id);
+	/** 선택된 아티스트 전체 초기화 */
+	resetSelection = (): void => {
+		if (this.selectedIds.length === 0) return;
+		this.selectedIds = [];
+	};
+
+	private appendSimilarArtistsFor = async (
+		artist: ArtistItem,
+		fromSearch: boolean
+	): Promise<void> => {
+		const existingIds = this.feed.items.map((a) => a.id);
 		const similar = await loadOnboardingSimilarArtists({
-			artistId,
+			artistId: artist.id,
 			excludeIds: existingIds,
 			size: 3
 		});
-		if (similar.length === 0) return;
-		const currentSet = new Set(this.artists.map((a) => a.id));
-		const fresh = similar.filter((item) => !currentSet.has(item.id));
-		if (fresh.length > 0) {
-			this.artists = [...this.artists, ...fresh];
-		}
-	};
-
-	addMoreArtists = async (): Promise<void> => {
-		if (this.isLoadingMore || !this.hasNextCatalog) return;
-		this.isLoadingMore = true;
-		try {
-			const existingIds = new Set(this.artists.map((a) => a.id));
-			const next = await loadCatalogArtists({
-				page: this.catalogPage + 1,
-				size: 12
-			});
-			const fresh = next.items.filter((item) => !existingIds.has(item.id));
-			if (fresh.length > 0) {
-				this.artists = [...this.artists, ...fresh];
-			}
-			this.catalogPage = next.page;
-			this.hasNextCatalog = next.hasNext;
-		} catch (err: unknown) {
-			const message = err instanceof Error ? err.message : '';
-			toast.error(message || '아티스트를 더 불러오지 못했습니다.');
-		} finally {
-			this.isLoadingMore = false;
+		if (similar.length > 0) {
+			this.feed.insertSimilarArtistsAfter(artist, similar, fromSearch);
 		}
 	};
 
@@ -193,5 +177,9 @@ export class WelcomePageController {
 				toast.error(message || '가입 처리에 실패했어요. 잠시 후 다시 시도해 주세요.');
 			}
 		}
+	};
+
+	dispose = (): void => {
+		this.feed.dispose();
 	};
 }

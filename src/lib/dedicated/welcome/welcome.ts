@@ -53,8 +53,41 @@ function mapCatalogDtoToArtistItem(dto: CatalogArtistDto): ArtistItem {
 	};
 }
 
+interface RecommendedArtistEnvelope {
+	data?: CatalogArtistDto;
+}
+
+function unwrapCatalogArtistEntries(
+	raw: Array<RecommendedArtistEnvelope | CatalogArtistDto> | undefined
+): ArtistItem[] {
+	if (!Array.isArray(raw)) return [];
+	return raw
+		.map((entry) => {
+			if (entry && typeof entry === 'object' && 'data' in entry && entry.data) {
+				return entry.data;
+			}
+			return entry as CatalogArtistDto;
+		})
+		.filter((dto): dto is CatalogArtistDto => Boolean(dto && typeof dto.id === 'number'))
+		.map(mapCatalogDtoToArtistItem);
+}
+
 /**
- * v2 GET /api/catalog/artists 아티스트 목록 조회
+ * 기존 카탈로그 검색 API 가용 여부 확인 (추천 API 장애 시 안내 분기용)
+ */
+export async function checkCatalogSearchAvailable(): Promise<boolean> {
+	try {
+		await api<{ items?: CatalogArtistDto[] }>(`${CATALOG_API.artists}?page=0&size=1`);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * 웰컴 온보딩 아티스트 목록 조회
+ * - 미검색(q 없음): 인기순 추천 피드(GET /api/recommender/popular/artists) 전용 호출 (임의 카탈로그 폴백 금지)
+ * - 검색(q 있음): 카탈로그 검색(GET /api/catalog/artists?q=...) 조회
  */
 export async function loadCatalogArtists(options?: {
 	page?: number;
@@ -63,15 +96,39 @@ export async function loadCatalogArtists(options?: {
 }): Promise<CatalogArtistPageResult> {
 	const page = options?.page ?? 0;
 	const size = options?.size ?? 20;
+	const trimmedQuery = options?.q?.trim() ?? '';
 
 	const params = new URLSearchParams({
 		page: String(page),
 		size: String(size)
 	});
-	if (options?.q && options.q.trim()) {
-		params.set('q', options.q.trim());
+
+	if (!trimmedQuery) {
+		const res = await api<{
+			items?: Array<RecommendedArtistEnvelope | CatalogArtistDto>;
+			page?: number;
+			size?: number;
+			hasNext?: boolean;
+			degraded?: boolean;
+		}>(`${RECOMMENDER_API.popular('artists')}?${params.toString()}`);
+
+		if (res?.degraded) {
+			throw new Error('RECOMMENDER_UNAVAILABLE');
+		}
+
+		const items = unwrapCatalogArtistEntries(res?.items);
+		if (page === 0 && items.length === 0) {
+			throw new Error('RECOMMENDER_UNAVAILABLE');
+		}
+
+		return {
+			items,
+			page: typeof res?.page === 'number' ? res.page : page,
+			hasNext: Boolean(res?.hasNext)
+		};
 	}
 
+	params.set('q', trimmedQuery);
 	const res = await api<{
 		items: CatalogArtistDto[];
 		page: number;

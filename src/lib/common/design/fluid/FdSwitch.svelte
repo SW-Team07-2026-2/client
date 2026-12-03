@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import FdDiv from './FdDiv.svelte';
 	import { FluidSetting } from '#lib/common/type/fluid';
+	import { createSpring, createSpringLoop } from '#lib/common/type/spring';
 
 	interface Props {
 		/** 스위치 활성화 여부 */
@@ -108,6 +110,68 @@
 		checked = next;
 		onchange?.(next);
 	}
+
+	// 노브 스프링 + 스트레치 애니메이션 (DesignBookmark Toggle Switch 물리 모델)
+	const THUMB_BASE_SIZE = 16;
+	const THUMB_TRAVEL = 18;
+	const THUMB_MAX_GROW = 7;
+	const STRETCH_KICK_VELOCITY = 60;
+	const SETTLE_EPS = 0.001;
+
+	const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+	const initialChecked = untrack(() => checked);
+	const initialThumbStyle = `width:${THUMB_BASE_SIZE}px;transform:translate3d(${initialChecked ? THUMB_TRAVEL : 0}px,0,0)`;
+
+	let thumbEl = $state<HTMLSpanElement | null>(null);
+	let prevChecked = initialChecked;
+	let currentChecked = initialChecked;
+
+	const posSpring = createSpring(initialChecked ? 1 : 0, 320, 18);
+	const stretchSpring = createSpring(0, 300, 20);
+
+	function applyThumbStyle() {
+		const el = thumbEl;
+		if (!el) return;
+		const grow = clamp(stretchSpring.x, 0, 1) * THUMB_MAX_GROW;
+		const x = posSpring.x * THUMB_TRAVEL;
+		const tx = currentChecked ? x - grow * clamp(posSpring.x, 0, 1) : x;
+		el.style.width = `${(THUMB_BASE_SIZE + grow).toFixed(2)}px`;
+		el.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0)`;
+	}
+
+	const springLoop = createSpringLoop({
+		springs: [posSpring, stretchSpring],
+		isSettled: () =>
+			Math.abs(posSpring.x - posSpring.t) < SETTLE_EPS &&
+			Math.abs(posSpring.v) < SETTLE_EPS &&
+			Math.abs(stretchSpring.x - stretchSpring.t) < SETTLE_EPS &&
+			Math.abs(stretchSpring.v) < SETTLE_EPS,
+		onFrame: () => {
+			applyThumbStyle();
+		}
+	});
+
+	$effect(() => {
+		const next = checked;
+		currentChecked = next;
+		if (next === prevChecked) return;
+		prevChecked = next;
+
+		posSpring.t = next ? 1 : 0;
+		stretchSpring.t = 0;
+		stretchSpring.v = STRETCH_KICK_VELOCITY;
+		springLoop.wake();
+	});
+
+	$effect(() => {
+		if (thumbEl) {
+			applyThumbStyle();
+		}
+		return () => {
+			springLoop.stop();
+		};
+	});
 </script>
 
 {#snippet trackContent()}
@@ -117,7 +181,7 @@
 		class="fd-switch-wrap"
 		bodyClass="fd-switch-body"
 	>
-		<span class="fd-switch-thumb"></span>
+		<span bind:this={thumbEl} class="fd-switch-thumb" style={initialThumbStyle}></span>
 	</FdDiv>
 {/snippet}
 
@@ -197,15 +261,12 @@
 		height: 16px;
 		border-radius: 999px;
 		background: var(--muted);
-		transform: translate3d(0, 0, 0);
-		transition:
-			transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
-			background-color 0.24s ease;
+		will-change: transform, width;
+		transition: background-color 0.24s ease;
 	}
 
 	.fd-switch-slot.is-checked .fd-switch-thumb {
 		background: var(--bg);
-		transform: translate3d(18px, 0, 0);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

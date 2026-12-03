@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import {
-		WelcomeAgreeModal,
 		WelcomeArtistSection,
 		WelcomeFinishingOverlay,
 		WelcomePageController,
@@ -11,13 +10,17 @@
 
 	const ctrl = new WelcomePageController();
 
-	// URL 파라미터 기반 단계 판별 (기본: 'artists', ?step=terms 일 때 약관 모달 오픈)
+	// URL 파라미터 기반 단계 판별 (기본: 'artists', ?step=terms 일 때 약관 동의 단계)
 	const step = $derived<WelcomeStep>(
 		page.url.searchParams.get('step') === 'terms' ? 'terms' : 'artists'
 	);
 
 	onMount(() => {
 		void ctrl.init();
+	});
+
+	onDestroy(() => {
+		ctrl.dispose();
 	});
 
 	$effect(() => {
@@ -31,29 +34,38 @@
 
 {#if ctrl.allowed}
 	<WelcomeArtistSection
-		artists={ctrl.visibleArtists}
-		bind:selectedIds={ctrl.selectedIds}
-		bind:searchQuery={ctrl.searchQuery}
+		{step}
+		artists={ctrl.feed.items}
+		selectedIds={ctrl.selectedIds}
+		searchQuery={ctrl.feed.searchQuery}
+		termsList={ctrl.termsList}
+		bind:agreements={ctrl.agreements}
 		bind:introDone={ctrl.introDone}
 		isSubmitting={ctrl.isSubmitting}
-		isLoadingMore={ctrl.isLoadingMore}
+		feed={ctrl.feed}
+		lastInsertion={ctrl.feed.lastInsertion}
+		emptyTitle={ctrl.feed.emptyTitle}
+		emptyDescription={ctrl.feed.emptyDescription}
+		onSearchChange={ctrl.handleSearchChange}
 		onToggleArtist={ctrl.toggleArtist}
-		onAddMore={ctrl.hasNextCatalog ? ctrl.addMoreArtists : undefined}
+		onResetSelection={ctrl.resetSelection}
 		onComplete={ctrl.proceedToTerms}
+		onBackToArtists={ctrl.backToArtists}
+		onSubmitTerms={ctrl.submit}
+		onCancelSignup={ctrl.cancel}
 	/>
-
-	{#if step === 'terms' && ctrl.artistsPassed && ctrl.selectedIds.length > 0 && !ctrl.isCompleting}
-		<WelcomeAgreeModal
-			termsList={ctrl.termsList}
-			bind:agreements={ctrl.agreements}
-			isSubmitting={ctrl.isSubmitting}
-			onBack={ctrl.backToArtists}
-			onSubmit={ctrl.submit}
-			onCancel={ctrl.cancel}
-		/>
-	{/if}
 
 	{#if ctrl.isCompleting}
 		<WelcomeFinishingOverlay />
 	{/if}
+{:else}
+	<div class="welcome-boot-screen" aria-hidden="true"></div>
 {/if}
+
+<style>
+	.welcome-boot-screen {
+		min-height: 100dvh;
+		width: 100%;
+		background-color: var(--bg);
+	}
+</style>
