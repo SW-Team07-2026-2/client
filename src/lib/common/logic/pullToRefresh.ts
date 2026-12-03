@@ -1,3 +1,5 @@
+import { haptic } from './haptic';
+
 export interface PullToRefreshState {
 	/** 현재 당겨진 거리(px, 고무줄 저항 적용) */
 	pullPx: number;
@@ -57,6 +59,7 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 	let tracking = false;
 	let pulling = false;
 	let refreshing = false;
+	let wasReady = false;
 	let startX = 0;
 	let startY = 0;
 	let currentPullPx = 0;
@@ -76,10 +79,15 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 	function emit(pullPx: number, isRefreshing: boolean) {
 		const clamped = Math.max(0, Math.min(maxPullPx, pullPx));
 		const progress = Math.min(1, clamped / triggerPx);
+		const ready = !isRefreshing && clamped >= triggerPx;
+		if (ready && !wasReady) {
+			void haptic.impact('light');
+		}
+		wasReady = ready;
 		options.onStateChange({
 			pullPx: clamped,
 			progress,
-			ready: !isRefreshing && clamped >= triggerPx,
+			ready,
 			refreshing: isRefreshing
 		});
 	}

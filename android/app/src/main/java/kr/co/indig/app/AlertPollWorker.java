@@ -310,6 +310,7 @@ public class AlertPollWorker extends Worker {
             .setContentText(message)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVibrate(new long[]{0L, 200L, 100L, 200L})
             .setAutoCancel(true)
             .setContentIntent(pendingIntent);
 
@@ -350,6 +351,8 @@ public class AlertPollWorker extends Worker {
                 NotificationManager.IMPORTANCE_HIGH
             );
             channel.setDescription("공연, 앨범, 굿즈, 예매 및 주문 알림");
+            channel.enableVibration(true);
+            channel.setVibrationPattern(new long[]{0L, 200L, 100L, 200L});
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(channel);

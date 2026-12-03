@@ -49,6 +49,7 @@
 		"@capacitor/android": "9.0.0-rc.1",
 		"@capacitor/app": "9.0.1-dev-2580-20260804T205237.0",
 		"@capacitor/core": "9.0.0-rc.1",
+		"@capacitor/haptics": "^9.0.0",
 		"@capacitor/local-notifications": "^8.3.1",
 		"border-beam": "^1.4.1",
 		"distortion-waves": "^0.1.0",

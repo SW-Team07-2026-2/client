@@ -8,6 +8,11 @@ export {
 	type NativePlatform
 } from './isNativeApp.svelte';
 export { useNativeBackButton } from './useNativeBackButton.svelte';
+export {
+	haptic,
+	type HapticImpactStyle,
+	type HapticNotifyType
+} from './haptic';
 export { toast } from './toast.svelte';
 export {
 	alertDialog,

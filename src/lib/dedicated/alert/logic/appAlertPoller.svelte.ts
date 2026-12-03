@@ -1,7 +1,7 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { api, auth } from '#lib/auth';
-import { isNativeApp } from '#lib/common/logic';
+import { haptic, isNativeApp } from '#lib/common/logic';
 import { MEMBER_API } from '#lib/config/endpoints';
 import { alertBadge, markAlertAsRead, resolveAlertHref, type AlertItem } from './alert.svelte';
 
@@ -34,6 +34,24 @@ function writeLastSeenId(id: number): void {
  * - 네이티브 앱 백그라운드/종료 시에는 Android WorkManager(AlertPollWorker)가 15분 간격으로 별도 동작
  */
 export function useAppAlertPoller(): void {
+	// 앱 최초 실행 시(로그인 여부와 무관하게) 알림 권한이 미결정 상태면 즉시 요청
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		if (!isNativeApp.current) return;
+
+		void (async () => {
+			try {
+				const { LocalNotifications } = await import('@capacitor/local-notifications');
+				const perm = await LocalNotifications.checkPermissions();
+				if (perm.display === 'prompt' || perm.display === 'prompt-with-rationale') {
+					await LocalNotifications.requestPermissions();
+				}
+			} catch {
+				// 로컬 알림 권한 요청 실패 시 무시
+			}
+		})();
+	});
+
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 		if (!auth.isLoggedIn) return;
@@ -129,6 +147,7 @@ export function useAppAlertPoller(): void {
 						}
 					}));
 					await LocalNotifications.schedule({ notifications });
+					void haptic.notify('success');
 				}
 			} catch {
 				// 폴링 실패 시 다음 주기에 재시도

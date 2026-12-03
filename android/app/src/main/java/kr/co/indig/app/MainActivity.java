@@ -32,7 +32,10 @@ public class MainActivity extends BridgeActivity {
 
     private static final int REQUEST_POST_NOTIFICATIONS = 1001;
     private static final String ALERT_WORK_NAME = "indig_alert_periodic_poll";
+    private static final String PREFS_NAME = "indig_alert_prefs";
+    private static final String KEY_PERMISSION_REQUESTED = "notification_permission_requested";
     private String pendingAlertUrl = null;
+    private boolean permissionPromptScheduled = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,7 +47,6 @@ public class MainActivity extends BridgeActivity {
         );
 
         AlertPollWorker.ensureNotificationChannel(this);
-        requestNotificationPermissionIfNeeded();
         scheduleBackgroundAlertPolling();
 
         configureWebView();
@@ -56,6 +58,12 @@ public class MainActivity extends BridgeActivity {
     public void onStart() {
         super.onStart();
         openPendingAlertUrlIfReady();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        requestNotificationPermissionOnFirstLaunch();
     }
 
     @Override
@@ -145,16 +153,32 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-            && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
+    private void requestNotificationPermissionOnFirstLaunch() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        if (permissionPromptScheduled) {
+            return;
+        }
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_PERMISSION_REQUESTED, false)) {
+            return;
+        }
+
+        permissionPromptScheduled = true;
+        getWindow().getDecorView().post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            prefs.edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply();
             ActivityCompat.requestPermissions(
                 this,
                 new String[]{Manifest.permission.POST_NOTIFICATIONS},
                 REQUEST_POST_NOTIFICATIONS
             );
-        }
+        });
     }
 
     private void scheduleBackgroundAlertPolling() {
