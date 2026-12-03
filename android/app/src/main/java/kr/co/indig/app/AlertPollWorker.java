@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.util.Log;
 import android.webkit.CookieManager;
+import android.webkit.WebSettings;
 
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
@@ -44,6 +45,8 @@ public class AlertPollWorker extends Worker {
     private static final String WEB_BASE_URL = "https://indig.co.kr";
     private static final String NOTIFICATIONS_URL = API_BASE_URL + "/api/members/notifications?size=10";
     private static final String REFRESH_URL = API_BASE_URL + "/api/auth/refresh";
+    private static final String FALLBACK_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 
     public static final String CHANNEL_ID = "indig_alerts";
     public static final String EXTRA_ALERT_URL = "indig_alert_url";
@@ -57,49 +60,82 @@ public class AlertPollWorker extends Worker {
         super(context, params);
     }
 
+    /**
+     * 앱이 백그라운드로 내려갈 때 최초 기준 ID가 아직 없으면 미리 기록하여,
+     * 앱 종료 직후 도착한 첫 백그라운드 알림이 누락되지 않도록 합니다.
+     */
+    public static void seedBaselineInBackground(Context appContext) {
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (prefs.getLong(KEY_LAST_SEEN_ID, -1L) >= 0L) {
+            return;
+        }
+        new Thread(() -> {
+            try {
+                CookieManager cookieManager = CookieManager.getInstance();
+                String cookieHeader = cookieManager.getCookie(NOTIFICATIONS_URL);
+                if (cookieHeader == null || cookieHeader.trim().isEmpty()) {
+                    return;
+                }
+                HttpResponse response = fetchNotificationsStatic(appContext, cookieHeader);
+                if (response.statusCode < 200 || response.statusCode >= 300 || response.body == null) {
+                    return;
+                }
+                JSONArray items = parseItems(response.body);
+                if (items == null) return;
+                long maxId = 0L;
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject item = items.optJSONObject(i);
+                    if (item != null) {
+                        long id = item.optLong("id", 0L);
+                        if (id > maxId) maxId = id;
+                    }
+                }
+                prefs.edit().putLong(KEY_LAST_SEEN_ID, maxId).apply();
+                Log.i(TAG, "Seeded baseline alert id=" + maxId);
+            } catch (Exception e) {
+                Log.w(TAG, "Baseline seed skipped: " + e.getMessage());
+            }
+        }).start();
+    }
+
     @NonNull
     @Override
     public Result doWork() {
         try {
+            Context context = getApplicationContext();
             CookieManager cookieManager = CookieManager.getInstance();
-            String cookieHeader = cookieManager.getCookie(API_BASE_URL);
+            // Path=/api/... 쿠키까지 포함되도록 전체 엔드포인트 URL로 조회
+            String cookieHeader = cookieManager.getCookie(NOTIFICATIONS_URL);
             if (cookieHeader == null || cookieHeader.trim().isEmpty()) {
+                Log.i(TAG, "Skip poll: no session cookie");
                 return Result.success();
             }
 
-            HttpResponse response = fetchNotifications(cookieHeader);
+            HttpResponse response = fetchNotificationsStatic(context, cookieHeader);
             if (response.statusCode == 401) {
-                if (refreshSession(cookieManager, cookieHeader)) {
-                    String refreshedCookie = cookieManager.getCookie(API_BASE_URL);
+                String refreshCookie = cookieManager.getCookie(REFRESH_URL);
+                if (refreshCookie == null || refreshCookie.trim().isEmpty()) {
+                    refreshCookie = cookieHeader;
+                }
+                if (refreshSession(context, cookieManager, refreshCookie)) {
+                    String refreshedCookie = cookieManager.getCookie(NOTIFICATIONS_URL);
                     if (refreshedCookie != null && !refreshedCookie.trim().isEmpty()) {
-                        response = fetchNotifications(refreshedCookie);
+                        response = fetchNotificationsStatic(context, refreshedCookie);
                     }
                 }
             }
 
             if (response.statusCode < 200 || response.statusCode >= 300 || response.body == null) {
+                Log.w(TAG, "Poll HTTP status=" + response.statusCode);
                 return Result.success();
             }
 
-            JSONObject root = new JSONObject(response.body);
-            if (root.has("isSuccess") && !root.optBoolean("isSuccess", false)) {
-                return Result.success();
-            }
-
-            JSONObject payload = root.has("result") && !root.isNull("result")
-                ? root.optJSONObject("result")
-                : root;
-            if (payload == null) {
-                return Result.success();
-            }
-
-            JSONArray items = payload.optJSONArray("items");
+            JSONArray items = parseItems(response.body);
             if (items == null || items.length() == 0) {
                 return Result.success();
             }
 
-            SharedPreferences prefs = getApplicationContext()
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             long lastSeenId = prefs.getLong(KEY_LAST_SEEN_ID, -1L);
 
             long maxId = lastSeenId;
@@ -122,6 +158,7 @@ public class AlertPollWorker extends Worker {
             // 최초 1회 실행 시에는 기존 알림을 스팸 발송하지 않고 기준 ID만 저장
             if (lastSeenId < 0L) {
                 prefs.edit().putLong(KEY_LAST_SEEN_ID, Math.max(0L, maxId)).apply();
+                Log.i(TAG, "Initialized lastSeenId=" + maxId);
                 return Result.success();
             }
 
@@ -130,11 +167,12 @@ public class AlertPollWorker extends Worker {
             }
 
             if (!unreadNewItems.isEmpty()) {
-                ensureNotificationChannel(getApplicationContext());
+                ensureNotificationChannel(context);
                 int showCount = Math.min(unreadNewItems.size(), 3);
                 for (int i = 0; i < showCount; i++) {
                     showAlertNotification(unreadNewItems.get(i));
                 }
+                Log.i(TAG, "Displayed " + showCount + " background alert(s)");
             }
 
             return Result.success();
@@ -144,24 +182,53 @@ public class AlertPollWorker extends Worker {
         }
     }
 
-    private HttpResponse fetchNotifications(String cookieHeader) throws Exception {
+    private static JSONArray parseItems(String body) throws Exception {
+        JSONObject root = new JSONObject(body);
+        if (root.has("isSuccess") && !root.optBoolean("isSuccess", false)) {
+            return null;
+        }
+        JSONObject payload = root.has("result") && !root.isNull("result")
+            ? root.optJSONObject("result")
+            : root;
+        if (payload == null) {
+            return null;
+        }
+        return payload.optJSONArray("items");
+    }
+
+    private static String resolveUserAgent(Context context) {
+        try {
+            String ua = WebSettings.getDefaultUserAgent(context);
+            if (ua != null && !ua.trim().isEmpty()) {
+                return ua;
+            }
+        } catch (Throwable ignored) {
+            // fallback
+        }
+        return FALLBACK_USER_AGENT;
+    }
+
+    private static HttpResponse fetchNotificationsStatic(Context context, String cookieHeader) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(NOTIFICATIONS_URL).openConnection();
         try {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Origin", WEB_BASE_URL);
+            conn.setRequestProperty("Referer", WEB_BASE_URL + "/");
+            conn.setRequestProperty("User-Agent", resolveUserAgent(context));
             conn.setRequestProperty("Cookie", cookieHeader);
 
             int status = conn.getResponseCode();
-            String body = readStream(status >= 200 && status < 400 ? conn.getInputStream() : conn.getErrorStream());
+            String body = readStreamStatic(status >= 200 && status < 400 ? conn.getInputStream() : conn.getErrorStream());
             return new HttpResponse(status, body);
         } finally {
             conn.disconnect();
         }
     }
 
-    private boolean refreshSession(CookieManager cookieManager, String cookieHeader) {
+    private boolean refreshSession(Context context, CookieManager cookieManager, String cookieHeader) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(REFRESH_URL).openConnection();
@@ -169,6 +236,9 @@ public class AlertPollWorker extends Worker {
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Origin", WEB_BASE_URL);
+            conn.setRequestProperty("Referer", WEB_BASE_URL + "/");
+            conn.setRequestProperty("User-Agent", resolveUserAgent(context));
             conn.setRequestProperty("Cookie", cookieHeader);
 
             String xsrf = extractCookieValue(cookieHeader, "XSRF-TOKEN");
@@ -189,6 +259,7 @@ public class AlertPollWorker extends Worker {
                 cookieManager.flush();
                 return true;
             }
+            Log.w(TAG, "Refresh in worker failed with status=" + status);
         } catch (Exception e) {
             Log.w(TAG, "Session refresh in worker failed: " + e.getMessage());
         } finally {
@@ -286,7 +357,7 @@ public class AlertPollWorker extends Worker {
         }
     }
 
-    private String readStream(InputStream stream) throws Exception {
+    private static String readStreamStatic(InputStream stream) throws Exception {
         if (stream == null) return null;
         StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {

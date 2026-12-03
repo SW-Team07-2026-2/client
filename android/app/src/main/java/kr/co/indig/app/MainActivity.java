@@ -70,6 +70,7 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         CookieManager.getInstance().flush();
+        AlertPollWorker.seedBaselineInBackground(getApplicationContext());
     }
 
     private void configureWebView() {
@@ -171,7 +172,7 @@ public class MainActivity extends BridgeActivity {
 
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             ALERT_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         );
     }

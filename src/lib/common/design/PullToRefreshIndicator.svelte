@@ -21,7 +21,7 @@
 		ready,
 		refreshing,
 		position = 'fixed',
-		top = '62px'
+		top = 'calc(var(--mobile-header-height, 60px) + 2px)'
 	}: Props = $props();
 
 	const uid = $props.id();

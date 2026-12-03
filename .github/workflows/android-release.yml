@@ -1,0 +1,87 @@
+name: Android APK Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync Capacitor Android project
+        run: pnpm exec cap sync android
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Android Debug APK
+        run: |
+          chmod +x android/gradlew
+          ./android/gradlew -p android assembleDebug
+
+      - name: Prepare APK filename from commit message
+        id: meta
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          RAW_SUBJECT=$(git log -1 --pretty=%s)
+          SHORT_SHA=$(git rev-parse --short HEAD)
+
+          # 파일명·GitHub 릴리즈 에셋 라벨에 사용할 수 없는 문자 제거
+          SAFE_NAME=$(printf '%s' "$RAW_SUBJECT" | tr '/\\:*?"<>|#' '-' | sed -E 's/[[:space:]]+/ /g; s/^[. ]+//; s/[. ]+$//' | cut -c1-80)
+          if [ -z "$SAFE_NAME" ]; then
+            SAFE_NAME="indig-${SHORT_SHA}"
+          fi
+
+          APK_FILE="${SAFE_NAME}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "./${APK_FILE}"
+
+          TAG_NAME="apk-${{ github.run_number }}-${SHORT_SHA}"
+          {
+            echo "apk_file=${APK_FILE}"
+            echo "tag_name=${TAG_NAME}"
+            echo "release_title=${RAW_SUBJECT}"
+            echo "short_sha=${SHORT_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release and upload APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.meta.outputs.tag_name }}" \
+            "./${{ steps.meta.outputs.apk_file }}#${{ steps.meta.outputs.apk_file }}" \
+            --title "${{ steps.meta.outputs.release_title }}" \
+            --notes "자동 빌드된 INDIG Android APK (\`${{ steps.meta.outputs.short_sha }}\`)" \
+            --latest
