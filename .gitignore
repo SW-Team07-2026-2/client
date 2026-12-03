@@ -24,3 +24,7 @@ vite.config.ts.timestamp-*
 
 # pv
 docs/dev/
+AGENTS.md
+.cursor/
+.agents/
+.cursorconfig

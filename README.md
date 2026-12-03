@@ -6,4 +6,4 @@ SvelteKit + Svelte 5(Runes) + TypeScript + Tailwind CSS 기반으로 PC/모바�
 ## 문서
 
 - [환경 변수 가이드 (docs/env.md)](docs/env.md)
-- [섹션 아키텍처 (docs/frontend_tech.md)](docs/frontend_tech.md)
+- [아키텍처 (docs/frontend_tech.md)](docs/frontend_tech.md)
