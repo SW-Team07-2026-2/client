@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { buildTermsHref } from '#lib/config/routes';
+	import { CONTACT_EMAIL, CONTACT_MAILTO_HREF } from '#lib/config/site';
 
 	interface Props {
 		/** 정렬 (기본: center) */
@@ -17,7 +18,12 @@
 		<span class="legal-dot" aria-hidden="true">·</span>
 		<a href={buildTermsHref('PRIVACY_POLICY')} data-sveltekit-reset="false">개인정보 처리방침</a>
 	</nav>
-	<small class="legal-copy">© INDIG</small>
+	<small class="legal-meta">
+		<span class="legal-email">{CONTACT_EMAIL}</span>
+		<span class="legal-dot" aria-hidden="true">·</span>
+		<span class="legal-copy">© INDIG</span>
+
+	</small>
 </footer>
 
 <style>
@@ -46,14 +52,15 @@
 		gap: 0.4rem;
 	}
 
-	.legal-links a {
+	.legal-links a,
+	.legal-email {
 		color: inherit;
 		text-decoration: none;
 		transition: color 0.16s ease;
 	}
 
 	.legal-links a:hover,
-	.legal-links a:focus-visible {
+	.legal-links a:focus-visible{
 		color: var(--fg);
 		text-decoration: underline;
 		text-underline-offset: 2px;
@@ -63,8 +70,20 @@
 		opacity: 0.5;
 	}
 
-	.legal-copy {
+	.legal-meta {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
 		font-size: inherit;
 		opacity: 0.7;
+	}
+
+	.legal-footer.is-center .legal-meta {
+		justify-content: center;
+	}
+
+	.legal-copy {
+		font-size: inherit;
 	}
 </style>
