@@ -1,3 +1,5 @@
+import { waitForInitialCatalogRender } from './rootSplash';
+
 export type SplashPhase = 'drawing' | 'docking' | 'fading';
 
 // FdTitle.svelte 내부 여백 비율: LOGO_H_UNITS(10) / (LOGO_H_UNITS(10) + PAD(0.6) * 2)
@@ -10,6 +12,8 @@ const SVG_COMPLETE_MS = 2480;
 const POST_COMPLETE_HOLD_MS = 500;
 // 로고 애니메이션 종료 후 외부 리소스(window.load) 추가 대기 상한
 const MAX_POST_HOLD_LOAD_WAIT_MS = 1500;
+// 4개 카테고리 최초 카드 DOM 렌더링 및 안정화 추가 대기 상한
+const MAX_POST_HOLD_DOM_WAIT_MS = 4000;
 const DOCK_DURATION_MS = 800;
 const FADE_DURATION_MS = 180;
 
@@ -65,8 +69,13 @@ export class LoadingSplashController {
 						timers.push(setTimeout(resolve, remainingHoldMs + MAX_POST_HOLD_LOAD_WAIT_MS));
 					});
 
-		void Promise.all([waitMs(remainingHoldMs), waitWindowLoad]).then(() => {
-			if (cancelled) return;
+		void Promise.all([waitMs(remainingHoldMs), waitWindowLoad])
+			.then(() => {
+				if (cancelled) return;
+				return waitForInitialCatalogRender(MAX_POST_HOLD_DOM_WAIT_MS);
+			})
+			.then(() => {
+				if (cancelled) return;
 
 			const logoEl = params.getLogoEl();
 			const targetEl = params.getTargetEl();

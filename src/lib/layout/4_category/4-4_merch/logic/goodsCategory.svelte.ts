@@ -8,7 +8,7 @@ import {
 	type GoodsItemDto
 } from '#lib/common/catalog/goods';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
-import { catalogFeed, isCatalogCategoryReady, toast } from '#lib/common/logic';
+import { catalogFeed, toast } from '#lib/common/logic';
 import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 import { CATALOG_API } from '#lib/config/endpoints';
@@ -102,13 +102,7 @@ export class GoodsCategoryController {
 
 	/** 상위 섹션 활성 상태 및 검색/필터/피드 파라미터 동기화 */
 	sync = (active: boolean): void => {
-		const canSync = active && isCatalogCategoryReady('goods', true);
-		this.feed.sync(canSync, {
-			feedMode: catalogFeed.resolvedFeedMode,
-			query: catalogFeed.debouncedQuery,
-			filterState: catalogFeed.filterState,
-			refreshTick: catalogFeed.refreshTick
-		});
+		this.feed.syncForSection(active);
 	};
 
 	/** 굿즈 카드 선택 시 캐시 저장 후 상세 라우트 이동 */

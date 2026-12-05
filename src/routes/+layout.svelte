@@ -16,6 +16,7 @@
 		setRootSplashContext,
 		type SplashTargetVariant
 	} from '#lib/dedicated/loading';
+	import { setInitialSplashBackdropOpaque } from '#lib/dedicated/loading/logic/rootSplash';
 
 	let { children }: LayoutProps = $props();
 
@@ -40,12 +41,16 @@
 	let splashTargetEl = $state<Element | undefined>(undefined);
 	let splashTargetVariant = $state<SplashTargetVariant>('fd-title');
 
+	setInitialSplashBackdropOpaque(initialSplash);
+
 	function handleSplashDockStart() {
 		splashBackdropOpaque = false;
+		setInitialSplashBackdropOpaque(false);
 	}
 
 	function handleSplashReveal() {
 		splashBackdropOpaque = false;
+		setInitialSplashBackdropOpaque(false);
 		titleRevealed = true;
 	}
 
@@ -54,6 +59,7 @@
 			(window as SplashWindow).__indigRootSplashDone = true;
 		}
 		splashBackdropOpaque = false;
+		setInitialSplashBackdropOpaque(false);
 		showSplash = false;
 	}
 

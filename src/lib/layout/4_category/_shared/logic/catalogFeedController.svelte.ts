@@ -1,4 +1,9 @@
+import { tick } from 'svelte';
 import { auth } from '#lib/auth';
+import {
+	isInitialSplashBackdropOpaque,
+	markCategoryInitialRendered
+} from '#lib/dedicated/loading/logic/rootSplash';
 import {
 	CATALOG_DEFAULT_PAGE_SIZE,
 	CATALOG_TRANSITION_TIMING,
@@ -16,7 +21,8 @@ import {
 	type ContentFilterState
 } from '#lib/common/type/filterOptions';
 import { prefersReducedMotion } from '#lib/common/type/spring';
-import { buildCatalogRequestKey } from '#lib/common/logic';
+import { buildCatalogRequestKey, catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
+import { getActiveContentSectionController } from '../../../3_content_section/logic/contentSection.svelte';
 import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 
 export type CatalogViewStage =
@@ -154,6 +160,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 	private lastCompletedKey = '';
 	private lastRequestedKey = '';
 	private lastRefreshTick = 0;
+	private initialRenderReported = false;
 	private requestToken = 0;
 	private latestParams: CatalogQueryParams | null = null;
 	private nextPagePrefetchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -186,11 +193,68 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		return this.stage === 'skeleton' || this.stage === 'exiting-skeleton';
 	}
 
+	private reportInitialRendered(): void {
+		if (this.initialRenderReported) return;
+		this.initialRenderReported = true;
+		const category = this.opts.category;
+		if (typeof window === 'undefined') {
+			markCategoryInitialRendered(category);
+			return;
+		}
+		void tick().then(() => {
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					markCategoryInitialRendered(category);
+				});
+			});
+		});
+	}
+
+	/**
+	 * 카테고리 섹션 공용 동기화 진입점
+	 * - active=true: 전역 catalogFeed 스토어의 현재 검색/필터/피드 파라미터로 동기화
+	 * - active=false && !hasLoadedOnce: 비활성 카테고리도 각자의 저장된 필터·검색어로 최초 1페이지 카드 DOM을 선행 렌더링
+	 */
+	syncForSection = (active: boolean): void => {
+		if (active) {
+			const canSync = isCatalogCategoryReady(this.opts.category, true);
+			this.sync(canSync, {
+				feedMode: catalogFeed.resolvedFeedMode,
+				query: catalogFeed.debouncedQuery,
+				filterState: catalogFeed.filterState,
+				refreshTick: catalogFeed.refreshTick
+			});
+			return;
+		}
+
+		if (!this.hasLoadedOnce) {
+			const contentCtrl = getActiveContentSectionController();
+			const ownFilter =
+				contentCtrl?.getFilterState(this.opts.category) ?? createDefaultFilterState();
+			const ownQuery = contentCtrl?.getSearchQuery(this.opts.category) ?? '';
+			const resolvedMode =
+				catalogFeed.resolvedFeedMode === 'all' && !ownQuery.trim()
+					? 'recommend'
+					: catalogFeed.resolvedFeedMode;
+			this.sync(
+				false,
+				{
+					feedMode: resolvedMode,
+					query: ownQuery,
+					filterState: ownFilter,
+					refreshTick: catalogFeed.refreshTick
+				},
+				true
+			);
+		}
+	};
+
 	/**
 	 * 현재 섹션의 활성 여부와 최신 검색/필터/피드/새로고침 파라미터를 동기화합니다.
 	 * - active가 false면 요청을 보류하고, active가 true가 되는 순간 마지막 완료 키와 다를 때만 조회합니다.
+	 * - backgroundPreload=true면 비활성 섹션 최초 1페이지 카드 DOM을 스플래시 구간에 미리 렌더링합니다.
 	 */
-	sync = (active: boolean, params: CatalogQueryParams): void => {
+	sync = (active: boolean, params: CatalogQueryParams, backgroundPreload = false): void => {
 		this.latestParams = {
 			feedMode: params.feedMode,
 			query: params.query,
@@ -198,7 +262,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 			refreshTick: params.refreshTick
 		};
 
-		if (!active) return;
+		if (!active && !(backgroundPreload && !this.hasLoadedOnce)) return;
 		// 검색어 입력 직후 디바운스(0.5s) 대기 중에는 q='' 전체 검색 요청을 보내지 않음
 		if (this.latestParams.feedMode === 'all' && !this.latestParams.query.trim()) return;
 
@@ -224,13 +288,14 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 				this.contentRevision += 1;
 				this.lastCompletedKey = key;
 				this.lastRequestedKey = key;
+				this.reportInitialRendered();
 				this.scheduleNextPagePrefetch(this.latestParams, this.page, this.hasNext, false);
 				scheduleSiblingCategoryWarmup(this.opts.category, this.latestParams.feedMode);
 				return;
 			}
 		}
 
-		void this.fetchFirstPage(this.latestParams, key, isExplicitRefresh);
+		void this.fetchFirstPage(this.latestParams, key, isExplicitRefresh, backgroundPreload);
 	};
 
 	/** 오류 발생 시 현재 조건으로 1페이지 재시도 */
@@ -364,7 +429,8 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 	private async fetchFirstPage(
 		params: CatalogQueryParams,
 		key: string,
-		forceRefresh = false
+		forceRefresh = false,
+		backgroundPreload = false
 	): Promise<void> {
 		this.cancelNextPagePrefetch();
 		const token = ++this.requestToken;
@@ -373,6 +439,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		this.isLoadingMore = false;
 
 		const reduced = prefersReducedMotion();
+		const skipTransitions = reduced || backgroundPreload || isInitialSplashBackdropOpaque();
 		const hadVisibleContent = this.stage === 'content' && this.items.length > 0 && !this.errorMessage;
 		const wasShowingSkeleton = this.stage === 'skeleton';
 
@@ -409,6 +476,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 			this.stage = 'content';
 			this.contentRevision += 1;
 			this.opts.onPageLoaded?.(res, true);
+			this.reportInitialRendered();
 			this.scheduleNextPagePrefetch(params, res.page, res.hasNext, res.degraded);
 			scheduleSiblingCategoryWarmup(this.opts.category, params.feedMode);
 
@@ -440,15 +508,15 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		});
 
 		// 1) 기존 아이템이 있으면 먼저 부드럽게 퇴장
-		if (hadVisibleContent && !reduced) {
+		if (hadVisibleContent && !skipTransitions) {
 			this.stage = 'exiting-content';
 			await waitMs(CATALOG_TRANSITION_TIMING.contentExitMs);
 			if (token !== this.requestToken) return;
 		}
 
-		// 2) 퇴장 후에도 아직 응답이 안 왔거나 초기 진입이면 스켈레톤 표시
+		// 2) 퇴장 후에도 아직 응답이 안 왔거나 초기 진입이면 스켈레톤 표시 (백그라운드 프리로드/불투명 스플래시 중 생략)
 		let skeletonEnteredAt = 0;
-		if (!settled) {
+		if (!settled && !skipTransitions) {
 			this.stage = 'skeleton';
 			skeletonEnteredAt = performance.now();
 		} else if (wasShowingSkeleton) {
@@ -459,7 +527,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		if (token !== this.requestToken) return;
 
 		// 3) 스켈레톤이 표시됐다면 최소 유지 시간 후 부드럽게 퇴장
-		if (this.stage === 'skeleton' && !reduced) {
+		if (this.stage === 'skeleton' && !skipTransitions) {
 			const elapsed = performance.now() - skeletonEnteredAt;
 			const minHold = CATALOG_TRANSITION_TIMING.skeletonMinMs;
 			if (elapsed < minHold) {
@@ -492,5 +560,6 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		this.isLoading = false;
 		this.stage = 'content';
 		this.contentRevision += 1;
+		this.reportInitialRendered();
 	}
 }

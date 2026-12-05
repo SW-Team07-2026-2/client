@@ -9,7 +9,7 @@ import {
 	type CatalogArtist
 } from '#lib/common/catalog/artists';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
-import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
+import { catalogFeed } from '#lib/common/logic';
 import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
@@ -118,13 +118,7 @@ export class ArtistCategoryController {
 
 	/** 상위 섹션 활성 상태 및 검색/필터/피드 파라미터 동기화 */
 	sync = (active: boolean): void => {
-		const canSync = active && isCatalogCategoryReady('artist', true);
-		this.feed.sync(canSync, {
-			feedMode: catalogFeed.resolvedFeedMode,
-			query: catalogFeed.debouncedQuery,
-			filterState: catalogFeed.filterState,
-			refreshTick: catalogFeed.refreshTick
-		});
+		this.feed.syncForSection(active);
 	};
 
 	/** 로그인 상태 변경 시 내 팔로우 목록 동기화 */

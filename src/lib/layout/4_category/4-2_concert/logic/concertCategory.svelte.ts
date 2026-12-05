@@ -5,7 +5,7 @@ import {
 	type ConcertSummaryDto
 } from '#lib/common/catalog/concerts';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
-import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
+import { catalogFeed } from '#lib/common/logic';
 import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 import { CatalogFeedController } from '../../_shared/logic/catalogFeedController.svelte';
@@ -86,13 +86,7 @@ export class ConcertCategoryController {
 
 	/** 상위 섹션 활성 상태 및 검색/필터/피드 파라미터 동기화 */
 	sync = (active: boolean): void => {
-		const canSync = active && isCatalogCategoryReady('concert', true);
-		this.feed.sync(canSync, {
-			feedMode: catalogFeed.resolvedFeedMode,
-			query: catalogFeed.debouncedQuery,
-			filterState: catalogFeed.filterState,
-			refreshTick: catalogFeed.refreshTick
-		});
+		this.feed.syncForSection(active);
 	};
 
 	selectConcert = (payload: ConcertSelectPayload): void => {

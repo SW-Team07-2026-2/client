@@ -2,6 +2,7 @@ import { tick, untrack } from 'svelte';
 import { goto, preloadCode } from '$app/navigation';
 import { page } from '$app/state';
 import { catalogFeed, detailOverlay, isMobile } from '#lib/common/logic';
+import { registerAppShellForSplash } from '#lib/dedicated/loading/logic/rootSplash';
 import {
 	isBookingRoute,
 	isCartOrCheckoutRoute,
@@ -36,11 +37,12 @@ import {
  *   제자리 고정 영역(pinned header) 높이 보정을 전담합니다.
  */
 export class MainSectionController {
+	// 4개 카탈로그(아티스트/공연/앨범/굿즈)는 진입 직후(스플래시 구간) 즉시 마운트해 카드 DOM까지 선행 렌더링
 	mountedSections = $state<Record<MainSectionKey, boolean>>({
-		artist: false,
-		concert: false,
-		album: false,
-		goods: false,
+		artist: true,
+		concert: true,
+		album: true,
+		goods: true,
 		mypage: false
 	});
 	/** 각 카테고리별로 마지막에 열려 있던 상세 ID (카테고리 이동 후에도 유지) */
@@ -92,6 +94,9 @@ export class MainSectionController {
 	private swipeFallbackTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor() {
+		if (typeof window !== 'undefined') {
+			registerAppShellForSplash();
+		}
 		const initialKey = untrack(() => this.activeSection);
 		const initialDetailId = untrack(() => this.activeDetailId);
 		if (initialKey) {

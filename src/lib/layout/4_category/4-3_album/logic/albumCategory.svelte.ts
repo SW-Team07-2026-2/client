@@ -8,7 +8,7 @@ import {
 	type PhysicalItemDto
 } from '#lib/common/catalog/albums';
 import { countActiveFilters } from '#lib/common/type/filterOptions';
-import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
+import { catalogFeed } from '#lib/common/logic';
 import { trackFeedItemClick } from '#lib/common/logic/analytics';
 import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 import { CatalogFeedController } from '../../_shared/logic/catalogFeedController.svelte';
@@ -251,13 +251,7 @@ export class AlbumCategoryController {
 
 	/** 상위 섹션 활성 상태 및 검색/필터/피드 파라미터 동기화 */
 	sync = (active: boolean): void => {
-		const canSync = active && isCatalogCategoryReady('album', true);
-		this.feed.sync(canSync, {
-			feedMode: catalogFeed.resolvedFeedMode,
-			query: catalogFeed.debouncedQuery,
-			filterState: catalogFeed.filterState,
-			refreshTick: catalogFeed.refreshTick
-		});
+		this.feed.syncForSection(active);
 	};
 
 	/** 앨범 카드 선택 시 캐시 저장 후 상세 라우트 이동 */
