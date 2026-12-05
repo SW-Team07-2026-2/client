@@ -15,6 +15,8 @@
 	} from '../logic/contentSection.svelte';
 
 	interface Props {
+		/** 현재 카테고리 키 (카테고리 전환 감지용) */
+		categoryKey?: string;
 		/** 검색어 */
 		searchQuery: string;
 		/** 검색창 라벨/플레이스홀더 */
@@ -41,6 +43,7 @@
 	}
 
 	let {
+		categoryKey = '',
 		searchQuery,
 		searchLabel = '검색',
 		searchPlaceholder = '검색어를 입력하세요...',
@@ -215,6 +218,7 @@
 	<div class="control-left">
 		<div class="search-slot" data-ai-target="search-input">
 			<FdContentSearchInput
+				{categoryKey}
 				value={searchQuery}
 				bind:open={searchOpen}
 				label={searchLabel}

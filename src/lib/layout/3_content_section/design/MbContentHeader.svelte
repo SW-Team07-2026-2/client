@@ -4,10 +4,13 @@
 	import SearchIcon from '#lib/common/design/icon/SearchIcon.svelte';
 	import { createLetterLimitMotion } from '#lib/common/logic/letterLimitMotion';
 	import { FluidSetting } from '#lib/common/type/fluid';
+	import { prefersReducedMotion } from '#lib/common/type/spring';
 	import { SEARCH_QUERY_MAX_LENGTH } from '../logic/contentSection.svelte';
 	import MbFeedOptionButton from '../part/header_part/MbFeedOptionButton.svelte';
 
 	interface Props {
+		/** 현재 카테고리 키 (카테고리 전환 시 포커스 해제 및 텍스트 세로 회전 트리거) */
+		categoryKey?: string;
 		searchQuery: string;
 		searchPlaceholder?: string;
 		filterOpen: boolean;
@@ -23,6 +26,7 @@
 	}
 
 	let {
+		categoryKey = '',
 		searchQuery,
 		searchPlaceholder = '검색어를 입력하세요...',
 		filterOpen,
@@ -61,11 +65,94 @@
 		};
 	}
 
+	interface MbTextFlipState {
+		id: number;
+		fromText: string;
+		fromIsPlaceholder: boolean;
+		toText: string;
+		toIsPlaceholder: boolean;
+	}
+
+	let textFlip = $state<MbTextFlipState | null>(null);
+	let textFlipSeq = 0;
+	let textFlipTimer: ReturnType<typeof setTimeout> | undefined;
+	let prevCategoryKey: string | undefined = undefined;
+	let lastCategoryText = '';
+	let lastCategoryIsPlaceholder = true;
+
+	function clearTextFlip() {
+		if (textFlipTimer !== undefined) {
+			clearTimeout(textFlipTimer);
+			textFlipTimer = undefined;
+		}
+		textFlip = null;
+	}
+
+	function triggerTextFlip(
+		fromText: string,
+		fromIsPlaceholder: boolean,
+		toText: string,
+		toIsPlaceholder: boolean
+	) {
+		if (prefersReducedMotion() || (fromText === toText && fromIsPlaceholder === toIsPlaceholder)) {
+			clearTextFlip();
+			return;
+		}
+		if (textFlipTimer !== undefined) clearTimeout(textFlipTimer);
+		textFlipSeq += 1;
+		textFlip = {
+			id: textFlipSeq,
+			fromText,
+			fromIsPlaceholder,
+			toText,
+			toIsPlaceholder
+		};
+		textFlipTimer = setTimeout(() => {
+			textFlip = null;
+			textFlipTimer = undefined;
+		}, 340);
+	}
+
+	$effect.pre(() => {
+		const nextKey = categoryKey;
+		const nextValue = searchQuery;
+		const nextPlaceholder = searchPlaceholder;
+		const hasVal = nextValue.length > 0;
+		const nextText = hasVal ? nextValue : nextPlaceholder;
+		const nextIsPlaceholder = !hasVal;
+
+		if (prevCategoryKey === undefined) {
+			prevCategoryKey = nextKey;
+			lastCategoryText = nextText;
+			lastCategoryIsPlaceholder = nextIsPlaceholder;
+			return;
+		}
+
+		if (nextKey !== prevCategoryKey) {
+			const fromText = lastCategoryText;
+			const fromIsPlaceholder = lastCategoryIsPlaceholder;
+			prevCategoryKey = nextKey;
+			lastCategoryText = nextText;
+			lastCategoryIsPlaceholder = nextIsPlaceholder;
+
+			if (typeof document !== 'undefined' && document.activeElement === searchInputEl) {
+				searchInputEl?.blur();
+			}
+			triggerTextFlip(fromText, fromIsPlaceholder, nextText, nextIsPlaceholder);
+			return;
+		}
+
+		lastCategoryText = nextText;
+		lastCategoryIsPlaceholder = nextIsPlaceholder;
+	});
+
 	onDestroy(() => {
+		clearTextFlip();
 		letterMotion.destroy();
 	});
 
 	function handleSearchInput(e: Event & { currentTarget: HTMLInputElement }) {
+		clearTextFlip();
 		const field = e.currentTarget;
 		let v = field.value;
 		if (v.length > SEARCH_QUERY_MAX_LENGTH) {
@@ -197,13 +284,38 @@
 				bind:this={searchInputEl}
 				type="search"
 				class="mb-search-input"
+				class:is-flipping={textFlip !== null}
 				data-ai-target="search-input"
 				value={searchQuery}
-				placeholder={searchPlaceholder}
+				aria-placeholder={searchPlaceholder}
 				aria-label={searchPlaceholder}
+				onfocus={clearTextFlip}
 				oninput={handleSearchInput}
 			/>
 			<div bind:this={searchMirrorEl} class="mb-search-mirror" aria-hidden="true"></div>
+
+			{#if textFlip}
+				{#key textFlip.id}
+					<div class="mb-flip-layer" aria-hidden="true">
+						<span
+							class="mb-flip-item is-out"
+							class:is-placeholder={textFlip.fromIsPlaceholder}
+						>
+							{textFlip.fromText}
+						</span>
+						<span
+							class="mb-flip-item is-in"
+							class:is-placeholder={textFlip.toIsPlaceholder}
+						>
+							{textFlip.toText}
+						</span>
+					</div>
+				{/key}
+			{:else if searchQuery.length === 0 && searchPlaceholder}
+				<div class="mb-placeholder-layer" aria-hidden="true">
+					<span class="mb-placeholder-text">{searchPlaceholder}</span>
+				</div>
+			{/if}
 		</div>
 		{#if searchQuery.length > 0}
 			<button
@@ -443,8 +555,76 @@
 		pointer-events: none;
 	}
 
+	.mb-search-input.is-flipping {
+		color: transparent;
+		caret-color: transparent;
+	}
+
 	.mb-search-input::placeholder {
 		color: var(--muted);
+	}
+
+	.mb-placeholder-layer,
+	.mb-flip-layer {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		align-items: center;
+		pointer-events: none;
+		overflow: hidden;
+		perspective: 320px;
+	}
+
+	.mb-placeholder-text,
+	.mb-flip-item {
+		grid-area: 1 / 1;
+		font-size: 0.9rem;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		user-select: none;
+		backface-visibility: hidden;
+		transform-origin: center center;
+		will-change: transform, opacity;
+	}
+
+	.mb-placeholder-text,
+	.mb-flip-item.is-placeholder {
+		color: var(--muted);
+	}
+
+	.mb-flip-item {
+		color: var(--fg);
+	}
+
+	.mb-flip-item.is-out {
+		animation: mb-vflip-out 210ms cubic-bezier(0.32, 0, 0.67, 0) forwards;
+	}
+
+	.mb-flip-item.is-in {
+		animation: mb-vflip-in 290ms cubic-bezier(0.22, 1, 0.36, 1) 35ms both;
+	}
+
+	@keyframes mb-vflip-out {
+		from {
+			opacity: 1;
+			transform: translate3d(0, 0%, 0) rotateX(0deg);
+		}
+		to {
+			opacity: 0;
+			transform: translate3d(0, -52%, 0) rotateX(76deg);
+		}
+	}
+
+	@keyframes mb-vflip-in {
+		from {
+			opacity: 0;
+			transform: translate3d(0, 52%, 0) rotateX(-76deg);
+		}
+		to {
+			opacity: 1;
+			transform: translate3d(0, 0%, 0) rotateX(0deg);
+		}
 	}
 
 	.mb-search-clear {

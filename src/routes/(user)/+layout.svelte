@@ -203,6 +203,7 @@
 				{#if isFilterableCategory(section.key)}
 					{#if !isMobile.current}
 						<PcContentControl
+							categoryKey={section.key}
 							searchQuery={contentCtrl.getSearchQuery(section.key)}
 							searchLabel="{section.label} 검색"
 							searchPlaceholder={section.searchPlaceholder}
@@ -218,6 +219,7 @@
 						/>
 					{:else}
 						<MbContentHeader
+							categoryKey={section.key}
 							searchQuery={contentCtrl.getSearchQuery(section.key)}
 							searchPlaceholder={section.searchPlaceholder}
 							filterOpen={contentCtrl.isFilterOpen(section.key)}

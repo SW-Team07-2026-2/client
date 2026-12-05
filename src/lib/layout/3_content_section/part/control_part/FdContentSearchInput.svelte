@@ -8,6 +8,8 @@
 	type Modifier = 'mod' | 'ctrl' | 'alt' | 'shift';
 
 	interface Props {
+		/** 현재 카테고리 키 (카테고리 전환 시 포커스 해제·크기 복원·텍스트 회전 트리거) */
+		categoryKey?: string;
 		/** 검색창 입력 값 (양방향 바인딩) */
 		value?: string;
 		/** 검색창 열림(활성화) 상태 (양방향 바인딩) */
@@ -41,6 +43,7 @@
 	}
 
 	let {
+		categoryKey = '',
 		value = $bindable(''),
 		open = $bindable(false),
 		label = '아티스트 검색',
@@ -131,7 +134,68 @@
 		};
 	}
 
+	interface TextFlipState {
+		id: number;
+		fromText: string;
+		fromIsPlaceholder: boolean;
+		toText: string;
+		toIsPlaceholder: boolean;
+	}
+
+	let textFlip = $state<TextFlipState | null>(null);
+	let textFlipSeq = 0;
+	let textFlipTimer: ReturnType<typeof setTimeout> | undefined;
+	let isCategoryFlipSwap = false;
+	let categoryFlipTimer: ReturnType<typeof setTimeout> | undefined;
+	let prevCategoryKey: string | undefined = undefined;
+	let lastCategoryText = '';
+	let lastCategoryIsPlaceholder = true;
+
+	function clearTextFlip() {
+		if (textFlipTimer !== undefined) {
+			clearTimeout(textFlipTimer);
+			textFlipTimer = undefined;
+		}
+		textFlip = null;
+	}
+
+	function triggerTextFlip(
+		fromText: string,
+		fromIsPlaceholder: boolean,
+		toText: string,
+		toIsPlaceholder: boolean
+	) {
+		if (prefersReducedMotion || (fromText === toText && fromIsPlaceholder === toIsPlaceholder)) {
+			clearTextFlip();
+			return;
+		}
+		if (textFlipTimer !== undefined) clearTimeout(textFlipTimer);
+		textFlipSeq += 1;
+		textFlip = {
+			id: textFlipSeq,
+			fromText,
+			fromIsPlaceholder,
+			toText,
+			toIsPlaceholder
+		};
+		textFlipTimer = setTimeout(() => {
+			textFlip = null;
+			textFlipTimer = undefined;
+		}, 340);
+	}
+
+	function markCategoryFlipSwap() {
+		isCategoryFlipSwap = true;
+		if (categoryFlipTimer !== undefined) clearTimeout(categoryFlipTimer);
+		categoryFlipTimer = setTimeout(() => {
+			isCategoryFlipSwap = false;
+			categoryFlipTimer = undefined;
+		}, 360);
+	}
+
 	onDestroy(() => {
+		clearTextFlip();
+		if (categoryFlipTimer !== undefined) clearTimeout(categoryFlipTimer);
 		letterMotion.destroy();
 	});
 
@@ -394,6 +458,64 @@
 		syncWidthTarget(true);
 	}
 
+	// 세로 방향 3D 회전 전환 (카테고리 전환 시 placeholder · 입력 텍스트 · 닫힘 라벨 공용)
+	function verticalFlip(
+		_node: Element,
+		{
+			delay = 0,
+			duration = 280,
+			mode = 'in'
+		}: { delay?: number; duration?: number; mode?: 'in' | 'out' } = {}
+	) {
+		if (prefersReducedMotion) {
+			return { duration: 0, delay: 0, css: () => '' };
+		}
+		const isOut = mode === 'out';
+		const easing = isOut
+			? (t: number) => t * t * t
+			: (t: number) => 1 - Math.pow(1 - t, 3);
+		return {
+			delay,
+			duration,
+			easing,
+			css: (t: number) => {
+				const progress = 1 - t;
+				const angle = isOut ? progress * 76 : -progress * 76;
+				const yPct = isOut ? -progress * 52 : progress * 52;
+				return `opacity: ${t.toFixed(3)}; transform: perspective(320px) translate3d(0, ${yPct.toFixed(1)}%, 0) rotateX(${angle.toFixed(1)}deg);`;
+			}
+		};
+	}
+
+	// 열림/닫힘 전환 시 카테고리 이동 중이면 아이콘을 유지한 채 빠르게 크로스페이드, 일반 클릭이면 기존 blurSwap
+	function stageSwap(
+		node: Element,
+		params: { delay?: number; duration?: number; mode?: 'in' | 'out' } = {}
+	) {
+		if (isCategoryFlipSwap) {
+			if (prefersReducedMotion) {
+				return { duration: 0, delay: 0, css: () => '' };
+			}
+			const isOut = params.mode === 'out';
+			return {
+				delay: isOut ? 0 : 20,
+				duration: isOut ? 170 : 220,
+				css: (t: number) => `opacity: ${t.toFixed(3)};`
+			};
+		}
+		return blurSwap(node, params);
+	}
+
+	// 카테고리 이동에 의한 열림 <-> 닫힘 전환 시 내부 텍스트 영역만 세로 회전
+	function stageTextFlip(
+		node: Element,
+		params: { delay?: number; duration?: number; mode?: 'in' | 'out' } = {}
+	) {
+		if (!isCategoryFlipSwap) {
+			return { duration: 0, delay: 0, css: () => '' };
+		}
+		return verticalFlip(node, params);
+	}
 	// 커스텀 blur-swap 트랜지션 (위치 이동 없이 블러 + 투명도로만 전환)
 	function blurSwap(
 		_node: Element,
@@ -546,6 +668,59 @@
 		};
 	});
 
+	// 카테고리 전환 감지: 포커스 해제 + 빈 카테고리면 검색창 축소 + 텍스트 세로 회전 전환
+	$effect.pre(() => {
+		const nextKey = categoryKey;
+		const nextValue = value;
+		const nextPlaceholder = placeholder;
+
+		if (prevCategoryKey === undefined) {
+			prevCategoryKey = nextKey;
+			const hasVal = nextValue.trim().length > 0;
+			lastCategoryText = hasVal ? nextValue : nextPlaceholder;
+			lastCategoryIsPlaceholder = !hasVal;
+			return;
+		}
+
+		if (nextKey !== prevCategoryKey) {
+			const fromText = lastCategoryText;
+			const fromIsPlaceholder = lastCategoryIsPlaceholder;
+			prevCategoryKey = nextKey;
+
+			const hasNextValue = nextValue.trim().length > 0;
+			const toText = hasNextValue ? nextValue : nextPlaceholder;
+			const toIsPlaceholder = !hasNextValue;
+			lastCategoryText = toText;
+			lastCategoryIsPlaceholder = toIsPlaceholder;
+
+			// 다른 카테고리로 이동하면 기존 입력 포커스를 해제
+			if (typeof document !== 'undefined' && document.activeElement === inputEl) {
+				inputEl?.blur();
+			}
+
+			if (open && !hasNextValue) {
+				// 입력된/열려있던 상태에서 빈 카테고리로 이동 -> 검색창 자동 축소 + 텍스트 세로 회전
+				clearTextFlip();
+				markCategoryFlipSwap();
+				close(false);
+			} else if (!open && hasNextValue) {
+				// 닫혀있던 상태에서 검색어가 있는 카테고리로 이동 -> 검색창 확장 + 텍스트 세로 회전
+				clearTextFlip();
+				markCategoryFlipSwap();
+				open = true;
+				syncWidthTarget(widthInitialized);
+			} else if (open && hasNextValue) {
+				// 둘 다 열린 상태(입력값 -> 입력값) -> 오버레이로 텍스트 세로 회전
+				triggerTextFlip(fromText, fromIsPlaceholder, toText, toIsPlaceholder);
+			}
+			return;
+		}
+
+		const hasVal = nextValue.trim().length > 0;
+		lastCategoryText = hasVal ? nextValue : nextPlaceholder;
+		lastCategoryIsPlaceholder = !hasVal;
+	});
+
 	// 카테고리 전환 등으로 라벨이 바뀔 때 닫힘 상태 너비를 동일 프레임에 재계산
 	$effect(() => {
 		void label;
@@ -561,6 +736,7 @@
 	});
 
 	function handleInput(e: Event & { currentTarget: HTMLInputElement }) {
+		clearTextFlip();
 		const field = e.currentTarget;
 		let v = field.value;
 		if (maxlength && maxlength > 0 && v.length > maxlength) {
@@ -658,14 +834,18 @@
 			{#if open}
 				<div
 					class="cmd-field"
-					in:blurSwap={{ delay: 60, duration: 180, mode: 'in' }}
-					out:blurSwap={{ duration: 130, mode: 'out' }}
+					in:stageSwap={{ delay: 60, duration: 180, mode: 'in' }}
+					out:stageSwap={{ duration: 130, mode: 'out' }}
 				>
 					<span class="cmd-search-icon" aria-hidden="true">
 						<SearchIcon bind:this={openIconRef} size={15} />
 					</span>
 
-					<div class="cmd-input-wrap">
+					<div
+						class="cmd-input-wrap"
+						in:stageTextFlip|global={{ delay: 40, duration: 280, mode: 'in' }}
+						out:stageTextFlip|global={{ duration: 200, mode: 'out' }}
+					>
 						<input
 							bind:this={inputEl}
 							type="text"
@@ -674,19 +854,38 @@
 							aria-placeholder={animatePlaceholder && placeholder ? placeholder : undefined}
 							aria-label={ariaLabel || placeholder}
 							class="cmd-input"
+							class:is-flipping={textFlip !== null}
+							onfocus={clearTextFlip}
 							oninput={handleInput}
 							onkeydown={handleInputKeyDown}
 							onblur={handleInputBlur}
 						/>
 						<div bind:this={mirrorEl} class="cmd-input-mirror" aria-hidden="true"></div>
 
-						{#if animatePlaceholder && isEmpty && placeholder}
+						{#if textFlip}
+							{#key textFlip.id}
+								<div class="cmd-flip-layer" aria-hidden="true">
+									<span
+										class="cmd-flip-item is-out"
+										class:is-placeholder={textFlip.fromIsPlaceholder}
+									>
+										{textFlip.fromText}
+									</span>
+									<span
+										class="cmd-flip-item is-in"
+										class:is-placeholder={textFlip.toIsPlaceholder}
+									>
+										{textFlip.toText}
+									</span>
+								</div>
+							{/key}
+						{:else if animatePlaceholder && isEmpty && placeholder}
 							<div class="cmd-placeholder-layer" aria-hidden="true">
 								{#key placeholder}
 									<span
 										class="cmd-placeholder-text"
-										in:blurSwap={{ delay: 90, duration: 185, mode: 'in' }}
-										out:blurSwap={{ duration: 95, mode: 'out' }}
+										in:verticalFlip={{ delay: 40, duration: 280, mode: 'in' }}
+										out:verticalFlip={{ duration: 200, mode: 'out' }}
 									>
 										{placeholder}
 									</span>
@@ -737,20 +936,24 @@
 					aria-expanded={false}
 					aria-label={ariaLabel}
 					onclick={(e) => openWith(e.isTrusted, true)}
-					in:blurSwap={{ delay: 60, duration: 180, mode: 'in' }}
-					out:blurSwap={{ duration: 130, mode: 'out' }}
+					in:stageSwap={{ delay: 60, duration: 180, mode: 'in' }}
+					out:stageSwap={{ duration: 130, mode: 'out' }}
 				>
 					<span class="cmd-search-icon" aria-hidden="true">
 						<SearchIcon bind:this={closedIconRef} size={15} />
 					</span>
 
-					<span class="cmd-btn-label-row">
+					<span
+						class="cmd-btn-label-row"
+						in:stageTextFlip|global={{ delay: 40, duration: 280, mode: 'in' }}
+						out:stageTextFlip|global={{ duration: 200, mode: 'out' }}
+					>
 						<span class="cmd-prefix-slot" style:width="{currentPrefixWidth}px">
 							{#key labelParts.prefix}
 								<span
 									class="cmd-btn-label"
-									in:blurSwap={{ delay: 90, duration: 185, mode: 'in' }}
-									out:blurSwap={{ duration: 95, mode: 'out' }}
+									in:verticalFlip={{ delay: 40, duration: 280, mode: 'in' }}
+									out:verticalFlip={{ duration: 200, mode: 'out' }}
 								>
 									{labelParts.prefix}
 								</span>
@@ -964,28 +1167,82 @@
 		outline: none;
 	}
 
+	.cmd-input.is-flipping {
+		color: transparent;
+		caret-color: transparent;
+	}
+
 	.cmd-input::placeholder {
 		color: rgba(255, 255, 255, 0.35);
 	}
 
-	.cmd-placeholder-layer {
+	.cmd-placeholder-layer,
+	.cmd-flip-layer {
 		position: absolute;
 		inset: 0;
 		display: grid;
 		align-items: center;
 		pointer-events: none;
 		overflow: hidden;
+		perspective: 320px;
 	}
 
-	.cmd-placeholder-text {
+	.cmd-placeholder-text,
+	.cmd-flip-item {
 		grid-area: 1 / 1;
 		font-size: 0.875rem;
-		font-weight: 400;
-		color: rgba(255, 255, 255, 0.35);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		user-select: none;
+		backface-visibility: hidden;
+		transform-origin: center center;
+		will-change: transform, opacity;
+	}
+
+	.cmd-placeholder-text {
+		font-weight: 400;
+		color: rgba(255, 255, 255, 0.35);
+	}
+
+	.cmd-flip-item {
+		font-weight: 500;
+		color: var(--white);
+	}
+
+	.cmd-flip-item.is-placeholder {
+		font-weight: 400;
+		color: rgba(255, 255, 255, 0.35);
+	}
+
+	.cmd-flip-item.is-out {
+		animation: cmd-vflip-out 210ms cubic-bezier(0.32, 0, 0.67, 0) forwards;
+	}
+
+	.cmd-flip-item.is-in {
+		animation: cmd-vflip-in 290ms cubic-bezier(0.22, 1, 0.36, 1) 35ms both;
+	}
+
+	@keyframes cmd-vflip-out {
+		from {
+			opacity: 1;
+			transform: translate3d(0, 0%, 0) rotateX(0deg);
+		}
+		to {
+			opacity: 0;
+			transform: translate3d(0, -52%, 0) rotateX(76deg);
+		}
+	}
+
+	@keyframes cmd-vflip-in {
+		from {
+			opacity: 0;
+			transform: translate3d(0, 52%, 0) rotateX(-76deg);
+		}
+		to {
+			opacity: 1;
+			transform: translate3d(0, 0%, 0) rotateX(0deg);
+		}
 	}
 
 	.cmd-clear-btn {

@@ -223,14 +223,15 @@
 		border-bottom-color: transparent;
 		transition:
 			background-color 0.55s ease,
+			-webkit-backdrop-filter 0.55s ease,
 			backdrop-filter 0.55s ease,
 			border-bottom-color 0.24s ease;
 	}
 
 	.mb-welcome-hero.is-docked {
 		background: var(--glass-bg);
-		backdrop-filter: var(--glass-filter);
 		-webkit-backdrop-filter: var(--glass-filter);
+		backdrop-filter: var(--glass-filter);
 	}
 
 	.mb-welcome-hero.is-docked.is-scrolled {
