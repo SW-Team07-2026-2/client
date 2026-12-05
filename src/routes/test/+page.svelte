@@ -7,6 +7,7 @@
 	import BookingMainStep from '#lib/dedicated/booking/design/BookingMainStep.svelte';
 	import type { BookingConcertMeta, QueueStatusDto } from '#lib/dedicated/booking/logic/types';
 	import PaymentResultView from '#lib/dedicated/pay/design/PaymentResultView.svelte';
+	import type { PaymentReceiptRow } from '#lib/dedicated/pay/logic/paymentResultPage.svelte';
 	import type { PaymentConfirmStatus, PaymentView } from '#lib/dedicated/pay/logic/types';
 	import type { AlbumCardGroup } from '#lib/layout/4_category/4-3_album/logic/albumCategory.svelte';
 	import PcAlbumItem from '#lib/layout/4_category/4-3_album/design/PcAlbumItem.svelte';
@@ -478,6 +479,20 @@
 		requestedAt: '2026-11-30T13:15:00',
 		completedAt: '2026-11-30T13:15:04'
 	};
+	const MOCK_PAYMENT_RECEIPT_ROWS: readonly PaymentReceiptRow[] = [
+		{ label: '주문 번호', value: 'INDIG-20261130-0015', mono: true },
+		{ label: '공연명', value: '2026 INDIG 단독 콘서트 〈밤의 파동〉' },
+		{ label: '공연 일시', value: '2026.12.20 (일) 18:00' },
+		{ label: '공연장', value: '예스24 라이브홀 (서울 광진구)' },
+		{ label: '선택 좌석', value: '1층 VIP A구역 3열 12번, 13번 (2매)' },
+		{ label: '예매자', value: '김인디' },
+		{ label: '수령 방법', value: '모바일 QR 티켓 (입장 2시간 전 활성화)' },
+		{ label: '티켓 금액', value: '260,000원' },
+		{ label: '예매 수수료', value: '4,000원' },
+		{ label: '결제 수단', value: '현대카드 (일시불)' },
+		{ label: '결제 일시', value: '2026-11-30 13:15' },
+		{ label: '결제 상태', value: '승인 완료' }
+	];
 
 	  let sent = $state(false);
   let button = $state<HTMLButtonElement>();
@@ -896,6 +911,7 @@
 				orderName="2026 INDIG 단독 콘서트 · VIP석 2매"
 				amount={264000}
 				orderRef="INDIG-20261130-0015"
+				receiptRows={MOCK_PAYMENT_RECEIPT_ROWS}
 				errorCode={previewPaymentStatus === 'failed' ? 'PAY_PROCESS_CANCELED' : null}
 				errorMessage={previewPaymentStatus === 'failed'
 					? '사용자에 의해 결제가 취소되었거나 승인에 실패했습니다.'

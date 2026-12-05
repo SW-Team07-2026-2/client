@@ -92,10 +92,10 @@
 
 		const startTimer = setTimeout(() => {
 			entryIconPulse = true;
-		}, 160);
+		}, 500);
 		const endTimer = setTimeout(() => {
 			entryIconPulse = false;
-		}, 920);
+		}, 1260);
 		return () => {
 			clearTimeout(startTimer);
 			clearTimeout(endTimer);

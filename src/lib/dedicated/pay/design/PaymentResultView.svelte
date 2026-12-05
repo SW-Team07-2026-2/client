@@ -197,7 +197,7 @@
 									{/if}
 								</div>
 
-								<div class="result-middle">
+								<div class="result-middle is-receipt">
 									<dl class="receipt-list">
 										{#each resolvedReceiptRows as row (row.label)}
 											<div class="receipt-row">
@@ -374,7 +374,8 @@
 
 	.wave-face {
 		width: 100%;
-		min-height: 570px;
+		height: min(640px, calc(100dvh - var(--pc-header-height, 70px) - 7rem));
+		min-height: 520px;
 		padding: 2.25rem 1.75rem;
 		background: var(--surface-dim);
 		display: flex;
@@ -383,11 +384,13 @@
 		justify-content: flex-start;
 		text-align: center;
 		box-sizing: border-box;
+		overflow: hidden;
 	}
 
 	.wave-face.is-fullscreen {
 		height: 100%;
 		min-height: 100%;
+		overflow: visible;
 		background: var(--bg);
 		padding: calc(var(--mb-detail-top-offset, 60px) + 3.25rem + env(safe-area-inset-top, 0px))
 			var(--content-padding-x-mobile) calc(2rem + env(safe-area-inset-bottom, 0px));
@@ -395,6 +398,7 @@
 
 	.wave-face-inner {
 		flex: 1;
+		min-height: 0;
 		width: 100%;
 		max-width: 400px;
 		padding-top: calc(64px + 1.25rem);
@@ -436,18 +440,66 @@
 
 	.result-middle {
 		flex: 1;
+		min-height: 0;
 		width: 100%;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
 		padding: 1rem 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+
+	.result-middle > :global(:first-child) {
+		margin-top: auto;
+	}
+
+	.result-middle > :global(:last-child) {
+		margin-bottom: auto;
+	}
+
+	.result-middle::-webkit-scrollbar {
+		width: 6px;
+	}
+
+	.result-middle::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	.result-middle::-webkit-scrollbar-thumb {
+		background: var(--line);
+		border-radius: 999px;
+	}
+
+	.result-middle.is-receipt {
+		overflow: hidden;
+		justify-content: center;
+	}
+
+	.result-middle.is-receipt > :global(:first-child),
+	.result-middle.is-receipt > :global(:last-child) {
+		margin-top: 0;
+		margin-bottom: 0;
 	}
 
 	.wave-face.is-fullscreen .result-middle {
 		flex: 0 0 auto;
+		overflow-y: visible;
 		justify-content: flex-start;
 		padding: 1.5rem 0 1rem;
+	}
+
+	.wave-face.is-fullscreen .result-middle > :global(:first-child),
+	.wave-face.is-fullscreen .result-middle > :global(:last-child) {
+		margin-top: 0;
+		margin-bottom: 0;
+	}
+
+	.wave-face.is-fullscreen .receipt-list {
+		max-height: none;
+		overflow-y: visible;
 	}
 
 	.result-bottom {
@@ -632,14 +684,33 @@
 
 	.receipt-list {
 		width: 100%;
+		max-height: 100%;
 		margin: 0;
 		padding: 1.1rem 0;
+		box-sizing: border-box;
 		border-top: var(--thin-border);
 		border-bottom: var(--thin-border);
 		display: flex;
 		flex-direction: column;
 		gap: 0.72rem;
 		text-align: left;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+
+	.receipt-list::-webkit-scrollbar {
+		width: 6px;
+	}
+
+	.receipt-list::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	.receipt-list::-webkit-scrollbar-thumb {
+		background: var(--line);
+		border-radius: 999px;
 	}
 
 	.receipt-row {
