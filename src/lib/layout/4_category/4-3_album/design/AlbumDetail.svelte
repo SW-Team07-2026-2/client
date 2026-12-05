@@ -54,6 +54,7 @@
 		backLabel?: string;
 		onClose: () => void;
 		onGoToArtist: () => void;
+		onPrefetchArtist?: () => void;
 		onSelectEdition: (editionId: number) => void;
 		onSelectOption: (optionId: number) => void;
 		onStepQty: (delta: number) => void;
@@ -63,6 +64,7 @@
 		onShareLink: () => void;
 		onDismissFlipHint?: () => void;
 		onSelectSimilarAlbum?: (payload: AlbumSelectPayload) => void;
+		onPrefetchSimilarAlbum?: (group: AlbumCardGroup) => void;
 	}
 
 	let {
@@ -99,6 +101,7 @@
 		backLabel = '목록으로',
 		onClose,
 		onGoToArtist,
+		onPrefetchArtist,
 		onSelectEdition,
 		onSelectOption,
 		onStepQty,
@@ -107,7 +110,8 @@
 		onToggleCollection,
 		onShareLink,
 		onDismissFlipHint,
-		onSelectSimilarAlbum
+		onSelectSimilarAlbum,
+		onPrefetchSimilarAlbum
 	}: Props = $props();
 
 	let extractedWaveColor = $state('');
@@ -227,6 +231,7 @@
 	onBack={onClose}
 	onShare={onShareLink}
 	{onGoToArtist}
+	{onPrefetchArtist}
 >
 	{#snippet skeleton()}
 		<AlbumDetailSkeleton />
@@ -334,6 +339,7 @@
 				{mobile}
 				items={similarAlbums}
 				onSelectAlbum={onSelectSimilarAlbum}
+				onPrefetchAlbum={onPrefetchSimilarAlbum}
 			/>
 		{/if}
 	{/snippet}
@@ -347,6 +353,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+		content-visibility: auto;
+		contain-intrinsic-size: auto 180px;
 	}
 
 	.album-intro-text {
@@ -363,6 +371,8 @@
 		margin-top: 3.25rem;
 		padding-top: 2rem;
 		border-top: var(--thin-border);
+		content-visibility: auto;
+		contain-intrinsic-size: auto 420px;
 	}
 
 	.section-head {

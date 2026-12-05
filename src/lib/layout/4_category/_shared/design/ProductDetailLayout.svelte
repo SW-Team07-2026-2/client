@@ -51,6 +51,7 @@
 		onBack: () => void;
 		onShare?: () => void;
 		onGoToArtist?: () => void;
+		onPrefetchArtist?: () => void;
 		/** 좌측 대표 이미지/미디어 영역 */
 		visual: Snippet;
 		/** 기본 단일 아티스트 링크 대신 커스텀 아티스트 영역(예: 공연 멀티 라인업 칩) */
@@ -80,6 +81,7 @@
 		onBack,
 		onShare,
 		onGoToArtist,
+		onPrefetchArtist,
 		visual,
 		artistSlot,
 		purchase,
@@ -121,7 +123,15 @@
 						{@render artistSlot()}
 					{:else if artistName}
 						{#if artistId !== null && onGoToArtist}
-							<button type="button" class="artist-link-btn" onclick={onGoToArtist}>
+							<button
+								type="button"
+								class="artist-link-btn"
+								onpointerenter={(e) => {
+									if (e.pointerType === 'mouse') onPrefetchArtist?.();
+								}}
+								onpointerdown={() => onPrefetchArtist?.()}
+								onclick={onGoToArtist}
+							>
 								<span>{artistName}</span>
 								<ChevronRightIcon size={15} />
 							</button>

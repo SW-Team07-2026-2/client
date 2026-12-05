@@ -167,8 +167,8 @@
 
 		const fillLeft = clamp(xa, 0, w);
 		const fillRight = clamp(xb, fillLeft, w);
-		fillEl.style.transform = `translate3d(${fillLeft.toFixed(2)}px, 0, 0)`;
-		fillEl.style.width = `${Math.max(0, fillRight - fillLeft).toFixed(2)}px`;
+		const fillScale = Math.max(0, fillRight - fillLeft) / w;
+		fillEl.style.transform = `translate3d(${fillLeft.toFixed(2)}px, 0, 0) scaleX(${fillScale.toFixed(5)})`;
 
 		const need = (tipAWidth + tipBWidth) * 0.5 + 10;
 		mergeSpring.t = xb - xa < need ? 1 : 0;
@@ -392,9 +392,11 @@
 		position: absolute;
 		left: 0;
 		top: 0;
+		width: 100%;
 		height: 4px;
 		border-radius: 999px;
 		background: var(--white-2);
+		transform-origin: 0 50%;
 	}
 
 	.range-thumb {

@@ -46,6 +46,11 @@ export class MbNavScrubController {
 	private maxX = 0;
 	private dragActivated = false;
 	private suppressClickUntil = 0;
+	private cachedTrackLeft = 0;
+	private cachedButtonCenters: number[] = [];
+	private moveRaf = 0;
+	private pendingMoveX = 0;
+	private pendingMoveY = 0;
 
 	constructor(initialValue: string, callbacks: MbNavScrubCallbacks) {
 		this.activeValue = initialValue;
@@ -203,12 +208,36 @@ export class MbNavScrubController {
 
 		this.minX = firstBtn.offsetLeft;
 		this.maxX = Math.max(this.minX, lastBtn.offsetLeft + lastBtn.offsetWidth - this.indicator.width);
+		this.cachedTrackLeft = rect.left;
+		this.cachedButtonCenters = items.map((_, i) => {
+			const b = this.buttonEls[i];
+			return b ? b.offsetLeft + b.offsetWidth / 2 : -1;
+		});
 		this.dragMode = mode;
 		this.startX = clientX;
 		this.startY = clientY;
 		this.grabOffsetX = relX - this.indicator.x;
 		this.dragActivated = false;
 		return true;
+	}
+
+	private applyDragMove(clientX: number): void {
+		const nextX = Math.max(
+			this.minX,
+			Math.min(this.maxX, clientX - this.cachedTrackLeft - this.grabOffsetX)
+		);
+
+		this.indicator = {
+			...this.indicator,
+			x: nextX
+		};
+
+		const nextValue = this.resolveClosestValue(nextX + this.indicator.width / 2);
+		if (nextValue && nextValue !== this.activeValue) {
+			this.activeValue = nextValue;
+			this.callbacks.onSelect(nextValue);
+			this.triggerHaptic();
+		}
 	}
 
 	private handleMove(clientX: number, clientY: number): boolean {
@@ -229,25 +258,27 @@ export class MbNavScrubController {
 			this.isDragging = true;
 		}
 
-		const rect = this.trackEl.getBoundingClientRect();
-		const nextX = Math.max(this.minX, Math.min(this.maxX, clientX - rect.left - this.grabOffsetX));
-
-		this.indicator = {
-			...this.indicator,
-			x: nextX
-		};
-
-		const nextValue = this.resolveClosestValue(nextX + this.indicator.width / 2);
-		if (nextValue && nextValue !== this.activeValue) {
-			this.activeValue = nextValue;
-			this.callbacks.onSelect(nextValue);
-			this.triggerHaptic();
+		this.pendingMoveX = clientX;
+		this.pendingMoveY = clientY;
+		if (!this.moveRaf) {
+			this.moveRaf = requestAnimationFrame(() => {
+				this.moveRaf = 0;
+				if (!this.dragActivated) return;
+				this.applyDragMove(this.pendingMoveX);
+			});
 		}
 
 		return true;
 	}
 
 	private endPress(): void {
+		if (this.moveRaf) {
+			cancelAnimationFrame(this.moveRaf);
+			this.moveRaf = 0;
+			if (this.dragActivated) {
+				this.applyDragMove(this.pendingMoveX);
+			}
+		}
 		const wasDragging = this.dragActivated;
 		this.dragMode = null;
 		this.activeTouchId = null;
@@ -266,10 +297,9 @@ export class MbNavScrubController {
 		let bestDist = Infinity;
 
 		for (let i = 0; i < items.length; i++) {
-			const btn = this.buttonEls[i];
 			const item = items[i];
-			if (!btn || !item) continue;
-			const btnCenter = btn.offsetLeft + btn.offsetWidth / 2;
+			const btnCenter = this.cachedButtonCenters[i];
+			if (!item || btnCenter === undefined || btnCenter < 0) continue;
 			const dist = Math.abs(centerX - btnCenter);
 			if (dist < bestDist) {
 				bestDist = dist;

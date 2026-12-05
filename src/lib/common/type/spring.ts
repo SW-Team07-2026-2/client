@@ -19,11 +19,40 @@ export function stepSpring(s: SpringState, dt: number): void {
 	s.x += s.v * dt;
 }
 
-/** OS 모션 감소 설정 여부 조회 */
+let reducedMotionMql: MediaQueryList | null = null;
+let reducedMotionCached = false;
+const reducedMotionListeners = new Set<(reduced: boolean) => void>();
+
+function ensureReducedMotionWatcher(): void {
+	if (reducedMotionMql || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+		return;
+	}
+	reducedMotionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+	reducedMotionCached = reducedMotionMql.matches;
+	const onChange = (e: MediaQueryListEvent) => {
+		reducedMotionCached = e.matches;
+		for (const listener of reducedMotionListeners) {
+			listener(reducedMotionCached);
+		}
+	};
+	reducedMotionMql.addEventListener('change', onChange);
+}
+
+/** OS 모션 감소 설정 여부 조회 (단일 MediaQueryList 캐시 기반 O(1) 조회) */
 export function prefersReducedMotion(): boolean {
-	return (
-		typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-	);
+	if (typeof window === 'undefined') return false;
+	ensureReducedMotionWatcher();
+	return reducedMotionCached;
+}
+
+/** OS 모션 감소 설정 변경 구독 (중복 matchMedia 리스너 방지) */
+export function subscribeReducedMotion(cb: (reduced: boolean) => void): () => void {
+	if (typeof window === 'undefined') return () => {};
+	ensureReducedMotionWatcher();
+	reducedMotionListeners.add(cb);
+	return () => {
+		reducedMotionListeners.delete(cb);
+	};
 }
 
 /**

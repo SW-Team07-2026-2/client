@@ -8,6 +8,7 @@ export interface RootSplashContext {
 	readonly initialSplash: boolean;
 	readonly active: boolean;
 	readonly revealed: boolean;
+	readonly backdropOpaque: boolean;
 	setTargetEl: (el: Element | undefined, variant?: SplashTargetVariant) => void;
 	clearTargetEl: (el: Element | undefined) => void;
 }

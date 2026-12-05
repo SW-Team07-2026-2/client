@@ -355,32 +355,38 @@
 		if (menuEl) {
 			const h = Math.max(0, H.x);
 			const o = clamp(O.x, 0, 1);
+			const isMenuVisible = h >= 1;
 			menuEl.style.height = `${h.toFixed(2)}px`;
 			menuEl.style.opacity = o.toFixed(3);
-			menuEl.style.visibility = h < 1 ? 'hidden' : 'visible';
+			menuEl.style.visibility = isMenuVisible ? 'visible' : 'hidden';
 			menuEl.style.pointerEvents = open ? 'auto' : 'none';
-			menuEl.style.transform = `scaleX(${(0.92 + 0.08 * clamp(H.x / mh, 0, 1.05)).toFixed(4)})`;
+			menuEl.classList.toggle('is-visible', isMenuVisible);
+			if (isMenuVisible) {
+				menuEl.style.transform = `scaleX(${(0.92 + 0.08 * clamp(H.x / mh, 0, 1.05)).toFixed(4)})`;
+			}
 
-			if (hlEl) {
+			if (hlEl && isMenuVisible) {
 				hlEl.style.opacity = (clamp(HO.x, 0, 1) * o).toFixed(3);
 				const ht = clamp(Math.min(HT.x, HB.x - 16), PAD, Math.max(PAD, mh - PAD - 16));
 				const hb = clamp(HB.x, ht + 16, Math.max(ht + 16, mh - PAD));
 				hlEl.style.height = `${(hb - ht).toFixed(2)}px`;
 				hlEl.style.transform = `translate3d(0, ${ht.toFixed(2)}px, 0)`;
 			}
-		}
 
-		for (let i = 0; i < rowMotions.length; i++) {
-			const rm = rowMotions[i];
-			const el = optEls[i];
-			const tick = tickEls[i];
-			if (el) {
-				const s = clamp(rm.s.x, 0, 1);
-				el.style.opacity = s.toFixed(3);
-				el.style.transform = `translate3d(0, ${((1 - rm.s.x) * 14 * rowSlideDir).toFixed(2)}px, 0)`;
-			}
-			if (tick) {
-				tick.style.strokeDashoffset = (22 * (1 - clamp(rm.k.x, 0, 1))).toFixed(2);
+			if (isMenuVisible) {
+				for (let i = 0; i < rowMotions.length; i++) {
+					const rm = rowMotions[i];
+					const el = optEls[i];
+					const tick = tickEls[i];
+					if (el) {
+						const s = clamp(rm.s.x, 0, 1);
+						el.style.opacity = s.toFixed(3);
+						el.style.transform = `translate3d(0, ${((1 - rm.s.x) * 14 * rowSlideDir).toFixed(2)}px, 0)`;
+					}
+					if (tick) {
+						tick.style.strokeDashoffset = (22 * (1 - clamp(rm.k.x, 0, 1))).toFixed(2);
+					}
+				}
 			}
 		}
 
@@ -459,18 +465,24 @@
 			reduceMotion = e.matches;
 		};
 		mq.addEventListener('change', onReduceChange);
-
-		const onOutsideDown = (e: PointerEvent) => {
-			if (!open || !rootEl) return;
-			if (!e.composedPath().includes(rootEl)) {
-				setOpen(false);
-			}
-		};
-		window.addEventListener('pointerdown', onOutsideDown);
 		renderFrame();
 
 		return () => {
 			mq.removeEventListener('change', onReduceChange);
+		};
+	});
+
+	// 열려 있을 때만 전역 pointerdown 리스너 부착 (닫혀 있을 때 불필요한 전역 이벤트 제거)
+	$effect(() => {
+		if (!open || typeof window === 'undefined') return;
+		const onOutsideDown = (e: PointerEvent) => {
+			if (!rootEl) return;
+			if (!e.composedPath().includes(rootEl)) {
+				setOpen(false);
+			}
+		};
+		window.addEventListener('pointerdown', onOutsideDown, { passive: true });
+		return () => {
 			window.removeEventListener('pointerdown', onOutsideDown);
 		};
 	});
@@ -750,7 +762,6 @@
 		width: 18px;
 		height: 18px;
 		color: var(--muted);
-		will-change: transform;
 	}
 
 	.dd-menu {
@@ -764,13 +775,15 @@
 		border: none;
 		overflow: hidden;
 		background: color-mix(in srgb, var(--surface) 94%, var(--bg));
-		-webkit-backdrop-filter: blur(20px);
-		backdrop-filter: blur(20px);
 		box-shadow: 0 18px 40px rgba(0, 0, 0, 0.52);
 		transform-origin: 50% 0;
 		visibility: hidden;
 		box-sizing: border-box;
-		will-change: transform, height, opacity;
+	}
+
+	.dd-menu:global(.is-visible) {
+		-webkit-backdrop-filter: blur(20px);
+		backdrop-filter: blur(20px);
 	}
 
 	.dd-hl {
@@ -782,7 +795,6 @@
 		background: color-mix(in srgb, var(--white) 9%, transparent);
 		opacity: 0;
 		pointer-events: none;
-		will-change: transform, height;
 	}
 
 	.dd-opt {

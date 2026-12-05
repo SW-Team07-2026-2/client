@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { getMainSectionContext } from '../2_main_section/logic/context';
 	import type { MainSectionDescriptor } from '../2_main_section/logic/sectionRegistry';
 	import { CategoryDetailView, CategoryView } from '../4_category';
@@ -37,11 +37,25 @@
 	// 상세 틀(Shell)만 유휴 시간에 미리 DOM 생성해두고, 실제 데이터는 아이템 클릭(id 주입) 시점에만 조회
 	let detailShellReady = $state(false);
 
-	onMount(() => {
-		const timer = setTimeout(() => {
+	$effect(() => {
+		if (detailShellReady || !active) return;
+		let idleId = 0;
+		const ready = () => {
 			detailShellReady = true;
+		};
+		const timer = setTimeout(() => {
+			if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+				idleId = window.requestIdleCallback(ready, { timeout: 600 });
+			} else {
+				ready();
+			}
 		}, 250);
-		return () => clearTimeout(timer);
+		return () => {
+			clearTimeout(timer);
+			if (idleId && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+				window.cancelIdleCallback(idleId);
+			}
+		};
 	});
 
 	$effect.pre(() => {
@@ -119,7 +133,6 @@
 
 	.pc-content-list-area {
 		width: 100%;
-		will-change: opacity;
 	}
 
 	.pc-content-list-area.has-pinned-control {

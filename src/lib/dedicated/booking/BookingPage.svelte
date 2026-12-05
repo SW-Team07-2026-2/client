@@ -31,12 +31,60 @@
 
 	$effect(() => {
 		if (ctrl.phase === 'seats') {
-			void tick().then(() => {
-				if (ctrl.phase === 'seats' && !ctrl.isWidgetReady && !ctrl.isMountingWidget) {
-					void ctrl.preloadTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR);
+			if (ctrl.isLoadingSeats || ctrl.isWidgetReady || ctrl.isMountingWidget) return;
+			const hasPickedSeat = ctrl.selectedSeats.length > 0;
+			let cancelled = false;
+			let timer: ReturnType<typeof setTimeout> | null = null;
+			let idleHandle: number | null = null;
+
+			const triggerPreload = () => {
+				if (cancelled) return;
+				void tick().then(() => {
+					if (!cancelled && ctrl.phase === 'seats' && !ctrl.isWidgetReady && !ctrl.isMountingWidget) {
+						void ctrl.preloadTossWidgets(TOSS_METHODS_SELECTOR, TOSS_AGREEMENT_SELECTOR);
+					}
+				});
+			};
+
+			if (hasPickedSeat) {
+				// 첫 좌석 선택 시 즉시 백그라운드 위젯 프리로드 시작
+				triggerPreload();
+			} else {
+				// 좌석 맵 첫 페인트·인터랙션을 방해하지 않도록 유휴 시점에 위젯 프리로드
+				timer = setTimeout(() => {
+					timer = null;
+					if (cancelled) return;
+					if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+						idleHandle = (
+							window as Window & {
+								requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+							}
+						).requestIdleCallback(
+							() => {
+								idleHandle = null;
+								triggerPreload();
+							},
+							{ timeout: 1500 }
+						);
+					} else {
+						triggerPreload();
+					}
+				}, 700);
+			}
+
+			return () => {
+				cancelled = true;
+				if (timer !== null) clearTimeout(timer);
+				if (
+					idleHandle !== null &&
+					typeof window !== 'undefined' &&
+					'cancelIdleCallback' in window
+				) {
+					(window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(
+						idleHandle
+					);
 				}
-			});
-			return;
+			};
 		}
 		if (ctrl.phase === 'payment' && ctrl.pendingBooking) {
 			void tick().then(() => {

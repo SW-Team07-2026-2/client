@@ -16,6 +16,7 @@ import {
 } from '#lib/common/catalog/albums';
 import {
 	mapArtistItem,
+	resolveArtistImageUrl,
 	type ArtistAlbumSummary,
 	type ArtistItemDto,
 	type CatalogArtist
@@ -29,6 +30,7 @@ import {
 import { mapGoodsItem, type CatalogGoods, type GoodsItemDto } from '#lib/common/catalog/goods';
 import { navigateDetailToDetail } from '#lib/common/logic/detailNavigation';
 import { buildCategoryListUrl } from '#lib/layout/3_content_section/logic/contentSection.svelte';
+import { prefetchDetailApi, prefetchDetailImage } from './detailPrefetch';
 import type { ArtistSelectPayload } from '../../4-1_artist/logic/artistCategory.svelte';
 import { artistDetailState } from '../../4-1_artist/logic/artistDetailState.svelte';
 import type { ConcertSelectPayload } from '../../4-2_concert/logic/concertCategory.svelte';
@@ -176,26 +178,81 @@ export async function buildAlbumCardGroups(
 
 export const RELATED_RAIL_LIMIT = 10;
 
+interface RelatedCacheEntry<T> {
+	data: T;
+	timestamp: number;
+}
+
+const RELATED_CACHE_TTL_MS = 180_000;
+const RELATED_CACHE_MAX = 60;
+const relatedCache = new Map<string, RelatedCacheEntry<unknown>>();
+const relatedInFlight = new Map<string, Promise<unknown>>();
+
+function getCachedRelated<T>(key: string): T | null {
+	const entry = relatedCache.get(key);
+	if (!entry) return null;
+	if (Date.now() - entry.timestamp > RELATED_CACHE_TTL_MS) {
+		relatedCache.delete(key);
+		return null;
+	}
+	relatedCache.delete(key);
+	relatedCache.set(key, entry);
+	return entry.data as T;
+}
+
+function setCachedRelated<T>(key: string, data: T): void {
+	relatedCache.delete(key);
+	relatedCache.set(key, { data, timestamp: Date.now() });
+	while (relatedCache.size > RELATED_CACHE_MAX) {
+		const oldest = relatedCache.keys().next().value;
+		if (!oldest) break;
+		relatedCache.delete(oldest);
+	}
+}
+
+function runCachedRelated<T>(key: string, loader: () => Promise<T>): Promise<T> {
+	const cached = getCachedRelated<T>(key);
+	if (cached !== null) return Promise.resolve(cached);
+
+	const flight = relatedInFlight.get(key);
+	if (flight) return flight as Promise<T>;
+
+	const promise = loader()
+		.then((res) => {
+			setCachedRelated(key, res);
+			return res;
+		})
+		.finally(() => {
+			if (relatedInFlight.get(key) === promise) {
+				relatedInFlight.delete(key);
+			}
+		});
+	relatedInFlight.set(key, promise);
+	return promise;
+}
+
 export async function fetchArtistConcerts(
 	artistId: number,
 	size = RELATED_RAIL_LIMIT
 ): Promise<RelatedRailResult<CatalogConcert>> {
-	try {
-		const res = await api<PageItemsResponse<ConcertSummaryDto>>(
-			`${CONCERT_API.list}?artistId=${artistId}&size=${size + 1}`
-		);
-		const items = Array.isArray(res?.items) ? res.items : [];
-		const owned = items
-			.filter((c) => !c.artists?.length || c.artists.some((a) => a.id === artistId))
-			.map(mapConcertSummary);
-		return {
-			items: owned.slice(0, size),
-			hasMore: owned.length > size || Boolean(res?.hasNext)
-		};
-	} catch (err) {
-		console.error(`Failed to fetch concerts for artist #${artistId}:`, err);
-		return { items: [], hasMore: false };
-	}
+	return runCachedRelated(`artist-concerts:${artistId}:${size}`, async () => {
+		try {
+			const res = await api<PageItemsResponse<ConcertSummaryDto>>(
+				`${CONCERT_API.list}?artistId=${artistId}&size=${size + 1}`
+			);
+			const items = Array.isArray(res?.items) ? res.items : [];
+			const owned = items
+				.filter((c) => !c.artists?.length || c.artists.some((a) => a.id === artistId))
+				.map(mapConcertSummary);
+			return {
+				items: owned.slice(0, size),
+				hasMore: owned.length > size || Boolean(res?.hasNext)
+			};
+		} catch (err) {
+			console.error(`Failed to fetch concerts for artist #${artistId}:`, err);
+			return { items: [], hasMore: false };
+		}
+	});
 }
 
 /**
@@ -258,27 +315,29 @@ export async function fetchArtistGoods(
 	fallbackGoods?: readonly CatalogGoods[],
 	size = RELATED_RAIL_LIMIT
 ): Promise<RelatedRailResult<CatalogGoods>> {
-	try {
-		const res = await api<PageItemsResponse<GoodsItemDto>>(
-			`${CATALOG_API.goods}?artistId=${artistId}&size=${size + 1}`
-		);
-		const items = Array.isArray(res?.items) ? res.items : [];
-		const list = items.length > 0 ? items.map(mapGoodsItem) : [...(fallbackGoods ?? [])];
-		const owned = list.filter((g) => g.artistId == null || g.artistId === artistId);
-		return {
-			items: owned.slice(0, size),
-			hasMore: owned.length > size || Boolean(res?.hasNext)
-		};
-	} catch (err) {
-		console.error(`Failed to fetch goods for artist #${artistId}:`, err);
-		const owned = (fallbackGoods ?? []).filter(
-			(g) => g.artistId == null || g.artistId === artistId
-		);
-		return {
-			items: owned.slice(0, size),
-			hasMore: owned.length > size
-		};
-	}
+	return runCachedRelated(`artist-goods:${artistId}:${size}`, async () => {
+		try {
+			const res = await api<PageItemsResponse<GoodsItemDto>>(
+				`${CATALOG_API.goods}?artistId=${artistId}&size=${size + 1}`
+			);
+			const items = Array.isArray(res?.items) ? res.items : [];
+			const list = items.length > 0 ? items.map(mapGoodsItem) : [...(fallbackGoods ?? [])];
+			const owned = list.filter((g) => g.artistId == null || g.artistId === artistId);
+			return {
+				items: owned.slice(0, size),
+				hasMore: owned.length > size || Boolean(res?.hasNext)
+			};
+		} catch (err) {
+			console.error(`Failed to fetch goods for artist #${artistId}:`, err);
+			const owned = (fallbackGoods ?? []).filter(
+				(g) => g.artistId == null || g.artistId === artistId
+			);
+			return {
+				items: owned.slice(0, size),
+				hasMore: owned.length > size
+			};
+		}
+	});
 }
 
 /* ── 2) 추천 아이템 조회 (/api/recommender/similar) ── */
@@ -292,23 +351,26 @@ async function fetchSimilarFromRecommender<T>(
 	itemId: number,
 	size: number
 ): Promise<T[]> {
-	try {
-		const res = await api<PageItemsResponse<SimilarEnvelope<T> | T>>(
-			`${RECOMMENDER_API.similar(targetType, itemId)}?size=${Math.min(30, Math.max(1, size))}`
-		);
-		const raw = Array.isArray(res?.items) ? res.items : [];
-		return raw
-			.map((entry) => {
-				if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
-					return entry.data as T;
-				}
-				return entry as T;
-			})
-			.filter((item): item is T => item !== null && item !== undefined);
-	} catch (err) {
-		console.error(`Failed to fetch similar ${targetType} #${itemId}:`, err);
-		return [];
-	}
+	const safeSize = Math.min(30, Math.max(1, size));
+	return runCachedRelated(`similar:${targetType}:${itemId}:${safeSize}`, async () => {
+		try {
+			const res = await api<PageItemsResponse<SimilarEnvelope<T> | T>>(
+				`${RECOMMENDER_API.similar(targetType, itemId)}?size=${safeSize}`
+			);
+			const raw = Array.isArray(res?.items) ? res.items : [];
+			return raw
+				.map((entry) => {
+					if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
+						return entry.data as T;
+					}
+					return entry as T;
+				})
+				.filter((item): item is T => item !== null && item !== undefined);
+		} catch (err) {
+			console.error(`Failed to fetch similar ${targetType} #${itemId}:`, err);
+			return [];
+		}
+	});
 }
 
 export async function fetchSimilarArtists(
@@ -370,7 +432,36 @@ export async function fetchSimilarGoods(
 		.slice(0, size);
 }
 
-/* ── 3) 상세 내 추천 아이템 클릭 시 캐시 저장 + 추천 클릭 메트릭 + 상세 이동 공용 핸들러 ── */
+/* ── 3) 상세 내 추천 아이템 선제 프리페치 + 클릭 핸들러 ── */
+
+export function prefetchArtistById(artistId: number): void {
+	prefetchDetailApi(CATALOG_API.artist(artistId));
+}
+
+export function prefetchRelatedArtist(artist: CatalogArtist): void {
+	prefetchDetailApi(CATALOG_API.artist(artist.id));
+	prefetchDetailImage(resolveArtistImageUrl(artist));
+}
+
+export function prefetchRelatedConcert(concert: CatalogConcert): void {
+	prefetchDetailApi(`/api/concerts/${concert.id}`);
+	prefetchDetailImage(concert.posterUrl);
+}
+
+export function prefetchRelatedAlbum(group: AlbumCardGroup): void {
+	if (group.mediaItems.length > 0) {
+		prefetchDetailApi(`/api/catalog/products/${group.routeId}`);
+	}
+	if (typeof group.albumId === 'number') {
+		prefetchDetailApi(`/api/catalog/albums/${group.albumId}`);
+	}
+	prefetchDetailImage(group.frontCoverUrl);
+}
+
+export function prefetchRelatedGoods(goods: CatalogGoods): void {
+	prefetchDetailApi(`/api/catalog/products/${goods.id}`);
+	prefetchDetailImage(goods.imageUrl);
+}
 
 export function openRelatedArtist(payload: ArtistSelectPayload): void {
 	track('RECOMMEND_CLICK', 'ARTIST', payload.artist.id, 1, { source: 'similar_rail' });

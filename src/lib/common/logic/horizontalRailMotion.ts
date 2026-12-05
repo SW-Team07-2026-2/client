@@ -48,6 +48,23 @@ export function attachHorizontalRailMotion(
 		let lastCanLeft = false;
 		let lastCanRight = false;
 
+		let cachedTrackEl: HTMLElement =
+			scroller.querySelector<HTMLElement>(':scope > [data-rail-track]') ?? scroller;
+		let cachedViewW = scroller.clientWidth;
+		let cachedMaxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+		let metricsDirty = true;
+
+		interface CachedRailItem {
+			el: HTMLElement;
+			baseLeft: number;
+			width: number;
+			settledFull: boolean;
+			lastOpacity: string;
+			lastTransform: string;
+			lastFilter: string;
+		}
+		let cachedItems: CachedRailItem[] = [];
+
 		// 모바일 터치 각도 판별 & 끝단 러버밴드(탄성) 상태
 		let touchStartX = 0;
 		let touchStartY = 0;
@@ -59,22 +76,100 @@ export function attachHorizontalRailMotion(
 		let overscrollSpringRaf = 0;
 		let overscrollLastTs = 0;
 		let hadOverscrollInTouch = false;
+		let touchMoveBound = false;
 
 		// PC 드래그 스크롤 상태
 		let isMouseDragging = false;
 		let mouseStartX = 0;
 		let mouseStartScrollLeft = 0;
 		let suppressNextClick = false;
+		let mouseDragBound = false;
 
 		function getTrackEl(): HTMLElement {
-			return scroller.querySelector<HTMLElement>(':scope > [data-rail-track]') ?? scroller;
+			return cachedTrackEl;
+		}
+
+		function bindTouchMove() {
+			if (touchMoveBound) return;
+			touchMoveBound = true;
+			scroller.addEventListener('touchmove', handleTouchMove, { passive: false });
+		}
+
+		function unbindTouchMove() {
+			if (!touchMoveBound) return;
+			touchMoveBound = false;
+			scroller.removeEventListener('touchmove', handleTouchMove);
+		}
+
+		function bindMouseDrag() {
+			if (mouseDragBound) return;
+			mouseDragBound = true;
+			window.addEventListener('pointermove', handlePointerMove, { passive: true });
+			window.addEventListener('pointerup', handlePointerUp);
+			window.addEventListener('pointercancel', handlePointerUp);
+		}
+
+		function unbindMouseDrag() {
+			if (!mouseDragBound) return;
+			mouseDragBound = false;
+			window.removeEventListener('pointermove', handlePointerMove);
+			window.removeEventListener('pointerup', handlePointerUp);
+			window.removeEventListener('pointercancel', handlePointerUp);
+		}
+
+		function measureMetrics() {
+			metricsDirty = false;
+			cachedTrackEl = scroller.querySelector<HTMLElement>(':scope > [data-rail-track]') ?? scroller;
+			cachedViewW = scroller.clientWidth;
+			cachedMaxScroll = Math.max(0, scroller.scrollWidth - cachedViewW);
+
+			const nodeList = cachedTrackEl.querySelectorAll<HTMLElement>('[data-rail-item]');
+			if (nodeList.length === 0) {
+				cachedItems = [];
+				return;
+			}
+
+			const padLeft = parseFloat(getComputedStyle(scroller).paddingLeft) || 0;
+			const trackOffsetLeft = cachedTrackEl.offsetLeft;
+			const prevMap = new Map<HTMLElement, CachedRailItem>();
+			for (let i = 0; i < cachedItems.length; i++) {
+				prevMap.set(cachedItems[i].el, cachedItems[i]);
+			}
+
+			const next: CachedRailItem[] = new Array(nodeList.length);
+			for (let i = 0; i < nodeList.length; i++) {
+				const el = nodeList[i];
+				const prev = prevMap.get(el);
+				const relToTrack =
+					el.offsetParent === cachedTrackEl ? el.offsetLeft : el.offsetLeft - trackOffsetLeft;
+				const baseLeft = padLeft + relToTrack;
+				const width = el.offsetWidth;
+				if (prev) {
+					prev.baseLeft = baseLeft;
+					prev.width = width;
+					next[i] = prev;
+				} else {
+					next[i] = {
+						el,
+						baseLeft,
+						width,
+						settledFull: false,
+						lastOpacity: '',
+						lastTransform: '',
+						lastFilter: ''
+					};
+				}
+			}
+			cachedItems = next;
 		}
 
 		function applyOverscrollTransform(px: number) {
 			const track = getTrackEl();
 			if (Math.abs(px) < 0.05) {
 				track.style.transform = '';
+				track.style.willChange = '';
 			} else {
+				track.style.willChange = 'transform';
 				track.style.transform = `translate3d(${px.toFixed(2)}px, 0px, 0)`;
 			}
 		}
@@ -120,14 +215,17 @@ export function attachHorizontalRailMotion(
 		}
 
 		function getMaxScroll(): number {
-			return Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+			if (metricsDirty) {
+				cachedViewW = scroller.clientWidth;
+				cachedMaxScroll = Math.max(0, scroller.scrollWidth - cachedViewW);
+			}
+			return cachedMaxScroll;
 		}
 
-		function emitEdgeState() {
-			const maxScroll = getMaxScroll();
-			const left = scroller.scrollLeft;
-			const canScrollLeft = left > 2;
-			const canScrollRight = maxScroll - left > 2;
+		function emitEdgeState(scrollLeft: number) {
+			const maxScroll = cachedMaxScroll;
+			const canScrollLeft = scrollLeft > 2;
+			const canScrollRight = maxScroll - scrollLeft > 2;
 			if (canScrollLeft !== lastCanLeft || canScrollRight !== lastCanRight) {
 				lastCanLeft = canScrollLeft;
 				lastCanRight = canScrollRight;
@@ -137,49 +235,67 @@ export function attachHorizontalRailMotion(
 
 		function updateItemReveals() {
 			revealRaf = 0;
-			emitEdgeState();
+			if (metricsDirty) {
+				measureMetrics();
+			}
+			const scrollLeft = scroller.scrollLeft;
+			emitEdgeState(scrollLeft);
 
-			const items = scroller.querySelectorAll<HTMLElement>('[data-rail-item]');
-			if (items.length === 0) return;
+			if (cachedItems.length === 0) return;
 
 			if (!animateItems || prefersReducedMotion()) {
-				for (const el of items) {
-					el.style.opacity = '';
-					el.style.transform = '';
-					el.style.filter = '';
+				for (let i = 0; i < cachedItems.length; i++) {
+					const item = cachedItems[i];
+					if (item.lastOpacity !== '' || item.lastTransform !== '' || item.lastFilter !== '') {
+						item.el.style.opacity = '';
+						item.el.style.transform = '';
+						item.el.style.filter = '';
+						item.lastOpacity = '';
+						item.lastTransform = '';
+						item.lastFilter = '';
+						item.settledFull = false;
+					}
 				}
 				return;
 			}
 
-			const scrollerRect = scroller.getBoundingClientRect();
-			const viewW = scrollerRect.width;
+			const viewW = cachedViewW;
 			if (viewW <= 0) return;
 
 			// 가장자리 진입 구간(최대 110px 또는 뷰포트의 18%)에서 부드럽게 등장
 			const edgeZone = Math.min(110, viewW * 0.18);
 
-			for (const el of items) {
-				const rect = el.getBoundingClientRect();
-				const itemW = rect.width;
+			for (let i = 0; i < cachedItems.length; i++) {
+				const item = cachedItems[i];
+				const itemW = item.width;
 				if (itemW <= 0) continue;
 
-				const relLeft = rect.left - scrollerRect.left;
-				const relRight = rect.right - scrollerRect.left;
+				const relLeft = item.baseLeft - scrollLeft;
+				const relRight = relLeft + itemW;
 
 				// 좌/우 가장자리 안쪽으로 얼마나 들어왔는지 (0: 완전히 밖, 1: 충분히 안쪽)
-				const leftEnter = clamp((relRight) / Math.max(edgeZone, itemW * 0.65), 0, 1);
-				const rightEnter = clamp((viewW - relLeft) / Math.max(edgeZone, itemW * 0.65), 0, 1);
+				const denom = Math.max(edgeZone, itemW * 0.65);
+				const leftEnter = clamp(relRight / denom, 0, 1);
+				const rightEnter = clamp((viewW - relLeft) / denom, 0, 1);
 				const rawVis = Math.min(leftEnter, rightEnter);
 				// easeOutCubic
-				const vis = 1 - Math.pow(1 - rawVis, 3);
+				const inv = 1 - rawVis;
+				const vis = 1 - inv * inv * inv;
 
 				if (vis >= 0.995) {
-					el.style.opacity = '1';
-					el.style.transform = 'translate3d(0px, 0px, 0) scale(1)';
-					el.style.filter = 'none';
+					if (!item.settledFull) {
+						item.settledFull = true;
+						item.lastOpacity = '1';
+						item.lastTransform = 'translate3d(0px, 0px, 0) scale(1)';
+						item.lastFilter = 'none';
+						item.el.style.opacity = '1';
+						item.el.style.transform = 'translate3d(0px, 0px, 0) scale(1)';
+						item.el.style.filter = 'none';
+					}
 					continue;
 				}
 
+				item.settledFull = false;
 				// 왼쪽 밖이면 -방향, 오른쪽 밖이면 +방향으로 미세 슬라이드
 				const sideDir = leftEnter < rightEnter ? -1 : 1;
 				const shiftX = (1 - vis) * 14 * sideDir;
@@ -187,13 +303,29 @@ export function attachHorizontalRailMotion(
 				const opacity = 0.22 + 0.78 * vis;
 				const blurPx = (1 - vis) * 2.2;
 
-				el.style.opacity = opacity.toFixed(3);
-				el.style.transform = `translate3d(${shiftX.toFixed(1)}px, 0px, 0) scale(${scale.toFixed(4)})`;
-				el.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : 'none';
+				const nextOpacity = opacity.toFixed(3);
+				const nextTransform = `translate3d(${shiftX.toFixed(1)}px, 0px, 0) scale(${scale.toFixed(4)})`;
+				const nextFilter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : 'none';
+
+				if (item.lastOpacity !== nextOpacity) {
+					item.lastOpacity = nextOpacity;
+					item.el.style.opacity = nextOpacity;
+				}
+				if (item.lastTransform !== nextTransform) {
+					item.lastTransform = nextTransform;
+					item.el.style.transform = nextTransform;
+				}
+				if (item.lastFilter !== nextFilter) {
+					item.lastFilter = nextFilter;
+					item.el.style.filter = nextFilter;
+				}
 			}
 		}
 
-		function scheduleReveal() {
+		function scheduleReveal(invalidateMetrics = false) {
+			if (invalidateMetrics) {
+				metricsDirty = true;
+			}
 			if (revealRaf) return;
 			revealRaf = requestAnimationFrame(updateItemReveals);
 		}
@@ -229,7 +361,7 @@ export function attachHorizontalRailMotion(
 			// 페이지 자체 세로 스크롤 완전 차단
 			e.preventDefault();
 
-			const unitScale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? scroller.clientWidth : 1;
+			const unitScale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? cachedViewW || scroller.clientWidth : 1;
 			const deltaPx = primaryDelta * unitScale * wheelMultiplier;
 
 			if (!wheelRaf) {
@@ -267,6 +399,7 @@ export function attachHorizontalRailMotion(
 			touchAxis = null;
 			overscrollAnchorX = null;
 			hadOverscrollInTouch = false;
+			bindTouchMove();
 		}
 
 		function handleTouchMove(e: TouchEvent) {
@@ -277,8 +410,12 @@ export function attachHorizontalRailMotion(
 			const dy = Math.abs(curY - touchStartY);
 
 			if (touchAxis === null && (dx > 6 || dy > 6)) {
-				// 상하 각도가 우세하면 가로 스와이프 개입 없이 페이지 세로 스크롤에 위임
+				// 상하 각도가 우세하면 가로 스와이프 개입 없이 페이지 세로 스크롤에 즉시 위임
 				touchAxis = dy > dx * 1.15 ? 'y' : 'x';
+				if (touchAxis === 'y') {
+					unbindTouchMove();
+					return;
+				}
 			}
 
 			if (touchAxis !== 'x') {
@@ -337,6 +474,7 @@ export function attachHorizontalRailMotion(
 		}
 
 		function handleTouchEnd() {
+			unbindTouchMove();
 			touchAxis = null;
 			overscrollAnchorX = null;
 			if (hadOverscrollInTouch) {
@@ -366,6 +504,7 @@ export function attachHorizontalRailMotion(
 			suppressNextClick = false;
 			mouseStartX = e.clientX;
 			mouseStartScrollLeft = scroller.scrollLeft;
+			bindMouseDrag();
 		}
 
 		function handlePointerMove(e: PointerEvent) {
@@ -380,6 +519,7 @@ export function attachHorizontalRailMotion(
 		}
 
 		function handlePointerUp() {
+			unbindMouseDrag();
 			if (!isMouseDragging) return;
 			isMouseDragging = false;
 			if (suppressNextClick) {
@@ -407,24 +547,25 @@ export function attachHorizontalRailMotion(
 		scroller.addEventListener('wheel', handleWheel, { passive: false });
 		scroller.addEventListener('scroll', handleScroll, { passive: true });
 		scroller.addEventListener('touchstart', handleTouchStart, { passive: true });
-		scroller.addEventListener('touchmove', handleTouchMove, { passive: false });
 		scroller.addEventListener('touchend', handleTouchEnd, { passive: true });
 		scroller.addEventListener('touchcancel', handleTouchEnd, { passive: true });
 		scroller.addEventListener('pointerdown', handlePointerDown);
-		window.addEventListener('pointermove', handlePointerMove);
-		window.addEventListener('pointerup', handlePointerUp);
-		window.addEventListener('pointercancel', handlePointerUp);
 		scroller.addEventListener('click', handleClickCapture, true);
 
 		const ro =
-			typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => scheduleReveal()) : null;
+			typeof ResizeObserver !== 'undefined'
+				? new ResizeObserver(() => scheduleReveal(true))
+				: null;
 		ro?.observe(scroller);
+		if (cachedTrackEl !== scroller) {
+			ro?.observe(cachedTrackEl);
+		}
 
 		const mo =
 			typeof MutationObserver !== 'undefined'
-				? new MutationObserver(() => scheduleReveal())
+				? new MutationObserver(() => scheduleReveal(true))
 				: null;
-		mo?.observe(getTrackEl(), { childList: true });
+		mo?.observe(cachedTrackEl, { childList: true });
 
 		function scrollBy(deltaPx: number) {
 			const maxScroll = getMaxScroll();
@@ -447,28 +588,26 @@ export function attachHorizontalRailMotion(
 		}
 
 		// 초기 프레임 측정
-		scheduleReveal();
+		scheduleReveal(true);
 
-			return {
-				scrollBy,
-				destroy() {
-					if (wheelRaf) cancelAnimationFrame(wheelRaf);
-					if (revealRaf) cancelAnimationFrame(revealRaf);
-					cancelOverscrollSpring();
-					applyOverscrollTransform(0);
-					scroller.removeEventListener('wheel', handleWheel);
-					scroller.removeEventListener('scroll', handleScroll);
-					scroller.removeEventListener('touchstart', handleTouchStart);
-					scroller.removeEventListener('touchmove', handleTouchMove);
-					scroller.removeEventListener('touchend', handleTouchEnd);
-					scroller.removeEventListener('touchcancel', handleTouchEnd);
-					scroller.removeEventListener('pointerdown', handlePointerDown);
-					window.removeEventListener('pointermove', handlePointerMove);
-					window.removeEventListener('pointerup', handlePointerUp);
-					window.removeEventListener('pointercancel', handlePointerUp);
-					scroller.removeEventListener('click', handleClickCapture, true);
-					ro?.disconnect();
-					mo?.disconnect();
-				}
-			};
+		return {
+			scrollBy,
+			destroy() {
+				if (wheelRaf) cancelAnimationFrame(wheelRaf);
+				if (revealRaf) cancelAnimationFrame(revealRaf);
+				cancelOverscrollSpring();
+				applyOverscrollTransform(0);
+				unbindTouchMove();
+				unbindMouseDrag();
+				scroller.removeEventListener('wheel', handleWheel);
+				scroller.removeEventListener('scroll', handleScroll);
+				scroller.removeEventListener('touchstart', handleTouchStart);
+				scroller.removeEventListener('touchend', handleTouchEnd);
+				scroller.removeEventListener('touchcancel', handleTouchEnd);
+				scroller.removeEventListener('pointerdown', handlePointerDown);
+				scroller.removeEventListener('click', handleClickCapture, true);
+				ro?.disconnect();
+				mo?.disconnect();
+			}
+		};
 		}

@@ -85,6 +85,7 @@
 			onToggleExpand={ctrl.orderCtrl.toggleExpand}
 			onCancelOrder={ctrl.orderCtrl.confirmCancel}
 			onOpenProduct={ctrl.orderCtrl.openProduct}
+			onPrefetchProduct={ctrl.orderCtrl.prefetchProduct}
 			onLoadMore={() => void ctrl.orderCtrl.loadMore()}
 			onRetry={() => void ctrl.orderCtrl.load(true)}
 			onBrowseStore={ctrl.orderCtrl.browseStore}
@@ -111,6 +112,7 @@
 			onOpenEntryQr={ctrl.ticketCtrl.openEntryQr}
 			onCancelBooking={ctrl.ticketCtrl.confirmCancel}
 			onOpenConcert={ctrl.ticketCtrl.openConcert}
+			onPrefetchConcert={ctrl.ticketCtrl.prefetchConcert}
 			onLoadMore={() => void ctrl.ticketCtrl.loadMore()}
 			onRetry={() => void ctrl.ticketCtrl.load(true)}
 			onBrowseConcerts={ctrl.ticketCtrl.browseConcerts}
@@ -153,6 +155,7 @@
 	bgmPlaying={bgm.isPlaying}
 	loggingOut={ctrl.loggingOut}
 	onSelectSection={ctrl.selectSection}
+	onPrefetchSection={ctrl.prefetchSection}
 	onBackToHub={ctrl.backToHub}
 	onToggleBgm={() => bgm.toggle()}
 	onLogout={ctrl.handleLogout}

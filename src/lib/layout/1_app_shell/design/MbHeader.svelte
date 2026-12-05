@@ -156,6 +156,8 @@
 	.mobile-top-header.is-hidden {
 		transform: translate3d(0, -100%, 0);
 		pointer-events: none;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

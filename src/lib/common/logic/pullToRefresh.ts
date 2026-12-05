@@ -63,7 +63,25 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 	let startX = 0;
 	let startY = 0;
 	let currentPullPx = 0;
+	let activeMoveBound = false;
 	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function bindActiveTouchListeners() {
+		if (activeMoveBound) return;
+		activeMoveBound = true;
+		// 최상단 터치 시작 시에만 non-passive touchmove를 동적 바인딩해 평소 스크롤의 컴포지터 스레드 가속을 유지
+		listenerTarget.addEventListener('touchmove', onTouchMove, { passive: false });
+		listenerTarget.addEventListener('touchend', handleTouchEnd, { passive: true });
+		listenerTarget.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+	}
+
+	function unbindActiveTouchListeners() {
+		if (!activeMoveBound) return;
+		activeMoveBound = false;
+		listenerTarget.removeEventListener('touchmove', onTouchMove);
+		listenerTarget.removeEventListener('touchend', handleTouchEnd);
+		listenerTarget.removeEventListener('touchcancel', handleTouchCancel);
+	}
 
 	function getScrollTop(): number {
 		if (targetEl) {
@@ -96,6 +114,7 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 		tracking = false;
 		pulling = false;
 		currentPullPx = 0;
+		unbindActiveTouchListeners();
 		if (!refreshing) {
 			emit(0, false);
 		}
@@ -105,12 +124,14 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 		const te = e as TouchEvent;
 		if (refreshing || te.touches.length !== 1 || !options.canStart()) {
 			tracking = false;
+			unbindActiveTouchListeners();
 			return;
 		}
 
 		// 핵심: 터치 시작 시점에 이미 최상단에 도달해 있어야만 활성화 (크게 스크롤 시 최상단에서 1회 정지 보장)
 		if (getScrollTop() > TOP_SCROLL_EPSILON || hasScrolledAncestor(te.target, targetEl)) {
 			tracking = false;
+			unbindActiveTouchListeners();
 			return;
 		}
 
@@ -120,6 +141,7 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 		currentPullPx = 0;
 		pulling = false;
 		tracking = true;
+		bindActiveTouchListeners();
 	}
 
 	function onTouchMove(e: Event) {
@@ -131,15 +153,17 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 		const dy = touch.clientY - startY;
 
 		if (!pulling) {
-			// 좌우 스와이프나 아래 방향 스크롤이면 즉시 추적 해제
+			// 좌우 스와이프나 아래 방향 스크롤이면 즉시 추적 해제 + non-passive 리스너 제거
 			if (dy <= 0) {
 				if (Math.abs(dy) >= AXIS_LOCK_THRESHOLD) {
 					tracking = false;
+					unbindActiveTouchListeners();
 				}
 				return;
 			}
 			if (Math.abs(dx) >= AXIS_LOCK_THRESHOLD && Math.abs(dx) >= Math.abs(dy)) {
 				tracking = false;
+				unbindActiveTouchListeners();
 				return;
 			}
 			if (dy < AXIS_LOCK_THRESHOLD) return;
@@ -147,14 +171,17 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 			// 축이 세로 아래 당김으로 잠긴 시점에 다시 최상단 확인
 			if (getScrollTop() > TOP_SCROLL_EPSILON) {
 				tracking = false;
+				unbindActiveTouchListeners();
 				return;
 			}
 			pulling = true;
 		}
 
 		if (dy <= 0) {
-			currentPullPx = 0;
-			emit(0, false);
+			if (currentPullPx !== 0) {
+				currentPullPx = 0;
+				emit(0, false);
+			}
 			return;
 		}
 
@@ -164,11 +191,15 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 
 		// 부드러운 고무줄 저항 곡선
 		const effectiveDy = Math.max(0, dy - AXIS_LOCK_THRESHOLD);
-		currentPullPx = Math.min(maxPullPx, Math.round(effectiveDy * 0.48 * 10) / 10);
-		emit(currentPullPx, false);
+		const nextPullPx = Math.min(maxPullPx, Math.round(effectiveDy * 0.48 * 10) / 10);
+		if (nextPullPx !== currentPullPx) {
+			currentPullPx = nextPullPx;
+			emit(currentPullPx, false);
+		}
 	}
 
 	function onTouchEndOrCancel(cancelled = false) {
+		unbindActiveTouchListeners();
 		if (!tracking) return;
 		const wasPulling = pulling;
 		const finalPull = currentPullPx;
@@ -198,15 +229,10 @@ export function attachMobilePullToRefresh(options: MobilePullToRefreshOptions): 
 	const handleTouchCancel = () => onTouchEndOrCancel(true);
 
 	listenerTarget.addEventListener('touchstart', onTouchStart, { passive: true });
-	listenerTarget.addEventListener('touchmove', onTouchMove, { passive: false });
-	listenerTarget.addEventListener('touchend', handleTouchEnd, { passive: true });
-	listenerTarget.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
 	return () => {
 		clearTimeout(refreshTimer);
+		unbindActiveTouchListeners();
 		listenerTarget.removeEventListener('touchstart', onTouchStart);
-		listenerTarget.removeEventListener('touchmove', onTouchMove);
-		listenerTarget.removeEventListener('touchend', handleTouchEnd);
-		listenerTarget.removeEventListener('touchcancel', handleTouchCancel);
 	};
 }

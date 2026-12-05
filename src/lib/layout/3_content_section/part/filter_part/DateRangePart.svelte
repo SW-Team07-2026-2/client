@@ -451,7 +451,9 @@
 			};
 		}
 
-		const cellWidth = () => Math.max(1, view.clientWidth / 7);
+		let cachedViewWidth = view.clientWidth;
+		let lastRenderedHeight = Number.NaN;
+		const cellWidth = () => Math.max(1, (cachedViewWidth || view.clientWidth) / 7);
 		const placeMonth = (o: LiveMonth) => {
 			const w = cellWidth();
 			for (const c of o.cells) {
@@ -459,13 +461,13 @@
 				c.e.style.transform = `translate(${f2(c.col * w)}px, ${c.row * CH}px)`;
 			}
 		};
-		const trackCenter = (o: LiveMonth, d: number) =>
-			(o.M.offset + d - o.M.first) * cellWidth() + cellWidth() / 2;
+		const trackCenter = (o: LiveMonth, d: number, w = cellWidth()) =>
+			(o.M.offset + d - o.M.first) * w + w * 0.5;
 
 		function go(nextIdx: number, dir: number) {
 			if (nextIdx < 0 || nextIdx >= MONTHS.length || nextIdx === mi) return;
 			const old = active;
-			const W = Math.max(240, view.clientWidth);
+			const W = Math.max(240, cachedViewWidth || view.clientWidth);
 			old.X.t = -dir * W;
 			old.A.t = 0;
 
@@ -597,7 +599,10 @@
 		let lastTs = performance.now();
 
 		function renderAll() {
-			view.style.height = `${f2(H.x)}px`;
+			if (Number.isNaN(lastRenderedHeight) || Math.abs(H.x - lastRenderedHeight) > 0.05) {
+				view.style.height = `${f2(H.x)}px`;
+				lastRenderedHeight = H.x;
+			}
 			const cp = fadeVal(CHIP);
 			chip.style.opacity = cp.toFixed(3);
 			chip.style.transform = `scale(${f2(0.9 + 0.1 * cp)})`;
@@ -624,8 +629,8 @@
 						}));
 					const al = fadeVal(x.f);
 					const sy = 0.9 + 0.1 * clamp(al / PREVIEW, 0, 1);
-					const lo0 = trackCenter(o, x.a) - CAP;
-					const hi0 = trackCenter(o, x.b) + CAP;
+					const lo0 = trackCenter(o, x.a, w) - CAP;
+					const hi0 = trackCenter(o, x.b, w) + CAP;
 					const lo = Math.max(lo0, m0);
 					const hi = Math.min(hi0, m1);
 
@@ -662,7 +667,7 @@
 					}
 					const n = String(k + 1);
 					if (e.textContent !== n) e.textContent = n;
-					const x0 = trackCenter(o, x.d);
+					const x0 = trackCenter(o, x.d, w);
 					const row = Math.floor(x0 / rowLen);
 					e.style.visibility = 'visible';
 					e.style.transform = `translate(${f2(x0 - row * rowLen)}px, ${row * CH + CH / 2}px)`;
@@ -795,6 +800,8 @@
 		const ro =
 			typeof ResizeObserver !== 'undefined'
 				? new ResizeObserver(() => {
+						const nextW = view.clientWidth;
+						if (nextW > 0) cachedViewWidth = nextW;
 						for (const o of live) placeMonth(o);
 						renderAll();
 					})
@@ -966,7 +973,6 @@
 		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
-		will-change: height;
 	}
 
 	.dr-cal :global(.dr-month) {
@@ -1036,7 +1042,6 @@
 		font-weight: var(--fw-medium);
 		color: var(--fg);
 		font-variant-numeric: tabular-nums;
-		will-change: transform;
 		transition: color 0.19s cubic-bezier(0.55, 0.055, 0.675, 0.19);
 	}
 

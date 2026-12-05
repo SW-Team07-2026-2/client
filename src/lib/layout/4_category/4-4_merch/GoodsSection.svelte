@@ -2,7 +2,11 @@
 	import { isMobile } from '#lib/common/logic';
 	import type { MainSectionDescriptor } from '../../2_main_section/logic/sectionRegistry';
 	import CatalogFeedView from '../_shared/design/CatalogFeedView.svelte';
-	import { prefetchDetailApi, prefetchDetailImage } from '../_shared/logic/detailPrefetch';
+	import {
+		prefetchDetailApi,
+		prefetchDetailImage,
+		scheduleTouchPrefetch
+	} from '../_shared/logic/detailPrefetch';
 	import { GoodsCategoryController } from './logic/goodsCategory.svelte';
 	import PcGoodsItem from './design/PcGoodsItem.svelte';
 	import MbGoodsItem from './design/MbGoodsItem.svelte';
@@ -38,7 +42,8 @@
 >
 	{#snippet content({ interactive })}
 		<div class="goods-grid" class:is-mobile={mobile} class:is-pc={!mobile}>
-			{#each controller.feed.items as goods (goods.id)}
+			{#each controller.feed.items as goods, idx (goods.id)}
+				{@const eager = idx < (mobile ? 6 : 8)}
 				<div
 					class="feed-card-slot"
 					role="presentation"
@@ -47,14 +52,18 @@
 						prefetchDetailApi(`/api/catalog/products/${goods.id}`);
 						prefetchDetailImage(goods.imageUrl);
 					}}
-					ontouchstart={() => {
-						prefetchDetailApi(`/api/catalog/products/${goods.id}`);
-						prefetchDetailImage(goods.imageUrl);
+					onpointerdown={(e) => {
+						if (e.pointerType === 'mouse') return;
+						scheduleTouchPrefetch(e, () => {
+							prefetchDetailApi(`/api/catalog/products/${goods.id}`);
+							prefetchDetailImage(goods.imageUrl);
+						});
 					}}
 				>
 					{#if mobile}
 						<MbGoodsItem
 							{goods}
+							{eager}
 							{interactive}
 							cartLoading={controller.isAddingToCart(goods.id)}
 							cartCompleted={controller.isAddedToCart(goods.id)}
@@ -64,6 +73,7 @@
 					{:else}
 						<PcGoodsItem
 							{goods}
+							{eager}
 							{interactive}
 							cartLoading={controller.isAddingToCart(goods.id)}
 							cartCompleted={controller.isAddedToCart(goods.id)}
@@ -113,5 +123,14 @@
 
 	.feed-card-slot {
 		min-width: 0;
+	}
+
+	.goods-grid.is-pc .feed-card-slot {
+		contain: layout style;
+	}
+
+	.goods-grid.is-mobile .feed-card-slot {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 315px;
 	}
 </style>

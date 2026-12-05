@@ -61,7 +61,7 @@ function resolveMobileRouteValue(pathname: string): string {
  *   상태 및 SvelteKit shallow 뒤로가기 히스토리 관리를 전담합니다.
  */
 export class AppShellController {
-	scrollY = $state(0);
+	isPcHeaderScrolled = $state(false);
 	activeMobileOverlay = $state<MobileOverlayKind>(null);
 
 	private openingHistoryPending = false;
@@ -96,10 +96,6 @@ export class AppShellController {
 		}));
 	}
 
-	get isPcHeaderScrolled(): boolean {
-		return this.scrollY > 2;
-	}
-
 	/* ── 모바일 헤더 / 하단바 / 3-패널 상태 ── */
 
 	get isMobileHeaderHidden(): boolean {
@@ -128,7 +124,7 @@ export class AppShellController {
 		return auth.isLoggedIn && alertBadge.hasUnread;
 	}
 
-	/** 모바일 로그인 상태에서 안 읽은 알림 배지 조회 (로그아웃/PC 시 비활성) */
+	/** 모바일 로그인 상태에서 안 읽은 알림 배지 초기 동기화 (복귀 폴링은 useAppAlertPoller에서 일원화) */
 	syncMobileAlertBadge = (mobile: boolean): (() => void) | void => {
 		if (!mobile || !auth.isLoggedIn) {
 			if (!auth.isLoggedIn) {
@@ -136,19 +132,7 @@ export class AppShellController {
 			}
 			return;
 		}
-
 		void alertBadge.refresh();
-
-		if (typeof document === 'undefined') return;
-		const handleVisibility = () => {
-			if (document.visibilityState === 'visible' && auth.isLoggedIn) {
-				void alertBadge.refresh();
-			}
-		};
-		document.addEventListener('visibilitychange', handleVisibility);
-		return () => {
-			document.removeEventListener('visibilitychange', handleVisibility);
-		};
 	};
 
 	/* ── PC 네비게이션 액션 ── */
@@ -285,19 +269,23 @@ export class AppShellController {
 		}
 	};
 
-	attachWindowListeners = (): (() => void) => {
+	attachWindowListeners = (isMobileMode = false): (() => void) => {
 		if (typeof window === 'undefined') return () => {};
 
-		const detachMobileScroll = attachMobileScrollVisibility();
+		if (isMobileMode) {
+			return attachMobileScrollVisibility();
+		}
 
 		const handleScroll = () => {
-			this.scrollY = Math.max(0, window.scrollY);
+			const nextScrolled = window.scrollY > 2;
+			if (nextScrolled !== this.isPcHeaderScrolled) {
+				this.isPcHeaderScrolled = nextScrolled;
+			}
 		};
 		handleScroll();
 		window.addEventListener('scroll', handleScroll, { passive: true });
 
 		return () => {
-			detachMobileScroll();
 			window.removeEventListener('scroll', handleScroll);
 		};
 	};

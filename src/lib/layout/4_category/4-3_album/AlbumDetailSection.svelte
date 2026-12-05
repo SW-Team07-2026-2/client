@@ -2,6 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import { detailOverlay } from '#lib/common/logic';
 	import { AlbumDetailController } from './logic/albumDetail.svelte';
+	import { prefetchArtistById, prefetchRelatedAlbum } from '../_shared/logic/relatedItems';
 	import AlbumDetail from './design/AlbumDetail.svelte';
 
 	interface Props {
@@ -67,6 +68,9 @@
 	{backLabel}
 	{onClose}
 	onGoToArtist={controller.goToArtist}
+	onPrefetchArtist={() => {
+		if (controller.artistId !== null) prefetchArtistById(controller.artistId);
+	}}
 	onSelectEdition={controller.selectEdition}
 	onSelectOption={controller.selectOption}
 	onStepQty={controller.stepQty}
@@ -76,4 +80,5 @@
 	onShareLink={controller.shareLink}
 	onDismissFlipHint={controller.dismissFlipHint}
 	onSelectSimilarAlbum={controller.selectSimilarAlbum}
+	onPrefetchSimilarAlbum={prefetchRelatedAlbum}
 />

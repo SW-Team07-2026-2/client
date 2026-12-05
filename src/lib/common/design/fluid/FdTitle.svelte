@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
+	import {
+		isDocumentHidden,
+		observeFluidVisibility,
+		subscribeDocumentVisibility,
+		subscribeDprChange
+	} from './fluidCoordinator';
 
 	interface Props extends HTMLAttributes<HTMLElement> {
 		/** 이동할 링크 경로 (예: '/', '/home'). 지정 시 <a> 태그로 렌더링되며 SvelteKit SPA 네비게이션으로 동작 */
@@ -605,16 +611,21 @@
 			}
 		}
 
+		let visibleInViewport = true;
+		let docHidden = isDocumentHidden();
+
 		function tick(now: number) {
 			raf = 0;
+			if (!visibleInViewport || docHidden) return;
 			const dt = Math.min((now - last) / 1000, 1 / 30) || 1 / 60;
 			last = now;
 			const moving = update(dt);
 			draw();
-			if (moving) raf = requestAnimationFrame(tick);
+			if (moving && visibleInViewport && !docHidden) raf = requestAnimationFrame(tick);
 		}
 
 		function wake() {
+			if (!visibleInViewport || docHidden) return;
 			if (raf) return;
 			last = performance.now();
 			raf = requestAnimationFrame(tick);
@@ -684,23 +695,35 @@
 			}
 		};
 
-		btn.addEventListener('pointermove', onPointerMove);
+		btn.addEventListener('pointermove', onPointerMove, { passive: true });
 		btn.addEventListener('pointerleave', onPointerLeave);
 		btn.addEventListener('click', onClick);
-		window.addEventListener('resize', layout);
 
-		let removeDprListener: (() => void) | null = null;
-		function watchDpr() {
-			removeDprListener?.();
-			const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dpr)`);
-			const handler = () => {
-				layout();
-				watchDpr();
-			};
-			mq.addEventListener('change', handler);
-			removeDprListener = () => mq.removeEventListener('change', handler);
-		}
-		watchDpr();
+		const stopVisibility = observeFluidVisibility(btn, (visible) => {
+			visibleInViewport = visible;
+			if (!visible) {
+				if (raf) {
+					cancelAnimationFrame(raf);
+					raf = 0;
+				}
+			} else if (!docHidden && states.some((s) => s.hovered || s.pinned || s.split > 0.005)) {
+				wake();
+			}
+		});
+
+		const stopDocVisibility = subscribeDocumentVisibility((hidden) => {
+			docHidden = hidden;
+			if (hidden) {
+				if (raf) {
+					cancelAnimationFrame(raf);
+					raf = 0;
+				}
+			} else if (visibleInViewport && states.some((s) => s.hovered || s.pinned || s.split > 0.005)) {
+				wake();
+			}
+		});
+
+		const removeDprListener = subscribeDprChange(() => layout());
 
 		const ro = new ResizeObserver(layout);
 		ro.observe(btn);
@@ -710,8 +733,9 @@
 			relayout = undefined;
 			cancelAnimationFrame(raf);
 			ro.disconnect();
-			removeDprListener?.();
-			window.removeEventListener('resize', layout);
+			stopVisibility();
+			stopDocVisibility();
+			removeDprListener();
 			btn.removeEventListener('pointermove', onPointerMove);
 			btn.removeEventListener('pointerleave', onPointerLeave);
 			btn.removeEventListener('click', onClick);

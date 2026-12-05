@@ -1,9 +1,22 @@
 <script module lang="ts">
 	import {
 		boostSaturationAndMixWhite,
+		enqueueIdleColorExtract,
+		extractRawImageAverageRgb,
+		getCachedRawImageAverageRgb,
+		hasRetainedDecodedImage,
 		markImageCorsBlocked,
-		resolveImageCrossOrigin
+		resolveImageCrossOrigin,
+		retainDecodedImage
 	} from './imageColor';
+	import {
+		isDocumentHidden,
+		isPointerBlockedWithBarrier,
+		observeFluidVisibility,
+		registerFluidPointer,
+		subscribeDocumentVisibility,
+		subscribeDprChange
+	} from './fluidCoordinator';
 
 	interface ExtractedWaveColors {
 		inner: string;
@@ -18,20 +31,21 @@
 	};
 
 	const waveColorCache = new Map<string, ExtractedWaveColors>();
-	const warmedImageUrls = new Set<string>();
 
 	function isInlineImageUrl(url: string): boolean {
 		return url.startsWith('data:') || url.startsWith('blob:');
 	}
 
-	export function prewarmFdImages(urls: readonly string[], limit = 8): void {
+	export function prewarmFdImages(
+		urls: readonly (string | null | undefined)[],
+		limit = 10
+	): void {
 		if (typeof window === 'undefined') return;
 		let queued = 0;
 		for (const raw of urls) {
 			if (queued >= limit) break;
-			const url = raw.trim();
-			if (!url || isInlineImageUrl(url) || warmedImageUrls.has(url)) continue;
-			warmedImageUrls.add(url);
+			const url = typeof raw === 'string' ? raw.trim() : '';
+			if (!url || isInlineImageUrl(url) || hasRetainedDecodedImage(url)) continue;
 			queued += 1;
 
 			const img = new Image();
@@ -40,19 +54,27 @@
 			if (crossOrigin) {
 				img.crossOrigin = crossOrigin;
 				img.onload = () => {
+					retainDecodedImage(url, img);
 					void img.decode?.().catch(() => {});
+					if (!getCachedRawImageAverageRgb(url, 'cover')) {
+						enqueueIdleColorExtract(() => {
+							extractRawImageAverageRgb(img, url, 'cover');
+						});
+					}
 				};
 				img.onerror = () => {
 					markImageCorsBlocked(url);
 					const retry = new Image();
 					retry.decoding = 'async';
 					retry.onload = () => {
+						retainDecodedImage(url, retry);
 						void retry.decode?.().catch(() => {});
 					};
 					retry.src = url;
 				};
 			} else {
 				img.onload = () => {
+					retainDecodedImage(url, img);
 					void img.decode?.().catch(() => {});
 				};
 			}
@@ -60,8 +82,10 @@
 		}
 	}
 
-	function setBoundedColorCache(key: string, value: ExtractedWaveColors, limit = 240) {
-		if (waveColorCache.size >= limit && !waveColorCache.has(key)) {
+	function setBoundedColorCache(key: string, value: ExtractedWaveColors, limit = 1024) {
+		if (waveColorCache.has(key)) {
+			waveColorCache.delete(key);
+		} else if (waveColorCache.size >= limit) {
 			const oldest = waveColorCache.keys().next().value;
 			if (oldest !== undefined) waveColorCache.delete(oldest);
 		}
@@ -238,7 +262,9 @@
 	let box: HTMLDivElement;
 	let imgEl: HTMLImageElement | undefined = $state(undefined);
 	let canvas: HTMLCanvasElement | undefined = $state(undefined);
-	let useCorsFallback = $state(false);
+	let useCorsFallback = $state(
+		untrack(() => Boolean(src && !isInlineImageUrl(src) && !resolveImageCrossOrigin(src)))
+	);
 
 	const imgCrossOrigin = $derived<'anonymous' | undefined>(
 		!src || isInlineImageUrl(src) || useCorsFallback ? undefined : 'anonymous'
@@ -270,58 +296,14 @@
 		extractedWaveColor = hasExplicitWaveColor ? (cfg.waveColor ?? colors.accent) : colors.accent;
 	}
 
-	function extractAverageWaveColors(img: HTMLImageElement): ExtractedWaveColors | null {
-		try {
-			const size = 32;
-			const off = document.createElement('canvas');
-			off.width = size;
-			off.height = size;
-			const octx = off.getContext('2d', { willReadFrequently: true });
-			if (octx) {
-				const iw = img.naturalWidth || img.width || size;
-				const ih = img.naturalHeight || img.height || size;
-				if (fit === 'cover') {
-					const scale = Math.max(size / iw, size / ih);
-					const dw = iw * scale;
-					const dh = ih * scale;
-					octx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
-				} else {
-					octx.drawImage(img, 0, 0, size, size);
-				}
-
-				const data = octx.getImageData(0, 0, size, size).data;
-				let sumR = 0;
-				let sumG = 0;
-				let sumB = 0;
-				let totalW = 0;
-
-				for (let i = 0; i < data.length; i += 4) {
-					const a = data[i + 3];
-					if (a < 20) continue;
-
-					const w = a / 255;
-					sumR += data[i] * w;
-					sumG += data[i + 1] * w;
-					sumB += data[i + 2] * w;
-					totalW += w;
-				}
-
-				if (totalW > 0.01) {
-					const [r, g, b] = boostSaturationAndMixWhite(
-						sumR / totalW,
-						sumG / totalW,
-						sumB / totalW,
-						0.45,
-						1.45
-					);
-					return formatRgbForWaves(r, g, b);
-				}
-			}
-		} catch {
-			// Tainted Canvas 등 픽셀 읽기 불가 시 null 반환 -> 하얀색 기본값 적용
-		}
-
-		return null;
+	function extractAverageWaveColors(
+		img: HTMLImageElement,
+		currentSrc: string
+	): ExtractedWaveColors | null {
+		const raw = extractRawImageAverageRgb(img, currentSrc, fit);
+		if (!raw) return null;
+		const [r, g, b] = boostSaturationAndMixWhite(raw[0], raw[1], raw[2], 0.45, 1.45);
+		return formatRgbForWaves(r, g, b);
 	}
 
 	function resolveLoadedImgWaveColors(targetImg: HTMLImageElement, currentSrc: string) {
@@ -332,6 +314,21 @@
 			syncSetting?.();
 			return;
 		}
+		const cachedRaw = getCachedRawImageAverageRgb(currentSrc, fit);
+		if (cachedRaw) {
+			const [r, g, b] = boostSaturationAndMixWhite(
+				cachedRaw[0],
+				cachedRaw[1],
+				cachedRaw[2],
+				0.45,
+				1.45
+			);
+			const derivedColors = formatRgbForWaves(r, g, b);
+			setBoundedColorCache(cacheKey, derivedColors);
+			applyWaveColors(derivedColors);
+			syncSetting?.();
+			return;
+		}
 		if (useCorsFallback) {
 			applyWaveColors(WHITE_WAVE_COLORS);
 			syncSetting?.();
@@ -339,10 +336,10 @@
 		}
 		const runExtract = () => {
 			if (src !== currentSrc) return;
-			const extracted = extractAverageWaveColors(targetImg);
+			const extracted = extractAverageWaveColors(targetImg, currentSrc);
 			const nextColors = extracted ?? WHITE_WAVE_COLORS;
 			if (extracted) {
-				setBoundedColorCache(cacheKey, extracted, 240);
+				setBoundedColorCache(cacheKey, extracted);
 			}
 			applyWaveColors(nextColors);
 			syncSetting?.();
@@ -352,14 +349,7 @@
 			runExtract();
 			return;
 		}
-		const win = window as Window & {
-			requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-		};
-		if (typeof win.requestIdleCallback === 'function') {
-			win.requestIdleCallback(runExtract, { timeout: 600 });
-		} else {
-			setTimeout(runExtract, 80);
-		}
+		enqueueIdleColorExtract(runExtract);
 	}
 
 	function handleImgLoad() {
@@ -452,16 +442,9 @@
 		if (canvasActive || !wrap || !box) return;
 
 		let visibleInViewport = true;
-		const io =
-			typeof IntersectionObserver !== 'undefined'
-				? new IntersectionObserver(
-						(entries) => {
-							visibleInViewport = entries[0]?.isIntersecting ?? true;
-						},
-						{ rootMargin: '80px' }
-					)
-				: null;
-		io?.observe(wrap);
+		const stopVisibility = observeFluidVisibility(wrap, (visible) => {
+			visibleInViewport = visible;
+		});
 
 		const wakeFromPointer = (clientX: number, clientY: number, isPress = false) => {
 			pendingPointer = { x: clientX, y: clientY };
@@ -485,10 +468,10 @@
 			pendingPress = false;
 		};
 
-		const onIdleMove = (e: PointerEvent) => {
+		const onIdleMove = (e: PointerEvent, barrier: Element | null) => {
 			if (!visibleInViewport || e.pointerType === 'touch') return;
 			if (!cfg.bulgeReactive && !cfg.hoverReactive) return;
-			if (isPointerBlocked(e.target, wrap)) return;
+			if (isPointerBlockedWithBarrier(e.target, wrap, barrier)) return;
 
 			const r = box.getBoundingClientRect();
 			if (!r.width || !r.height) return;
@@ -516,17 +499,20 @@
 
 		box.addEventListener('pointerenter', onIdleEnter);
 		box.addEventListener('pointerdown', onIdleDown);
-		window.addEventListener('pointerup', onIdleUp);
-		if (cfg.bulgeReactive && cfg.bulge > 0) {
-			window.addEventListener('pointermove', onIdleMove, { passive: true });
-		}
+
+		const stopPointer = registerFluidPointer({
+			wrapEl: () => wrap,
+			isVisible: () => visibleInViewport,
+			wantsMove: () => cfg.bulgeReactive && cfg.bulge > 0,
+			onMove: onIdleMove,
+			onUp: onIdleUp
+		});
 
 		return () => {
-			io?.disconnect();
+			stopVisibility();
+			stopPointer();
 			box.removeEventListener('pointerenter', onIdleEnter);
 			box.removeEventListener('pointerdown', onIdleDown);
-			window.removeEventListener('pointerup', onIdleUp);
-			window.removeEventListener('pointermove', onIdleMove);
 		};
 	});
 
@@ -614,18 +600,21 @@
 		let laidOutSafe = -1;
 		let laidOutInset = -1;
 		let engineReady = false;
+		let visibleInViewport = true;
+		let docHidden = isDocumentHidden();
 
-		let rx: Float32Array;
-		let ry: Float32Array;
-		let nx: Float32Array;
-		let ny: Float32Array;
-		let dx: Float32Array;
-		let dy: Float32Array;
-		let b: Float32Array;
-		let bv: Float32Array;
-		let tg: Float32Array;
-		let xs: Float32Array;
-		let ys: Float32Array;
+		const MAX_N = 360;
+		const rx = new Float32Array(MAX_N);
+		const ry = new Float32Array(MAX_N);
+		const nx = new Float32Array(MAX_N);
+		const ny = new Float32Array(MAX_N);
+		const dx = new Float32Array(MAX_N);
+		const dy = new Float32Array(MAX_N);
+		const b = new Float32Array(MAX_N);
+		const bv = new Float32Array(MAX_N);
+		const tg = new Float32Array(MAX_N);
+		const xs = new Float32Array(MAX_N);
+		const ys = new Float32Array(MAX_N);
 
 		let lx = 0;
 		let ly = 0;
@@ -881,31 +870,23 @@
 			targetCanvas.style.height = ch + 'px';
 
 			const maxPossiblePerim = 2 * (bw + bh);
-			const nextN = Math.min(360, Math.max(72, Math.round(maxPossiblePerim / 4.5)));
+			const nextN = Math.min(MAX_N, Math.max(72, Math.round(maxPossiblePerim / 4.5)));
 
 			if (nextN !== n) {
 				const oldN = n;
-				const oldB = b;
-				const oldBv = bv;
-				n = nextN;
-				rx = new Float32Array(n);
-				ry = new Float32Array(n);
-				nx = new Float32Array(n);
-				ny = new Float32Array(n);
-				dx = new Float32Array(n);
-				dy = new Float32Array(n);
-				b = new Float32Array(n);
-				bv = new Float32Array(n);
-				tg = new Float32Array(n);
-				xs = new Float32Array(n);
-				ys = new Float32Array(n);
-				if (oldN > 0 && oldB && oldBv) {
-					for (let i = 0; i < n; i++) {
-						const srcIdx = Math.min(oldN - 1, Math.floor((i / n) * oldN));
-						b[i] = oldB[srcIdx];
-						bv[i] = oldBv[srcIdx];
+				if (oldN > 0) {
+					const snapB = b.slice(0, oldN);
+					const snapBv = bv.slice(0, oldN);
+					for (let i = 0; i < nextN; i++) {
+						const srcIdx = Math.min(oldN - 1, Math.floor((i / nextN) * oldN));
+						b[i] = snapB[srcIdx];
+						bv[i] = snapBv[srcIdx];
 					}
+				} else {
+					b.fill(0, 0, nextN);
+					bv.fill(0, 0, nextN);
 				}
+				n = nextN;
 			}
 
 			if (!engineReady) {
@@ -921,7 +902,7 @@
 			}
 
 			build(rs.x);
-			if (hasPointer) {
+			if (hasPointer && visibleInViewport && !docHidden) {
 				const topEl = document.elementFromPoint(lastClientX, lastClientY);
 				if (isPointerBlocked(topEl, wrap)) {
 					hasPointer = false;
@@ -934,7 +915,9 @@
 					syncPointerCoords(lastClientX, lastClientY);
 				}
 			}
-			readColors(false);
+			if (!engineReady) {
+				readColors(false);
+			}
 			draw();
 			engineReady = true;
 			wake();
@@ -1313,12 +1296,15 @@
 
 		function tick(now: number) {
 			raf = 0;
+			if (!visibleInViewport || docHidden) return;
 			const dt = Math.min((now - last) / 1000, 1 / 30) || 1 / 60;
 			last = now;
 			const moving = update(dt);
 			draw();
 			if (moving) {
-				raf = requestAnimationFrame(tick);
+				if (visibleInViewport && !docHidden) {
+					raf = requestAnimationFrame(tick);
+				}
 				return;
 			}
 			// 유휴 상태로 완전히 복귀하면 캔버스를 꺼서 순수 <img>만 유지 (메모리·GPU 절약)
@@ -1336,9 +1322,12 @@
 			}
 		}
 
-		function wake(animateColorChange = false) {
+		function wake(animateColorChange = false, shouldReadColors = animateColorChange) {
 			if (!n) return;
-			readColors(animateColorChange);
+			if (shouldReadColors) {
+				readColors(animateColorChange);
+			}
+			if (!visibleInViewport || docHidden) return;
 			if (raf) return;
 			last = performance.now();
 			raf = requestAnimationFrame(tick);
@@ -1442,11 +1431,11 @@
 			wake();
 		};
 
-		const onMove = (e: PointerEvent) => {
+		const onMove = (e: PointerEvent, barrier: Element | null) => {
 			if (e.pointerType === 'touch') return;
 			if (!cfg.hoverReactive && !cfg.bulgeReactive) return;
 
-			if (isPointerBlocked(e.target, wrap)) {
+			if (isPointerBlockedWithBarrier(e.target, wrap, barrier)) {
 				clearPointer();
 				return;
 			}
@@ -1465,17 +1454,56 @@
 
 		box.addEventListener('pointerdown', onDown);
 		box.addEventListener('pointercancel', onCancel);
-		window.addEventListener('pointerup', onUp);
-		window.addEventListener('pointermove', onMove, { passive: true });
-		document.documentElement.addEventListener('pointerleave', onDocLeave);
+
+		const stopPointer = registerFluidPointer({
+			wrapEl: () => wrap,
+			isVisible: () => visibleInViewport && !docHidden,
+			wantsMove: () => cfg.hoverReactive || cfg.bulgeReactive,
+			onMove,
+			onUp,
+			onLeave: onDocLeave
+		});
+
+		const stopVisibility = observeFluidVisibility(wrap, (visible) => {
+			visibleInViewport = visible;
+			if (!visible) {
+				if (raf) {
+					cancelAnimationFrame(raf);
+					raf = 0;
+				}
+				return;
+			}
+			if (!engineReady) {
+				layout();
+				return;
+			}
+			if (!docHidden) {
+				wake();
+			}
+		});
+
+		const stopDocVisibility = subscribeDocumentVisibility((hidden) => {
+			docHidden = hidden;
+			if (hidden) {
+				if (raf) {
+					cancelAnimationFrame(raf);
+					raf = 0;
+				}
+			} else if (visibleInViewport && engineReady) {
+				wake();
+			}
+		});
 
 		readColors(false);
 		relayout = layout;
 		syncSetting = () => {
 			queueMicrotask(() => {
-				if (!engineReady) return;
-				draw();
-				wake(true);
+				if (!engineReady || !box) return;
+				readColors(true);
+				if (visibleInViewport && !docHidden) {
+					draw();
+					wake(false, false);
+				}
 			});
 		};
 		layout();
@@ -1483,34 +1511,20 @@
 		const ro = new ResizeObserver(layout);
 		ro.observe(box);
 
-		window.addEventListener('resize', layout);
-
-		let removeDprListener: (() => void) | null = null;
-		function watchDpr() {
-			removeDprListener?.();
-			const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dpr)`);
-			const handler = () => {
-				layout();
-				watchDpr();
-			};
-			mq.addEventListener('change', handler);
-			removeDprListener = () => mq.removeEventListener('change', handler);
-		}
-		watchDpr();
+		const removeDprListener = subscribeDprChange(() => layout());
 
 		return () => {
 			clearTimeout(touchResetTimer);
 			cancelAnimationFrame(raf);
 			ro.disconnect();
-			removeDprListener?.();
-			window.removeEventListener('resize', layout);
+			stopPointer();
+			stopVisibility();
+			stopDocVisibility();
+			removeDprListener();
 			relayout = undefined;
 			syncSetting = undefined;
 			box.removeEventListener('pointerdown', onDown);
 			box.removeEventListener('pointercancel', onCancel);
-			window.removeEventListener('pointerup', onUp);
-			window.removeEventListener('pointermove', onMove);
-			document.documentElement.removeEventListener('pointerleave', onDocLeave);
 			ctx.setTransform(1, 0, 0, 1, 0, 0);
 			ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
 			resetImgDom();

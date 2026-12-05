@@ -14,6 +14,7 @@
 		sliding: boolean;
 		listScrollY: number;
 		savedScrollTop?: number;
+		getSavedScrollTop?: () => number;
 		onScrollChange?: (scrollTop: number) => void;
 		onExpandFinish: () => void;
 		onCloseFinish: () => void;
@@ -28,6 +29,7 @@
 		sliding,
 		listScrollY,
 		savedScrollTop = 0,
+		getSavedScrollTop,
 		onScrollChange,
 		onExpandFinish,
 		onCloseFinish,
@@ -80,7 +82,7 @@
 		void sliding;
 		if (!el || !shown) return;
 
-		const targetTop = untrack(() => savedScrollTop);
+		const targetTop = untrack(() => (getSavedScrollTop ? getSavedScrollTop() : savedScrollTop));
 		restoringScroll = true;
 		el.scrollTop = targetTop;
 
@@ -151,6 +153,10 @@
 		display: flex;
 		flex-direction: column;
 		box-sizing: border-box;
+	}
+
+	.mb-detail-frame.is-transitioning,
+	.mb-detail-frame.is-sliding {
 		will-change: transform, opacity;
 	}
 

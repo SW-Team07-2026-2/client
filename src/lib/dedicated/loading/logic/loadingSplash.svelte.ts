@@ -8,7 +8,8 @@ const SVG_GLYPH_RATIO = 878 / 886;
 // 외곽선(0 ~ 1.86s) + 채움(1.72 ~ 2.48s) 완료 시점 + 완료 후 로고 유지 시간
 const SVG_COMPLETE_MS = 2480;
 const POST_COMPLETE_HOLD_MS = 500;
-const MAX_LOAD_WAIT_MS = 10000;
+// 로고 애니메이션 종료 후 외부 리소스(window.load) 추가 대기 상한
+const MAX_POST_HOLD_LOAD_WAIT_MS = 1500;
 const DOCK_DURATION_MS = 800;
 const FADE_DURATION_MS = 180;
 
@@ -16,6 +17,7 @@ export interface LoadingSplashLifecycleParams {
 	getLogoEl: () => HTMLDivElement | undefined;
 	getTargetEl: () => Element | null | undefined;
 	getTargetGlyphRatio: () => number | undefined;
+	ondockstart?: () => void;
 	onreveal?: () => void;
 	ondone?: () => void;
 }
@@ -31,6 +33,7 @@ export class LoadingSplashController {
 		if (typeof window === 'undefined') return () => {};
 
 		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			params.ondockstart?.();
 			params.onreveal?.();
 			params.ondone?.();
 			return () => {};
@@ -47,20 +50,20 @@ export class LoadingSplashController {
 						timers.push(setTimeout(resolve, ms));
 					});
 
+		const logoElAtStart = params.getLogoEl();
+		const l5FillAnim = logoElAtStart?.querySelector('.l5-fill')?.getAnimations?.()[0];
+		const elapsedSvgMs =
+			typeof l5FillAnim?.currentTime === 'number' ? l5FillAnim.currentTime : performance.now();
+		const remainingHoldMs = Math.max(0, SVG_COMPLETE_MS + POST_COMPLETE_HOLD_MS - elapsedSvgMs);
+
 		const waitWindowLoad =
 			document.readyState === 'complete'
 				? Promise.resolve()
 				: new Promise<void>((resolve) => {
 						loadHandler = () => resolve();
 						window.addEventListener('load', loadHandler, { once: true });
-						timers.push(setTimeout(resolve, MAX_LOAD_WAIT_MS));
+						timers.push(setTimeout(resolve, remainingHoldMs + MAX_POST_HOLD_LOAD_WAIT_MS));
 					});
-
-		const logoElAtStart = params.getLogoEl();
-		const l5FillAnim = logoElAtStart?.querySelector('.l5-fill')?.getAnimations?.()[0];
-		const elapsedSvgMs =
-			typeof l5FillAnim?.currentTime === 'number' ? l5FillAnim.currentTime : performance.now();
-		const remainingHoldMs = Math.max(0, SVG_COMPLETE_MS + POST_COMPLETE_HOLD_MS - elapsedSvgMs);
 
 		void Promise.all([waitMs(remainingHoldMs), waitWindowLoad]).then(() => {
 			if (cancelled) return;
@@ -82,6 +85,7 @@ export class LoadingSplashController {
 
 					this.logoTransform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
 					this.phase = 'docking';
+					params.ondockstart?.();
 
 					timers.push(
 						setTimeout(() => {
@@ -102,6 +106,7 @@ export class LoadingSplashController {
 			}
 
 			// 타겟을 찾지 못한 경우 제자리 페이드아웃 폴백
+			params.ondockstart?.();
 			params.onreveal?.();
 			this.phase = 'fading';
 			timers.push(

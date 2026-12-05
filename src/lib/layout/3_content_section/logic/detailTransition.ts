@@ -62,14 +62,18 @@ export function launchDetailExitSnapshot(opts: {
 		clone.style.transform = `translate3d(0, -${Math.round(opts.scrollY)}px, 0)`;
 	}
 
-	// FdImage 등 원본 Canvas 픽셀을 스냅샷에 1회 복사
+	// FdImage 등 현재 뷰포트와 교차하는 원본 Canvas 픽셀만 스냅샷에 1회 복사 (화면 밖 캔버스 readback 생략)
 	const srcCanvases = opts.sourceEl.querySelectorAll('canvas');
 	const dstCanvases = clone.querySelectorAll('canvas');
 	const count = Math.min(srcCanvases.length, dstCanvases.length);
+	const vw = window.innerWidth;
+	const vh = window.innerHeight;
 	for (let i = 0; i < count; i++) {
 		const src = srcCanvases[i];
 		const dst = dstCanvases[i];
 		if (!src.width || !src.height) continue;
+		const r = src.getBoundingClientRect();
+		if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
 		dst.width = src.width;
 		dst.height = src.height;
 		try {

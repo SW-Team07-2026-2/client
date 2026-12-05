@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { fade } from 'svelte/transition';
 	import {
 		BookmarkIcon,
@@ -35,6 +36,7 @@
 		bgmPlaying?: boolean;
 		loggingOut?: boolean;
 		onSelectSection: (id: MyPageSectionId) => void;
+		onPrefetchSection?: (id: MyPageSectionId) => void;
 		onBackToHub: () => void;
 		onToggleBgm?: () => void;
 		onLogout: () => void;
@@ -50,6 +52,7 @@
 		bgmPlaying = false,
 		loggingOut = false,
 		onSelectSection,
+		onPrefetchSection,
 		onBackToHub,
 		onToggleBgm,
 		onLogout,
@@ -78,7 +81,16 @@
 	let isDragging = $state(false);
 	let entryIconPulse = $state(false);
 	let wasActiveForPulse = false;
+	const visitedSections = new SvelteSet<MyPageSectionId>(
+		untrack(() => (detailOpen ? [activeSectionId] : []))
+	);
 	const isHubHidden = $derived(isRenderedDetail && !busy && !isDragging);
+
+	$effect.pre(() => {
+		if (isRenderedDetail || detailOpen) {
+			visitedSections.add(activeSectionId);
+		}
+	});
 
 	$effect(() => {
 		const isNowActive = active;
@@ -186,6 +198,7 @@
 			titleOrigin = null;
 		}
 		lastOpenerId = sectionId;
+		visitedSections.add(sectionId);
 
 		onSelectSection(sectionId);
 		isRenderedDetail = true;
@@ -473,6 +486,7 @@
 <div
 	bind:this={panelEl}
 	class="stack-panel"
+	class:is-animating={busy || isDragging}
 	role="region"
 	aria-label="마이페이지"
 	onkeydown={handlePanelKeyDown}
@@ -528,6 +542,7 @@
 										class:is-active={item.id === activeSectionId}
 										data-stack-row={item.id}
 										data-ai-target="mypage-menu-{item.id}"
+										onpointerdown={() => onPrefetchSection?.(item.id)}
 										onclick={(e) => {
 											const labelEl = e.currentTarget.querySelector<HTMLElement>('.docs-item-label');
 											void runPush(item.id, labelEl);
@@ -640,13 +655,16 @@
 			<LegalFooter class="mb-hub-legal" />
 		</div>
 
-		<!-- 하위 상세 페이지 (우측에서 슬라이드 진입 · 오른쪽 스와이프로 복귀) -->
-		{#if isRenderedDetail}
+		<!-- 하위 상세 페이지 (우측에서 슬라이드 진입 · 오른쪽 스와이프로 복귀 · 방문한 파트는 Keep-Alive 유지) -->
+		{#if visitedSections.size > 0}
 			<div
 				bind:this={detailPageEl}
 				class="stack-page is-top"
+				class:is-hidden={!isRenderedDetail}
 				role="group"
 				aria-label={headerTitle}
+				aria-hidden={!isRenderedDetail || undefined}
+				inert={!isRenderedDetail || undefined}
 				style:transform={isDragging || dragX > 0
 					? `translate3d(${dragX.toFixed(1)}px, 0, 0)`
 					: undefined}
@@ -656,7 +674,16 @@
 				onpointercancel={handleDetailPointerUp}
 			>
 				<div class="stack-detail-inner">
-					{@render detailContent({ sectionId: activeSectionId })}
+					{#each visitedSections as secId (secId)}
+						<div
+							class="stack-detail-slot"
+							class:is-hidden={secId !== activeSectionId}
+							aria-hidden={secId !== activeSectionId || undefined}
+							inert={secId !== activeSectionId || undefined}
+						>
+							{@render detailContent({ sectionId: secId })}
+						</div>
+					{/each}
 				</div>
 			</div>
 		{/if}
@@ -737,6 +764,9 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		pointer-events: none;
+	}
+
+	.stack-panel.is-animating .stack-header-title {
 		will-change: transform, opacity;
 	}
 
@@ -748,7 +778,14 @@
 	.stack-page {
 		width: 100%;
 		background: var(--bg);
+	}
+
+	.stack-panel.is-animating .stack-page {
 		will-change: transform, opacity, filter;
+	}
+
+	.stack-detail-slot.is-hidden {
+		display: none;
 	}
 
 	.stack-page.is-under {

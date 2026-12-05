@@ -31,6 +31,9 @@ class BgmManager {
 	/** 사용자 인터랙션 시 재생 재개 리스너 해제 함수 */
 	private removeResumeListeners: (() => void) | null = null;
 
+	/** 초기 페인트와 대역폭 경합을 피하기 위한 유휴 오디오 워밍업 핸들 */
+	private deferredWarmupCleanup: (() => void) | null = null;
+
 	constructor() {
 		if (typeof window !== 'undefined') {
 			this.setupLifecycleListeners();
@@ -72,10 +75,43 @@ class BgmManager {
 				return;
 			}
 			this.isPlaying = true;
-			this.resumeFromSavedState();
+			this.scheduleDeferredResume();
 		} catch {
 			this.isPlaying = true;
+			this.scheduleDeferredResume();
+		}
+	}
+
+	/** 첫 페인트·초기 API 요청과 5MB 음원 다운로드를 경합시키지 않도록 유휴 시점 또는 첫 제스처에 재생 재개 */
+	private scheduleDeferredResume() {
+		if (typeof window === 'undefined' || !this.isPlaying) return;
+		this.cancelDeferredWarmup();
+		this.pendingAutoplayResume = true;
+		this.attachResumeListeners();
+
+		const run = () => {
+			this.deferredWarmupCleanup = null;
+			if (!this.isPlaying || !this.pendingAutoplayResume) return;
 			this.resumeFromSavedState();
+		};
+
+		const win = window as Window & {
+			requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+			cancelIdleCallback?: (id: number) => void;
+		};
+		if (typeof win.requestIdleCallback === 'function') {
+			const id = win.requestIdleCallback(run, { timeout: 1400 });
+			this.deferredWarmupCleanup = () => win.cancelIdleCallback?.(id);
+		} else {
+			const timer = setTimeout(run, 450);
+			this.deferredWarmupCleanup = () => clearTimeout(timer);
+		}
+	}
+
+	private cancelDeferredWarmup() {
+		if (this.deferredWarmupCleanup) {
+			this.deferredWarmupCleanup();
+			this.deferredWarmupCleanup = null;
 		}
 	}
 
@@ -227,6 +263,7 @@ class BgmManager {
 
 	/** 재생 */
 	play(newSrc?: string) {
+		this.cancelDeferredWarmup();
 		if (newSrc && newSrc !== this.src) {
 			this.setSrc(newSrc);
 		}
@@ -254,14 +291,14 @@ class BgmManager {
 
 	/** 일시정지 */
 	pause() {
+		this.cancelDeferredWarmup();
 		this.pendingAutoplayResume = false;
 		this.clearResumeListeners();
 		this.isPlaying = false;
 		this.saveState();
 
-		const a = this.getAudio();
-		if (a) {
-			a.pause();
+		if (this.audio) {
+			this.audio.pause();
 		}
 	}
 
@@ -280,7 +317,6 @@ class BgmManager {
 		if (this.audio) {
 			this.audio.volume = this.volume;
 		}
-		this.saveState();
 	}
 
 	/** 반복 재생 여부 변경 */
@@ -289,7 +325,6 @@ class BgmManager {
 		if (this.audio) {
 			this.audio.loop = l;
 		}
-		this.saveState();
 	}
 
 	/** 음원 변경 */

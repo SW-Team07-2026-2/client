@@ -3,11 +3,14 @@
 	import FdImage from '#lib/common/design/fluid/FdImage.svelte';
 	import type { ArtistItem } from '../../welcome';
 
+	const MB_WELCOME_FD_SETTING = { bulgeReactive: false };
+
 	interface Props {
 		artist: ArtistItem;
 		selected?: boolean;
 		interactive?: boolean;
 		disabled?: boolean;
+		eager?: boolean;
 		onToggle?: (artist: ArtistItem, nextSelected: boolean) => void;
 	}
 
@@ -16,9 +19,11 @@
 		selected = false,
 		interactive = true,
 		disabled = false,
+		eager = false,
 		onToggle
 	}: Props = $props();
 
+	let inViewport = $state(true);
 	const isActive = $derived(interactive && !disabled && selected);
 
 	function handleToggle() {
@@ -29,7 +34,13 @@
 
 <!-- 컴팩트(모바일) 전용 웰컴 아티스트 선택 카드 (선택 시 PC와 동일한 웨이브 활성화 · 스크롤 진입/이탈 모션, 순수 렌더링) -->
 <article
-	use:scrollReveal={{ topMargin: 120, bottomMargin: 24 }}
+	use:scrollReveal={{
+		topMargin: 120,
+		bottomMargin: 24,
+		onChange: (st) => {
+			inViewport = st === 'visible';
+		}
+	}}
 	class="mb-welcome-artist-item mb-scroll-reveal"
 	class:is-active={isActive}
 	class:is-selected={selected}
@@ -68,11 +79,12 @@
 			class="artist-fd-image"
 			src={artist.image}
 			alt={artist.name}
-			loading="eager"
-			decoding="auto"
+			loading={eager ? 'eager' : 'lazy'}
+			decoding="async"
 			objectPosition="50% 40%"
+			setting={MB_WELCOME_FD_SETTING}
 			disableWave={false}
-			active={isActive}
+			active={isActive && inViewport}
 			{disabled}
 			fullWidth
 		/>

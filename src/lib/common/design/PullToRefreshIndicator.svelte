@@ -48,8 +48,10 @@
 
 	function renderVisuals() {
 		const vis = clamp(VIS.x, 0, 1);
+		const visible = vis > 0.005;
 		if (layerEl) {
-			layerEl.style.opacity = vis > 0.005 ? vis.toFixed(3) : '0';
+			layerEl.style.opacity = visible ? vis.toFixed(3) : '0';
+			layerEl.style.visibility = visible ? 'visible' : 'hidden';
 		}
 
 		// 빠르게 당겨질수록 물방울이 세로로 늘어나고 가로로 좁아짐
@@ -59,6 +61,7 @@
 		const dropY = D.x - 16;
 
 		const sp = clamp(SP.x, 0, 1);
+		const spinVisible = sp > 0.005;
 		if (dropEl) {
 			dropEl.style.transform = `translate3d(0, ${dropY.toFixed(2)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
 			dropEl.style.opacity = (1 - sp).toFixed(3);
@@ -66,7 +69,8 @@
 		if (spinEl) {
 			const spinScale = 0.6 + 0.4 * sp;
 			spinEl.style.transform = `translate3d(0, ${dropY.toFixed(2)}px, 0) scale(${spinScale.toFixed(3)})`;
-			spinEl.style.opacity = sp > 0.005 ? sp.toFixed(3) : '0';
+			spinEl.style.opacity = spinVisible ? sp.toFixed(3) : '0';
+			spinEl.classList.toggle('is-spinning', spinVisible);
 		}
 	}
 
@@ -181,7 +185,7 @@
 		z-index: 46;
 		pointer-events: none;
 		opacity: 0;
-		will-change: opacity;
+		visibility: hidden;
 	}
 
 	.mb-ptr-goo {
@@ -214,7 +218,6 @@
 		margin-left: -16px;
 		border-radius: 50%;
 		background: var(--white);
-		will-change: transform, opacity;
 	}
 
 	.mb-ptr-spin {
@@ -232,7 +235,6 @@
 		pointer-events: none;
 		opacity: 0;
 		box-sizing: border-box;
-		will-change: transform, opacity;
 	}
 
 	.mb-ptr-spin svg {
@@ -240,6 +242,11 @@
 		height: 100%;
 		display: block;
 		animation: mb-ptr-spin 0.8s linear infinite;
+		animation-play-state: paused;
+	}
+
+	.mb-ptr-spin:global(.is-spinning) svg {
+		animation-play-state: running;
 	}
 
 	@keyframes mb-ptr-spin {

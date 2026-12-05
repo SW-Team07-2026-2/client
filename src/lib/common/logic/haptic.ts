@@ -3,6 +3,15 @@ import { isNativeApp } from './isNativeApp.svelte';
 export type HapticImpactStyle = 'light' | 'medium' | 'heavy';
 export type HapticNotifyType = 'success' | 'warning' | 'error';
 
+let hapticsModulePromise: Promise<typeof import('@capacitor/haptics')> | null = null;
+
+function loadHaptics() {
+	if (!hapticsModulePromise) {
+		hapticsModulePromise = import('@capacitor/haptics');
+	}
+	return hapticsModulePromise;
+}
+
 /**
  * 전역 햅틱/진동 유틸리티
  * - 네이티브 앱(Capacitor): `@capacitor/haptics` 네이티브 햅틱 엔진 사용
@@ -14,7 +23,7 @@ async function triggerImpact(style: HapticImpactStyle = 'light'): Promise<void> 
 
 	if (isNativeApp.current) {
 		try {
-			const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
+			const { Haptics, ImpactStyle } = await loadHaptics();
 			const mapped =
 				style === 'heavy'
 					? ImpactStyle.Heavy
@@ -39,7 +48,7 @@ async function triggerNotification(type: HapticNotifyType = 'success'): Promise<
 
 	if (isNativeApp.current) {
 		try {
-			const { Haptics, NotificationType } = await import('@capacitor/haptics');
+			const { Haptics, NotificationType } = await loadHaptics();
 			const mapped =
 				type === 'error'
 					? NotificationType.Error
@@ -64,7 +73,7 @@ async function triggerVibrate(durationMs = 200): Promise<void> {
 
 	if (isNativeApp.current) {
 		try {
-			const { Haptics } = await import('@capacitor/haptics');
+			const { Haptics } = await loadHaptics();
 			await Haptics.vibrate({ duration: safeMs });
 			return;
 		} catch {

@@ -2,6 +2,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { auth } from '#lib/auth';
 	import PullToRefreshIndicator from '#lib/common/design/PullToRefreshIndicator.svelte';
+	import { preloadBorderBeam } from '#lib/common/design/rainbow/BorderBeam.svelte';
 	import {
 		attachMobilePullToRefresh,
 		type PullToRefreshState
@@ -95,12 +96,41 @@
 		}
 	}
 
+	let streamScrollRaf = 0;
+	let panelSettledClosed = $state(!untrack(() => open));
+	let panelCloseTimer: ReturnType<typeof setTimeout> | undefined;
+	const openScrollTimers = new Set<ReturnType<typeof setTimeout>>();
+
+	function scheduleOpenScroll(delayMs: number) {
+		const id = setTimeout(() => {
+			openScrollTimers.delete(id);
+			void scrollToBottom(false);
+		}, delayMs);
+		openScrollTimers.add(id);
+	}
+
+	function clearOpenScrollTimers() {
+		for (const id of openScrollTimers) clearTimeout(id);
+		openScrollTimers.clear();
+	}
+
 	async function scrollToBottom(smooth = true) {
+		if (!smooth) {
+			// 스트리밍 중 고속 호출 시 단일 rAF로 코얼레싱해 매 프레임 이중 scrollHeight 리플로우 제거
+			if (streamScrollRaf) return;
+			streamScrollRaf = requestAnimationFrame(() => {
+				streamScrollRaf = 0;
+				if (messageContainerEl) {
+					messageContainerEl.scrollTop = messageContainerEl.scrollHeight;
+				}
+			});
+			return;
+		}
 		await tick();
 		if (messageContainerEl) {
 			messageContainerEl.scrollTo({
 				top: messageContainerEl.scrollHeight + 99999,
-				behavior: smooth ? 'smooth' : 'auto'
+				behavior: 'smooth'
 			});
 			requestAnimationFrame(() => {
 				if (messageContainerEl) {
@@ -134,6 +164,15 @@
 	$effect(() => {
 		if (open) {
 			ctrl.dismissMobileBubble();
+			// 채팅창이 열릴 때 BorderBeam(React) 청크를 백그라운드 선행 로드해 입력 포커스 시 지연 0ms 보장
+			void preloadBorderBeam();
+			clearTimeout(panelCloseTimer);
+			panelSettledClosed = false;
+		} else {
+			clearTimeout(panelCloseTimer);
+			panelCloseTimer = setTimeout(() => {
+				panelSettledClosed = true;
+			}, 480);
 		}
 	});
 
@@ -194,8 +233,10 @@
 		}
 	});
 
+	// 메시지 수(배열 길이)가 늘어나거나 채팅창이 열릴 때만 실행 (스트리밍 텍스트 갱신마다 3× 타이머 폭주 차단)
+	const messageCount = $derived(ctrl.messages.length);
 	$effect(() => {
-		if (open && ctrl.messages.length > 0) {
+		if (open && messageCount > 0) {
 			void scrollToBottom(false);
 			const t1 = setTimeout(() => void scrollToBottom(false), 80);
 			const t2 = setTimeout(() => void scrollToBottom(false), 260);
@@ -250,10 +291,40 @@
 	onMount(() => {
 		updatePcBotPosition();
 		const handleResize = () => updatePcBotPosition();
-		window.addEventListener('resize', handleResize);
-		void ctrl.loadChatHistory(open);
+		window.addEventListener('resize', handleResize, { passive: true });
+
+		// 초기 닫힘 상태에서는 유휴 시점에 히스토리를 워밍업해 첫 화면 피드/인증 API와 대역폭 경합 방지
+		let cancelIdleHistory: (() => void) | null = null;
+		if (open) {
+			void ctrl.loadChatHistory(true);
+		} else {
+			const win = window as Window & {
+				requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+				cancelIdleCallback?: (id: number) => void;
+			};
+			const runLoad = () => {
+				cancelIdleHistory = null;
+				if (!ctrl.hasInitiatedGreeting) {
+					void ctrl.loadChatHistory(open);
+				}
+			};
+			if (typeof win.requestIdleCallback === 'function') {
+				const id = win.requestIdleCallback(runLoad, { timeout: 1800 });
+				cancelIdleHistory = () => win.cancelIdleCallback?.(id);
+			} else {
+				const timer = setTimeout(runLoad, 700);
+				cancelIdleHistory = () => clearTimeout(timer);
+			}
+		}
 
 		return () => {
+			cancelIdleHistory?.();
+			clearTimeout(panelCloseTimer);
+			clearOpenScrollTimers();
+			if (streamScrollRaf) {
+				cancelAnimationFrame(streamScrollRaf);
+				streamScrollRaf = 0;
+			}
 			window.removeEventListener('resize', handleResize);
 			ctrl.cleanup();
 		};
@@ -292,8 +363,8 @@
 				ctrl.triggerHappy(1000);
 			}
 			void scrollToBottom(false);
-			setTimeout(() => void scrollToBottom(false), 120);
-			setTimeout(() => void scrollToBottom(false), 450);
+			scheduleOpenScroll(120);
+			scheduleOpenScroll(450);
 		} else if (!isBusyThinking) {
 			botRef?.wink?.('left');
 			ctrl.triggerHappy(1000);
@@ -387,6 +458,7 @@
 			bind:this={panelEl}
 			class="morph-chat-panel"
 			class:is-open={open}
+			class:is-settled-closed={panelSettledClosed && !open}
 			data-fd-barrier
 			role="dialog"
 			aria-label="{botName} 대화창"
@@ -534,13 +606,19 @@
 			clip-path 0.46s cubic-bezier(0.32, 0.72, 0, 1),
 			opacity 0.2s ease 0.26s,
 			box-shadow 0.35s ease;
-		will-change: clip-path, opacity;
+	}
+
+	.morph-chat-panel.is-settled-closed {
+		visibility: hidden;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 
 	.morph-chat-panel.is-open {
 		clip-path: inset(0px 0px 0px 0px round var(--bot-area-radius));
 		opacity: 1;
 		pointer-events: auto;
+		will-change: clip-path, opacity;
 		transition:
 			clip-path 0.52s cubic-bezier(0.16, 1, 0.3, 1),
 			opacity 0.22s ease 0s,

@@ -12,6 +12,7 @@
 		following?: boolean;
 		followLoading?: boolean;
 		interactive?: boolean;
+		eager?: boolean;
 		onFollowToggle?: (artist: CatalogArtist, nextFollowing: boolean) => void;
 		onSelect?: (payload: ArtistSelectPayload) => void;
 	}
@@ -21,6 +22,7 @@
 		following = false,
 		followLoading = false,
 		interactive = true,
+		eager = false,
 		onFollowToggle,
 		onSelect
 	}: Props = $props();
@@ -36,6 +38,7 @@
 	let longPressPos = $state<{ x: number; y: number } | null>(null);
 	let extractedWaveColor = $state('var(--muted-wave)');
 	let stageEl = $state<HTMLDivElement | null>(null);
+	let followSlotEl = $state<HTMLDivElement | null>(null);
 
 	let enterRaf = 0;
 	let unmountTimer: ReturnType<typeof setTimeout> | undefined;
@@ -60,7 +63,7 @@
 
 		const handleOutsideDown = (e: PointerEvent) => {
 			const target = e.target as Node | null;
-			if (target && stageEl?.querySelector('.follow-center-slot')?.contains(target)) {
+			if (target && followSlotEl?.contains(target)) {
 				return;
 			}
 			followOpen = false;
@@ -177,7 +180,7 @@
 	}
 
 	function handleStagePointerDown(e: PointerEvent) {
-		if (e.target && stageEl?.querySelector('.follow-center-slot')?.contains(e.target as Node)) {
+		if (e.target && followSlotEl?.contains(e.target as Node)) {
 			return;
 		}
 		if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -276,8 +279,8 @@
 			class="artist-fd-image"
 			src={resolvedImageSrc}
 			alt={artist.name}
-			loading="eager"
-			decoding="auto"
+			loading={eager ? 'eager' : 'lazy'}
+			decoding="async"
 			objectPosition="50% 40%"
 			disableWave={true}
 			active={false}
@@ -287,6 +290,7 @@
 
 		{#if buttonMounted}
 			<div
+				bind:this={followSlotEl}
 				class="follow-center-slot"
 				class:is-visible={buttonVisible}
 				style:left={longPressPos ? `${longPressPos.x.toFixed(1)}px` : undefined}

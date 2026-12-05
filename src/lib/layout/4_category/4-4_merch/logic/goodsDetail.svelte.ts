@@ -1,4 +1,4 @@
-import { api, auth } from '#lib/auth/auth.svelte';
+import { auth } from '#lib/auth/auth.svelte';
 import { resolveGoodsImageUrl, type CatalogGoods } from '#lib/common/catalog/goods';
 import {
 	DETAIL_GLOW_COLOR_OPTIONS,
@@ -252,7 +252,7 @@ export class GoodsDetailController {
 	}
 
 	private async resolveAccentGlow(url: string, token: number): Promise<void> {
-		const color = await loadImageAverageColor(url);
+		const color = await loadImageAverageColor(url, DETAIL_GLOW_COLOR_OPTIONS);
 		if (token !== this.loadToken || !color) return;
 		this.accentColor = color;
 	}

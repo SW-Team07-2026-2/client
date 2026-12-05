@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import AnimatedCheckbox from '#lib/common/design/AnimatedCheckbox.svelte';
 	import { Accordion, AccordionItem } from '#lib/common/design/accordion';
 	import MarkdownViewer from '#lib/common/design/MarkdownViewer.svelte';
@@ -15,6 +16,8 @@
 		termsList,
 		agreements = $bindable<WelcomeAgreementsMap>({})
 	}: Props = $props();
+
+	const openedTerms = new SvelteSet<number>();
 
 	const isAllAgreed = $derived(
 		termsList.length > 0 && termsList.every((term) => agreements[term.termsId] === true)
@@ -102,7 +105,13 @@
 
 						<div class="term-accordion-col">
 							{#if hasContent}
-								<AccordionItem value={String(term.termsId)} title={term.title}>
+								<AccordionItem
+									value={String(term.termsId)}
+									title={term.title}
+									onToggle={(expanded) => {
+										if (expanded) openedTerms.add(term.termsId);
+									}}
+								>
 									{#snippet header()}
 										<div class="term-header-copy">
 											<span class="term-title-line">
@@ -116,7 +125,9 @@
 									{/snippet}
 
 									<div class="term-markdown-box">
-										<MarkdownViewer content={term.content} class="welcome-terms-md" />
+										{#if openedTerms.has(term.termsId)}
+											<MarkdownViewer content={term.content} class="welcome-terms-md" />
+										{/if}
 									</div>
 								</AccordionItem>
 							{:else}

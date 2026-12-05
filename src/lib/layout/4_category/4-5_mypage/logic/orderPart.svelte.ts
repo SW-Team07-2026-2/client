@@ -4,6 +4,7 @@ import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { formatWon } from '#lib/common/utils/format';
 import { CATALOG_API } from '#lib/config/endpoints';
+import { prefetchDetailApi, prefetchDetailImage } from '../../_shared/logic/detailPrefetch';
 
 export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'REFUNDED' | string;
 
@@ -176,6 +177,8 @@ export class OrderPartController {
 	hasNext = $state(false);
 
 	private loaded = false;
+	private loadToken = 0;
+	private inFlightDetailIds = new Set<number>();
 	private highlightTimer: ReturnType<typeof setTimeout> | null = null;
 
 	private triggerHighlight(orderId: number): void {
@@ -233,7 +236,7 @@ export class OrderPartController {
 		void this.ensureDetail(orderId);
 	};
 
-	get filterTabs(): readonly OrderFilterTab[] {
+	readonly filterTabs = $derived.by<readonly OrderFilterTab[]>(() => {
 		let confirmed = 0;
 		let pending = 0;
 		let cancelled = 0;
@@ -248,15 +251,15 @@ export class OrderPartController {
 			{ key: 'PENDING', label: '결제 대기', count: pending },
 			{ key: 'CANCELLED', label: '취소 · 환불', count: cancelled }
 		];
-	}
+	});
 
-	get filteredOrders(): readonly OrderSummaryDto[] {
+	readonly filteredOrders = $derived.by<readonly OrderSummaryDto[]>(() => {
 		if (this.activeFilter === 'ALL') return this.orders;
 		if (this.activeFilter === 'CANCELLED') {
 			return this.orders.filter((o) => o.status === 'CANCELLED' || o.status === 'REFUNDED');
 		}
 		return this.orders.filter((o) => o.status === this.activeFilter);
-	}
+	});
 
 	setFilter = (filter: OrderFilterKey): void => {
 		this.activeFilter = filter;
@@ -292,17 +295,17 @@ export class OrderPartController {
 		this.productsById = nextMap;
 	};
 
-	private prefetchOrderDetails = async (orderIds: number[]): Promise<void> => {
-		const missing = orderIds.filter((id) => !(id in this.detailsById));
-		if (missing.length === 0) return;
+	private fetchOrderDetailBatch = async (
+		orderIds: number[],
+		token: number
+	): Promise<void> => {
+		const batch = orderIds.filter(
+			(id) => !(id in this.detailsById) && !this.inFlightDetailIds.has(id)
+		);
+		if (batch.length === 0) return;
 
-		// 서버 부하를 피하기 위해 최대 3건씩 순차 배치로 상세 조회
-		const nextDetails: Record<number, OrderDetailDto> = { ...this.detailsById };
-		const productIds: number[] = [];
-		const CONCURRENCY = 3;
-
-		for (let i = 0; i < missing.length; i += CONCURRENCY) {
-			const batch = missing.slice(i, i + CONCURRENCY);
+		for (const id of batch) this.inFlightDetailIds.add(id);
+		try {
 			const results = await Promise.all(
 				batch.map(async (id) => {
 					try {
@@ -314,26 +317,76 @@ export class OrderPartController {
 					}
 				})
 			);
+			if (token !== this.loadToken) return;
 
+			let changed = false;
+			const nextDetails: Record<number, OrderDetailDto> = { ...this.detailsById };
+			const productIds: number[] = [];
 			for (const detail of results) {
 				if (!detail || typeof detail.orderId !== 'number') continue;
 				nextDetails[detail.orderId] = detail;
+				changed = true;
 				const items = Array.isArray(detail.items) ? detail.items : [];
 				for (const it of items) {
 					if (typeof it.productId === 'number') productIds.push(it.productId);
 				}
 			}
-		}
 
-		this.detailsById = nextDetails;
-		if (productIds.length > 0) {
-			await this.fetchMissingProducts(productIds);
+			if (changed) {
+				this.detailsById = nextDetails;
+			}
+			if (productIds.length > 0 && token === this.loadToken) {
+				await this.fetchMissingProducts(productIds);
+			}
+		} finally {
+			for (const id of batch) this.inFlightDetailIds.delete(id);
 		}
 	};
 
-	ensureDetail = async (orderId: number): Promise<void> => {
-		if (orderId in this.detailsById || this.loadingDetailIds[orderId]) return;
+	/** 첫 화면 가시 영역 4건만 우선 병렬 로드하고 나머지는 프레임 양보하며 점진 하이드레이션 */
+	private hydrateOrderDetailsProgressively = async (
+		orderIds: number[],
+		token: number,
+		priorityCount = 4
+	): Promise<void> => {
+		const missing = orderIds.filter((id) => !(id in this.detailsById));
+		if (missing.length === 0) return;
 
+		const head = missing.slice(0, priorityCount);
+		const rest = missing.slice(priorityCount);
+
+		await this.fetchOrderDetailBatch(head, token);
+		if (rest.length === 0 || token !== this.loadToken) return;
+
+		void (async () => {
+			const CONCURRENCY = 3;
+			for (let i = 0; i < rest.length; i += CONCURRENCY) {
+				if (token !== this.loadToken) return;
+				await new Promise<void>((resolve) => {
+					if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+						(window as Window & {
+							requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+						}).requestIdleCallback(() => resolve(), { timeout: 220 });
+					} else {
+						setTimeout(resolve, 40);
+					}
+				});
+				if (token !== this.loadToken) return;
+				await this.fetchOrderDetailBatch(rest.slice(i, i + CONCURRENCY), token);
+			}
+		})();
+	};
+
+	ensureDetail = async (orderId: number): Promise<void> => {
+		if (
+			orderId in this.detailsById ||
+			this.loadingDetailIds[orderId] ||
+			this.inFlightDetailIds.has(orderId)
+		) {
+			return;
+		}
+
+		this.inFlightDetailIds.add(orderId);
 		this.loadingDetailIds = { ...this.loadingDetailIds, [orderId]: true };
 		try {
 			const detail = await api<OrderDetailDto>(CATALOG_API.order(orderId));
@@ -350,6 +403,7 @@ export class OrderPartController {
 			console.error(`Failed to load order detail #${orderId}:`, err);
 			toast.error('주문 상세 정보를 불러오지 못했습니다.');
 		} finally {
+			this.inFlightDetailIds.delete(orderId);
 			const next = { ...this.loadingDetailIds };
 			delete next[orderId];
 			this.loadingDetailIds = next;
@@ -360,11 +414,13 @@ export class OrderPartController {
 		if (this.isLoading) return;
 		if (this.loaded && !force) return;
 
+		const token = ++this.loadToken;
 		this.isLoading = true;
 		this.errorMessage = null;
 		try {
 			const qs = new URLSearchParams({ size: String(PAGE_SIZE) });
 			const res = await api<OrderCursorResponse>(`${CATALOG_API.orders}?${qs.toString()}`);
+			if (token !== this.loadToken) return;
 			const items = Array.isArray(res?.items) ? res.items : [];
 			this.orders = items;
 			this.nextCursor = res?.nextCursor ?? null;
@@ -372,7 +428,11 @@ export class OrderPartController {
 			this.loaded = true;
 
 			if (items.length > 0) {
-				await this.prefetchOrderDetails(items.map((o) => o.orderId));
+				await this.hydrateOrderDetailsProgressively(
+					items.map((o) => o.orderId),
+					token,
+					4
+				);
 			}
 		} catch (err) {
 			console.error('Failed to load orders:', err);
@@ -385,6 +445,7 @@ export class OrderPartController {
 	loadMore = async (): Promise<void> => {
 		if (this.isLoading || this.isLoadingMore || !this.hasNext || !this.nextCursor) return;
 
+		const token = this.loadToken;
 		this.isLoadingMore = true;
 		try {
 			const qs = new URLSearchParams({
@@ -392,6 +453,7 @@ export class OrderPartController {
 				size: String(PAGE_SIZE)
 			});
 			const res = await api<OrderCursorResponse>(`${CATALOG_API.orders}?${qs.toString()}`);
+			if (token !== this.loadToken) return;
 			const nextItems = Array.isArray(res?.items) ? res.items : [];
 			const seen = new Set(this.orders.map((o) => o.orderId));
 			const appended = nextItems.filter((o) => !seen.has(o.orderId));
@@ -401,7 +463,11 @@ export class OrderPartController {
 			this.hasNext = Boolean(res?.hasNext && this.nextCursor);
 
 			if (appended.length > 0) {
-				await this.prefetchOrderDetails(appended.map((o) => o.orderId));
+				await this.hydrateOrderDetailsProgressively(
+					appended.map((o) => o.orderId),
+					token,
+					4
+				);
 			}
 		} catch (err) {
 			console.error('Failed to load more orders:', err);
@@ -484,6 +550,18 @@ export class OrderPartController {
 				}
 			}
 		});
+	};
+
+	prefetchProduct = (item: OrderLineItemDto): void => {
+		const meta = this.productsById[item.productId];
+		const productType = item.productType ?? meta?.productType;
+		prefetchDetailApi(CATALOG_API.product(item.productId));
+		if ((productType === 'PHYSICAL_ALBUM' || meta?.albumId) && typeof meta?.albumId === 'number') {
+			prefetchDetailApi(CATALOG_API.album(meta.albumId));
+		}
+		if (meta?.thumbnailUrl) {
+			prefetchDetailImage(meta.thumbnailUrl);
+		}
 	};
 
 	openProduct = (item: OrderLineItemDto): void => {

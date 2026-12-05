@@ -140,10 +140,16 @@ export class AlertController {
 	hasNext = $state(false);
 
 	private loaded = false;
+	private lastLoadedAt = 0;
 
 	constructor() {
 		externalReadListeners.add(this.applyExternalRead);
 	}
+
+	/** 컴포넌트 언마운트 시 전역 외부 읽음 리스너 해제 (메모리 누수 방지) */
+	dispose = (): void => {
+		externalReadListeners.delete(this.applyExternalRead);
+	};
 
 	private applyExternalRead = (id: number): void => {
 		let changed = false;
@@ -159,16 +165,33 @@ export class AlertController {
 		}
 	};
 
-	get unreadCount(): number {
-		return this.items.filter((item) => !item.isRead).length;
-	}
+	readonly unreadCount = $derived.by<number>(() => {
+		let count = 0;
+		for (const item of this.items) {
+			if (!item.isRead) count += 1;
+		}
+		return count;
+	});
+
+	/** 쿨다운이 지난 경우에만 기존 목록을 유지한 채 백그라운드 최신화 */
+	refreshIfStale = (maxAgeMs = 20_000): void => {
+		if (!this.loaded) {
+			void this.load(false);
+			return;
+		}
+		if (Date.now() - this.lastLoadedAt >= maxAgeMs) {
+			void this.load(true, true);
+		}
+	};
 
 	/** 최초 1회 또는 강제 새로고침 시 알림 목록 조회 */
-	load = async (force = false): Promise<void> => {
+	load = async (force = false, silent = false): Promise<void> => {
 		if (this.isLoading) return;
 		if (this.loaded && !force) return;
 
-		this.isLoading = true;
+		if (!silent || this.items.length === 0) {
+			this.isLoading = true;
+		}
 		this.errorMessage = null;
 		try {
 			const res = await api<AlertCursorResponse>(`${MEMBER_API.notifications}?size=20`);
@@ -176,6 +199,7 @@ export class AlertController {
 			this.nextCursor = res?.nextCursor ?? null;
 			this.hasNext = Boolean(res?.hasNext && this.nextCursor);
 			this.loaded = true;
+			this.lastLoadedAt = Date.now();
 
 			if (!this.hasNext) {
 				alertBadge.setCount(this.unreadCount);

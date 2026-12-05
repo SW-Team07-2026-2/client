@@ -2,6 +2,12 @@
 	import { untrack } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import { FluidSetting, computeFluidWave } from '#lib/common/type/fluid';
+	import { prefersReducedMotion } from '#lib/common/type/spring';
+	import {
+		isDocumentHidden,
+		observeFluidVisibility,
+		subscribeDocumentVisibility
+	} from './fluidCoordinator';
 
 	export type FdLineDirection = 'up' | 'down' | 'left' | 'right';
 
@@ -20,6 +26,10 @@
 		progress?: number;
 		/** true면 기준선 양 끝단을 반원형으로 둥글게 처리 (예: 라운드 프로그레스 트랙과 매칭) */
 		rounded?: boolean;
+		/** true면 active=true 상태로 마운트되어도 intensity=0부터 부드럽게 솟아오름 */
+		animateOnMount?: boolean;
+		/** active=false 전환 후 감쇠가 완전히 끝나 rAF가 정지할 때 호출 */
+		onIdle?: () => void;
 		/** 외부 래퍼 클래스 */
 		class?: string;
 		/** 외부 래퍼 인라인 스타일 */
@@ -34,6 +44,8 @@
 		baseHeight,
 		progress = 1,
 		rounded = false,
+		animateOnMount = false,
+		onIdle,
 		class: klass = '',
 		style,
 		...rest
@@ -73,10 +85,6 @@
 
 	$effect(() => {
 		void active;
-		void direction;
-		void thickness;
-		void resolvedBaseHeight;
-		void canvasReach;
 		void cfg.layers;
 		void cfg.layerGap;
 		void cfg.waveAmp;
@@ -88,15 +96,22 @@
 		void cfg.borderWidth;
 		void cfg.borderColor;
 		void cfg.staticFrontWave;
-		relayout?.();
 		syncControl?.();
+	});
+
+	$effect(() => {
+		void direction;
+		void thickness;
+		void resolvedBaseHeight;
+		void canvasReach;
+		relayout?.();
 	});
 
 	function initEngine(): () => void {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return () => {};
 
-		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const reducedMotion = prefersReducedMotion();
 		const TAU = Math.PI * 2;
 		const BACK_ALPHAS = [0.68, 0.36];
 
@@ -104,11 +119,20 @@
 		let span = 0; // 선의 길이 (가로면 width, 세로면 height)
 		let reach = 0; // 물결이 뻗어나가는 수직/수평 캔버스 영역
 
-		let intensity = active ? 1 : 0;
+		// 프레임당 { x, y } 객체 할당 제거를 위한 재사용 TypedArray 및 엔벨로프 테이블
+		const MAX_PTS = 128;
+		const ptsX = new Float32Array(MAX_PTS);
+		const ptsY = new Float32Array(MAX_PTS);
+		const envTable = new Float32Array(MAX_PTS);
+		let envTableSegments = -1;
+
+		let intensity = animateOnMount && !reducedMotion ? 0 : active ? 1 : 0;
 		let targetIntensity = active ? 1 : 0;
 		let rafId = 0;
 		let lastTs = 0;
 		let clock = 0;
+		let visibleInViewport = true;
+		let docHidden = isDocumentHidden();
 
 		/**
 		 * 겹(layer)별 개별 랜덤 상태
@@ -176,13 +200,26 @@
 
 			const cw = Math.max(1, Math.round(isVertical ? reach : span));
 			const ch = Math.max(1, Math.round(isVertical ? span : reach));
+			const targetW = Math.max(1, Math.round(cw * dpr));
+			const targetH = Math.max(1, Math.round(ch * dpr));
 
-			canvas.width = Math.max(1, Math.round(cw * dpr));
-			canvas.height = Math.max(1, Math.round(ch * dpr));
-			canvas.style.width = `${cw}px`;
-			canvas.style.height = `${ch}px`;
+			if (canvas.width !== targetW || canvas.height !== targetH) {
+				canvas.width = targetW;
+				canvas.height = targetH;
+				canvas.style.width = `${cw}px`;
+				canvas.style.height = `${ch}px`;
+			}
 
 			readColors();
+		}
+
+		function ensureEnvTable(segments: number) {
+			if (envTableSegments === segments) return;
+			envTableSegments = segments;
+			for (let i = 0; i <= segments; i++) {
+				const t = i / segments;
+				envTable[i] = Math.pow(Math.sin(Math.PI * t), 0.85);
+			}
 		}
 
 		function drawWaveLayer(
@@ -207,7 +244,7 @@
 			const layerPhase = motion.phase + layerIdx * 1.65;
 
 			const segments = Math.max(24, Math.min(120, Math.round(curSpan / 6)));
-			const pts: Array<{ x: number; y: number }> = new Array(segments + 1);
+			ensureEnvTable(segments);
 
 			const dir = direction;
 			const baseThickness = Math.max(0, thickness);
@@ -219,20 +256,24 @@
 				const t = i / segments;
 				const along = capR + t * waveSpan;
 
-				// 양 끝단에서 0으로 부드럽게 수렴하는 벨(사인) 엔벨로프
-				const env = Math.pow(Math.sin(Math.PI * t), 0.85);
+				// 양 끝단에서 0으로 부드럽게 수렴하는 벨(사인) 엔벨로프 (캐시 조회)
+				const env = envTable[i];
 				const w = amp > 0 ? computeFluidWave(along, layerIdx * 19, t * TAU, k, layerPhase, seed) : 0;
 				const rise = Math.max(0, (baseRise + w * amp) * env * effIntensity);
 				const offset = baseThickness + rise;
 
 				if (dir === 'up') {
-					pts[i] = { x: along, y: curReach - offset };
+					ptsX[i] = along;
+					ptsY[i] = curReach - offset;
 				} else if (dir === 'down') {
-					pts[i] = { x: along, y: offset };
+					ptsX[i] = along;
+					ptsY[i] = offset;
 				} else if (dir === 'left') {
-					pts[i] = { x: curReach - offset, y: along };
+					ptsX[i] = curReach - offset;
+					ptsY[i] = along;
 				} else {
-					pts[i] = { x: offset, y: along };
+					ptsX[i] = offset;
+					ptsY[i] = along;
 				}
 			}
 
@@ -243,26 +284,25 @@
 				ctx.arc(capR, curReach - capR, capR, Math.PI * 0.5, Math.PI * 1.5);
 			} else if (dir === 'up') {
 				ctx.moveTo(0, curReach);
-				ctx.lineTo(pts[0].x, pts[0].y);
+				ctx.lineTo(ptsX[0], ptsY[0]);
 			} else if (dir === 'down') {
 				ctx.moveTo(0, 0);
-				ctx.lineTo(pts[0].x, pts[0].y);
+				ctx.lineTo(ptsX[0], ptsY[0]);
 			} else if (dir === 'left') {
 				ctx.moveTo(curReach, 0);
-				ctx.lineTo(pts[0].x, pts[0].y);
+				ctx.lineTo(ptsX[0], ptsY[0]);
 			} else {
 				ctx.moveTo(0, 0);
-				ctx.lineTo(pts[0].x, pts[0].y);
+				ctx.lineTo(ptsX[0], ptsY[0]);
 			}
 
 			// 부드러운 2차 베지어 곡선으로 물결 윤곽 연결
-			for (let i = 1; i < pts.length - 1; i++) {
-				const midX = (pts[i].x + pts[i + 1].x) * 0.5;
-				const midY = (pts[i].y + pts[i + 1].y) * 0.5;
-				ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+			for (let i = 1; i < segments; i++) {
+				const midX = (ptsX[i] + ptsX[i + 1]) * 0.5;
+				const midY = (ptsY[i] + ptsY[i + 1]) * 0.5;
+				ctx.quadraticCurveTo(ptsX[i], ptsY[i], midX, midY);
 			}
-			const last = pts[pts.length - 1];
-			ctx.lineTo(last.x, last.y);
+			ctx.lineTo(ptsX[segments], ptsY[segments]);
 
 			// 직선 기준선 끝점으로 닫기 (rounded일 때는 우측 반원 캡)
 			if (useRoundCaps) {
@@ -348,6 +388,10 @@
 
 		function tick(now: number) {
 			rafId = 0;
+			if (!visibleInViewport || docHidden) {
+				lastTs = 0;
+				return;
+			}
 			const dt = lastTs ? Math.min(0.05, (now - lastTs) / 1000) : 1 / 60;
 			lastTs = now;
 
@@ -369,10 +413,13 @@
 			render();
 
 			// active=true 이거나, active=false로 감쇠 중일 때만 rAF 유지
-			if (!reducedMotion && (targetIntensity > 0 || intensity > 0.002)) {
+			if (!reducedMotion && visibleInViewport && !docHidden && (targetIntensity > 0 || intensity > 0.002)) {
 				rafId = requestAnimationFrame(tick);
 			} else {
 				lastTs = 0;
+				if (targetIntensity === 0 && intensity <= 0.002) {
+					onIdle?.();
+				}
 			}
 		}
 
@@ -381,11 +428,21 @@
 			if (reducedMotion) {
 				intensity = targetIntensity;
 				render();
+				if (targetIntensity === 0) onIdle?.();
 				return;
 			}
-			if (!rafId) {
+			if (!visibleInViewport || docHidden) {
+				stopLoop();
+				return;
+			}
+			if (!rafId && (targetIntensity > 0 || intensity > 0.002)) {
 				lastTs = 0;
 				rafId = requestAnimationFrame(tick);
+			} else if (!rafId) {
+				render();
+				if (targetIntensity === 0 && intensity <= 0.002) {
+					onIdle?.();
+				}
 			}
 		}
 
@@ -394,12 +451,31 @@
 			render();
 		};
 		redraw = () => {
-			if (!rafId) render();
+			if (!rafId && visibleInViewport && !docHidden) render();
 		};
 		syncControl = () => {
 			readColors();
 			ensureRunning();
 		};
+
+		const stopVisibility = observeFluidVisibility(wrap, (visible) => {
+			visibleInViewport = visible;
+			if (!visible) {
+				stopLoop();
+			} else if (!docHidden) {
+				if (span === 0) layout();
+				ensureRunning();
+			}
+		});
+
+		const stopDocVisibility = subscribeDocumentVisibility((hidden) => {
+			docHidden = hidden;
+			if (hidden) {
+				stopLoop();
+			} else if (visibleInViewport) {
+				ensureRunning();
+			}
+		});
 
 		layout();
 		ensureRunning();
@@ -412,6 +488,8 @@
 
 		return () => {
 			stopLoop();
+			stopVisibility();
+			stopDocVisibility();
 			ro.disconnect();
 			relayout = undefined;
 			redraw = undefined;

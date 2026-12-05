@@ -72,6 +72,7 @@
 		allLabel?: string;
 		showHeader?: boolean;
 		showCount?: boolean;
+		paused?: boolean;
 		onchange?: (selected: string[]) => void;
 		/** 칩 목록 하단에 구분선과 함께 삽입할 보조 컨트롤 슬롯 */
 		footer?: Snippet;
@@ -87,6 +88,7 @@
 		allLabel = '전체',
 		showHeader = true,
 		showCount = false,
+		paused = false,
 		onchange,
 		footer,
 		class: klass = ''
@@ -148,6 +150,7 @@
 			<FdCheckButton
 				{...FILTER_CHIP_STYLE_PROPS}
 				preventAutoToggle
+				{paused}
 				checked={isAllSelected}
 				onchange={handleAllToggle}
 			>
@@ -165,6 +168,7 @@
 			<FdCheckButton
 				{...(item.isProvince ? FILTER_PROVINCE_CHIP_STYLE_PROPS : FILTER_CHIP_STYLE_PROPS)}
 				preventAutoToggle
+				{paused}
 				checked={isItemChecked}
 				onchange={(next) => handleToggle(item.value, next)}
 			>

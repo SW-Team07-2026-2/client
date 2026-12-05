@@ -168,7 +168,10 @@ export class MainSectionController {
 		this.idlePremount.schedule(
 			MAIN_SECTION_KEYS,
 			(key) => this.mountedSections[key],
-			(key) => this.ensureMounted(key)
+			(key) => this.ensureMounted(key),
+			200,
+			180,
+			() => this.isSliding || this.isSwiping
 		);
 	};
 

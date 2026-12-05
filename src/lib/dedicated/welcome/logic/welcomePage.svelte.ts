@@ -1,4 +1,4 @@
-import { goto } from '$app/navigation';
+import { goto, preloadCode } from '$app/navigation';
 import { auth, clearSignupFlow, isSignupFlowActive } from '#lib/auth';
 import { toast } from '#lib/common/logic';
 import {
@@ -38,19 +38,27 @@ export class WelcomePageController {
 	init = async (): Promise<void> => {
 		auth.captureXsrfFromUrl();
 
-		if (await auth.checkAuth(false)) {
-			await goto('/artist', { replaceState: true });
-			return;
-		}
-
-		if (!isSignupFlowActive()) {
-			clearSignupFlow();
-			await goto('/', { replaceState: true });
-			return;
-		}
-
-		const sessionStatus = await checkSignupSession();
-		if (sessionStatus === 'EXPIRED') {
+		const signupActive = isSignupFlowActive();
+		if (signupActive) {
+			// 가입 플로우 진입 시 인증 상태와 가입 세션을 병렬 확인해 워터폴 제거
+			const [isAuthed, sessionStatus] = await Promise.all([
+				auth.checkAuth(false),
+				checkSignupSession()
+			]);
+			if (isAuthed) {
+				await goto('/artist', { replaceState: true });
+				return;
+			}
+			if (sessionStatus === 'EXPIRED') {
+				clearSignupFlow();
+				await goto('/', { replaceState: true });
+				return;
+			}
+		} else {
+			if (await auth.checkAuth(false)) {
+				await goto('/artist', { replaceState: true });
+				return;
+			}
 			clearSignupFlow();
 			await goto('/', { replaceState: true });
 			return;
@@ -126,6 +134,8 @@ export class WelcomePageController {
 	proceedToTerms = (): void => {
 		if (this.selectedIds.length === 0) return;
 		this.artistsPassed = true;
+		// 약관 단계 진입 시점부터 최종 이동 대상(/artist) 라우트 코드 청크를 백그라운드 프리로드
+		void preloadCode('/(user)/artist').catch(() => {});
 		void goto('/welcome?step=terms');
 	};
 
@@ -146,6 +156,7 @@ export class WelcomePageController {
 		if (this.isSubmitting) return;
 		this.isSubmitting = true;
 		this.isCompleting = true;
+		void preloadCode('/(user)/artist').catch(() => {});
 
 		try {
 			await Promise.all([

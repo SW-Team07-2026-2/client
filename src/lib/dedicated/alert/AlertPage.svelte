@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { goBackOrFallback, isMobile } from '#lib/common/logic';
 	import PcAlertView from './design/pc/PcAlertView.svelte';
 	import { AlertController } from './logic/alert.svelte';
@@ -26,11 +26,15 @@
 				hasLoaded = true;
 				void ctrl.load();
 			} else if (isNowActive && !wasActive) {
-				// Keep-Alive 재진입 시 기존 목록을 즉시 표시하면서 백그라운드 갱신
-				void ctrl.load();
+				// Keep-Alive 재진입 시 쿨다운을 거쳐 기존 목록을 유지한 채 백그라운드 갱신
+				ctrl.refreshIfStale(20_000);
 			}
 			wasActive = isNowActive;
 		});
+	});
+
+	onDestroy(() => {
+		ctrl.dispose();
 	});
 
 	function handleBack() {

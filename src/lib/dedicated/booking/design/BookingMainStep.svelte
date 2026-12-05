@@ -129,6 +129,18 @@
 
 	const isGlassPhase = $derived(phase === 'loading' || phase === 'queue');
 	const isStagePhase = $derived(phase === 'seats' || phase === 'payment');
+	let isSolidBg = $state(false);
+
+	$effect(() => {
+		if (isGlassPhase) {
+			isSolidBg = false;
+			return;
+		}
+		const timer = setTimeout(() => {
+			isSolidBg = true;
+		}, 400);
+		return () => clearTimeout(timer);
+	});
 	const selectedSessionLabel = $derived.by(() => {
 		const dateText = formatBookingSessionDate(selectedSession?.startsAt || concert?.startsAt);
 		if (!concert || concert.sessions.length <= 1 || selectedSessionId === null) {
@@ -211,6 +223,7 @@
 <div
 	class="booking-overlay"
 	class:is-glass={isGlassPhase}
+	class:is-solid={isSolidBg}
 	in:fade|global={{ duration: reducedMotion ? 0 : 260, easing: cubicOut }}
 	out:fly|global={{
 		y: reducedMotion ? 0 : 44,
@@ -347,6 +360,11 @@
 		background: var(--glass-bg);
 		-webkit-backdrop-filter: var(--glass-filter-2);
 		backdrop-filter: var(--glass-filter-2);
+	}
+
+	.booking-overlay.is-solid {
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 
 	.booking-container {

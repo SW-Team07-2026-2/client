@@ -1,5 +1,5 @@
 import { goto, preloadCode } from '$app/navigation';
-import { auth, clearSignupFlow, SIGNUP_FLOW_KEY } from '#lib/auth';
+import { auth, clearSignupFlow, isSignupFlowActive, SIGNUP_FLOW_KEY } from '#lib/auth';
 import { mapArtistItem, type ArtistItemDto, type CatalogArtist } from '#lib/common/catalog/artists';
 import { CATALOG_DEFAULT_PAGE_SIZE, fetchCatalogPage } from '#lib/common/catalog/catalogFeed';
 import { DEFAULT_FOLLOW_SORT } from '#lib/common/type/filterOptions';
@@ -18,6 +18,8 @@ import { checkSignupSession } from '#lib/dedicated/welcome/welcome';
  */
 export class FirstDisplayController {
 	private artistPreloadStarted = false;
+	/** 인증·가입 세션 확인 결과 로그인 화면에 머무르게 된 경우 true (기로그인 리다이렉트 중 WebGL 로드 차단) */
+	authConfirmedLoggedOut = $state(false);
 
 	get isLoggedIn(): boolean {
 		return Boolean(auth.isLoggedIn && auth.user);
@@ -42,14 +44,35 @@ export class FirstDisplayController {
 		let cancelled = false;
 		auth.captureXsrfFromUrl();
 
-		// 이미 로그인된 상태로 '/' 진입 시 스플래시 진행 중 /artist 코드 선행 로드
+		// 이미 로그인된 상태로 '/' 진입 시 스플래시 진행 중 /artist 코드 + 1페이지 데이터 병렬 선행 로드
 		if (!hasOverlayChildren() && auth.isLoggedIn) {
-			void preloadCode('/(user)/artist').catch(() => {
-				// 코드 프리로드 실패 시 goto 시점 로드로 폴백
-			});
+			this.artistPreloadStarted = true;
+			void this.warmupArtistRoute();
 		}
 
 		const redirectByAuthState = async () => {
+			if (!hasOverlayChildren() && isSignupFlowActive()) {
+				// 카카오 OAuth 복귀 직후에는 인증·가입 세션·/welcome 코드 청크를 병렬 확인
+				const [isAuthed, signupStatus] = await Promise.all([
+					auth.checkAuth(false),
+					checkSignupSession(),
+					preloadCode('/welcome').catch(() => {})
+				]);
+				if (cancelled || hasOverlayChildren()) return;
+				if (isAuthed && auth.isLoggedIn) {
+					await goto('/artist', { replaceState: true });
+					return;
+				}
+				if (signupStatus === 'VALID') {
+					sessionStorage.setItem(SIGNUP_FLOW_KEY, '1');
+					await goto('/welcome', { replaceState: true });
+					return;
+				}
+				clearSignupFlow();
+				this.authConfirmedLoggedOut = true;
+				return;
+			}
+
 			const isAuthed = await auth.checkAuth();
 			if (cancelled || hasOverlayChildren()) return;
 			if (isAuthed && auth.isLoggedIn) {
@@ -68,6 +91,7 @@ export class FirstDisplayController {
 
 			if (!hasOverlayChildren()) {
 				clearSignupFlow();
+				this.authConfirmedLoggedOut = true;
 			}
 		};
 

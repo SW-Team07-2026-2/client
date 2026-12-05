@@ -68,6 +68,35 @@
 	function prefetchAlbum(group: AlbumCardGroup) {
 		onPrefetchAlbum?.(group);
 	}
+
+	function handleTouchPointerDown(e: PointerEvent, group: AlbumCardGroup) {
+		if (e.pointerType !== 'touch' || !onPrefetchAlbum) return;
+		const startX = e.clientX;
+		const startY = e.clientY;
+		let done = false;
+		const cleanup = () => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			window.removeEventListener('pointermove', onMove, true);
+			window.removeEventListener('pointercancel', cleanup, true);
+			window.removeEventListener('pointerup', cleanup, true);
+		};
+		const onMove = (ev: PointerEvent) => {
+			if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
+				cleanup();
+			}
+		};
+		const timer = setTimeout(() => {
+			if (!done) {
+				cleanup();
+				prefetchAlbum(group);
+			}
+		}, 45);
+		window.addEventListener('pointermove', onMove, { capture: true, passive: true });
+		window.addEventListener('pointercancel', cleanup, true);
+		window.addEventListener('pointerup', cleanup, true);
+	}
 </script>
 
 <!-- 마이페이지 > 보유 음반 파트 (4-3_album PcAlbumItem · MbAlbumItem 그대로 재사용, 순수 렌더링) -->
@@ -121,7 +150,7 @@
 		</div>
 
 		<div class="album-grid" class:is-mobile={mobile} class:is-pc={!mobile}>
-			{#each groups as group (group.key)}
+			{#each groups as group, idx (group.key)}
 				<div
 					class="feed-card-slot"
 					class:is-mobile={mobile}
@@ -129,12 +158,22 @@
 					onpointerenter={(e) => {
 						if (e.pointerType === 'mouse') prefetchAlbum(group);
 					}}
-					ontouchstart={() => prefetchAlbum(group)}
+					onpointerdown={(e) => handleTouchPointerDown(e, group)}
 				>
 					{#if mobile}
-						<MbAlbumItem {group} interactive={true} onSelect={onSelectAlbum} />
+						<MbAlbumItem
+							{group}
+							interactive={true}
+							eager={idx < 6}
+							onSelect={onSelectAlbum}
+						/>
 					{:else}
-						<PcAlbumItem {group} interactive={true} onSelect={onSelectAlbum} />
+						<PcAlbumItem
+							{group}
+							interactive={true}
+							eager={idx < 8}
+							onSelect={onSelectAlbum}
+						/>
 					{/if}
 				</div>
 			{/each}
@@ -204,6 +243,12 @@
 
 	.feed-card-slot {
 		min-width: 0;
+		contain: layout style;
+	}
+
+	.feed-card-slot.is-mobile {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 166px;
 	}
 
 	.state-box {

@@ -10,6 +10,7 @@ import {
 import { countActiveFilters } from '#lib/common/type/filterOptions';
 import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
 import { trackFeedItemClick } from '#lib/common/logic/analytics';
+import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 import { CatalogFeedController } from '../../_shared/logic/catalogFeedController.svelte';
 import { albumDetailState, type AlbumMediaItem } from './albumDetailState.svelte';
 
@@ -69,26 +70,30 @@ export class AlbumCategoryController {
 			category: 'album',
 			entityLabel: '앨범',
 			mapItem: mapAlbumOrPhysicalItem,
-			onPageLoaded: (res) => {
-				albumDetailState.cacheAlbums(this.feed.items);
+			extractImageUrls: (items) => items.map(resolveAlbumCoverUrl),
+			onPageLoaded: (res, isFirstPage) => {
+				albumDetailState.cacheAlbums(res.items);
 				const missingMetaIds = res.items
 					.filter((item) => !item.albumMeta)
 					.map((item) => item.albumId);
 				if (missingMetaIds.length > 0) {
 					albumDetailState.ensureAlbumCovers(missingMetaIds);
 				}
+				if (!res.degraded && res.items.length > 0) {
+					prewarmFdImages(res.items.map(resolveAlbumCoverUrl), isFirstPage ? 8 : 6);
+				}
 			}
 		});
 	}
 
 	/**
-	 * 같은 albumId를 가진 피지컬 상품들을 앨범 단위 카드 1개로 통합.
+	 * 같은 albumId를 가진 피지컬 상품들을 앨범 단위 카드 1개로 통합 ($derived 메모이제이션).
 	 * - 제목: 실제 앨범명(meta.title -> albumTitle -> item.title)
 	 * - 앞쪽 커버: 실제 앨범 커버(meta.coverUrl -> 상품 썸네일)
 	 * - 뒤쪽 미디어: 해당 앨범의 모든 LP·CD·카세트(최대 4개)
 	 * - 하단 메타: 보유 포맷 뱃지 전부 + 최저가
 	 */
-	get groupedAlbums(): AlbumCardGroup[] {
+	readonly groupedAlbums = $derived.by<AlbumCardGroup[]>(() => {
 		const groups = new Map<string, CatalogAlbum[]>();
 
 		for (const item of this.feed.items) {
@@ -199,7 +204,7 @@ export class AlbumCategoryController {
 		}
 
 		return result;
-	}
+	});
 
 	get emptyTitle(): string {
 		const mode = catalogFeed.resolvedFeedMode;

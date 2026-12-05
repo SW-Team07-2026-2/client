@@ -21,6 +21,7 @@
 	interface Props {
 		goods: CatalogGoods;
 		interactive?: boolean;
+		eager?: boolean;
 		cartLoading?: boolean;
 		cartCompleted?: boolean;
 		onSelect?: (payload: GoodsSelectPayload) => void;
@@ -30,6 +31,7 @@
 	let {
 		goods,
 		interactive = true,
+		eager = false,
 		cartLoading = false,
 		cartCompleted = false,
 		onSelect,
@@ -49,47 +51,25 @@
 	const priceText = $derived(formatGoodsPrice(goods.price));
 	const isSoldOut = $derived(goods.badge === '품절');
 
-	const cartBtnSetting = $derived.by(() => {
-		if (cartLoading) {
-			return new FluidSetting({
-				radius: 999,
-				inset: 6,
-				color: 'var(--white-3)',
-				hoverColor: 'var(--white-3)',
-				pressColor: 'var(--white-3)',
-				textColor: 'var(--bg)',
-				waveColor: 'var(--muted)',
-				hoverWaveColor: 'var(--muted)',
-				borderWidth: 0,
-				layers: 2,
-				layerGap: 3.4,
-				waveAmp: 2.2,
-				waveLength: 52,
-				spin: 3.6,
-				bulge: 0,
-				reach: 0,
-				clickReactive: false,
-				pauseWhenIdle: false
-			});
-		}
-
-		return new FluidSetting({
-			radius: 10,
-			inset: 6,
-			color: isSoldOut ? 'var(--surface-3)' : cartCompleted ? 'var(--white-2)' : 'var(--white)',
-			hoverColor: isSoldOut ? 'var(--surface-3)' : 'var(--white)',
-			pressColor: 'var(--white-3)',
-			textColor: isSoldOut ? 'var(--muted)' : 'var(--bg)',
-			waveColor: 'var(--muted)',
-			borderWidth: 0,
-			layers: 0,
-			layerGap: 0,
-			waveAmp: 0,
-			bulge: 0,
-			reach: 0,
-			clickReactive: !isSoldOut && !cartCompleted,
-			pauseWhenIdle: true
-		});
+	const LOADING_CART_BTN_SETTING = new FluidSetting({
+		radius: 999,
+		inset: 6,
+		color: 'var(--white-3)',
+		hoverColor: 'var(--white-3)',
+		pressColor: 'var(--white-3)',
+		textColor: 'var(--bg)',
+		waveColor: 'var(--muted)',
+		hoverWaveColor: 'var(--muted)',
+		borderWidth: 0,
+		layers: 2,
+		layerGap: 3.4,
+		waveAmp: 2.2,
+		waveLength: 52,
+		spin: 3.6,
+		bulge: 0,
+		reach: 0,
+		clickReactive: false,
+		pauseWhenIdle: false
 	});
 
 	function syncCardTint() {
@@ -134,10 +114,14 @@
 	});
 
 	function handleSelect() {
-		if (imgEl && imageUrl) {
-			extractImageAverageColor(imgEl, imageUrl, DETAIL_GLOW_COLOR_OPTIONS);
-		}
+		const el = imgEl;
+		const url = imageUrl;
 		onSelect?.({ goods });
+		if (el && url) {
+			queueMicrotask(() => {
+				extractImageAverageColor(el, url, DETAIL_GLOW_COLOR_OPTIONS);
+			});
+		}
 	}
 
 	function handleQuickCart(e: MouseEvent) {
@@ -184,8 +168,8 @@
 							src={imageUrl}
 							alt={goods.name}
 							crossorigin={imgCrossOrigin}
-							loading="eager"
-							decoding="auto"
+							loading={eager ? 'eager' : 'lazy'}
+							decoding="async"
 							onload={handleImgLoad}
 							onerror={handleImgError}
 						/>
@@ -228,33 +212,44 @@
 				class:is-completed={cartCompleted}
 				class:is-soldout={isSoldOut}
 			>
-				<FdButton
-					class="mb-goods-cart-fd-btn"
-					setting={cartBtnSetting}
-					fullWidth
-					disabled={isSoldOut}
-					aria-busy={cartLoading || undefined}
-					aria-label={isSoldOut
-						? '품절'
-						: cartLoading
-							? '장바구니에 담는 중'
+				{#if cartLoading}
+					<FdButton
+						class="mb-goods-cart-fd-btn"
+						setting={LOADING_CART_BTN_SETTING}
+						fullWidth
+						aria-busy={true}
+						aria-label="장바구니에 담는 중"
+						onclick={handleQuickCart}
+					>
+						<span class="cart-btn-content is-hidden" aria-hidden="true"></span>
+					</FdButton>
+				{:else}
+					<button
+						type="button"
+						class="mb-goods-cart-static-btn"
+						class:is-completed={cartCompleted}
+						class:is-soldout={isSoldOut}
+						disabled={isSoldOut}
+						aria-label={isSoldOut
+							? '품절'
 							: cartCompleted
 								? `${goods.name} 장바구니에 담김`
 								: `${goods.name} 장바구니에 담기`}
-					onclick={handleQuickCart}
-				>
-					<span class="cart-btn-content" class:is-hidden={cartLoading}>
-						{#if isSoldOut}
-							<span>품절</span>
-						{:else if cartCompleted}
-							<CheckIcon size={15} strokeWidth={2.4} animating={true} />
-							<span>담김</span>
-						{:else}
-							<ShoppingBagIcon size={15} />
-							<span>담기</span>
-						{/if}
-					</span>
-				</FdButton>
+						onclick={handleQuickCart}
+					>
+						<span class="cart-btn-content">
+							{#if isSoldOut}
+								<span>품절</span>
+							{:else if cartCompleted}
+								<CheckIcon size={15} strokeWidth={2.4} animating={true} />
+								<span>담김</span>
+							{:else}
+								<ShoppingBagIcon size={15} />
+								<span>담기</span>
+							{/if}
+						</span>
+					</button>
+				{/if}
 			</div>
 		</div>
 	</div>
@@ -460,6 +455,47 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+	}
+
+	.mb-goods-cart-static-btn {
+		position: relative;
+		width: 100%;
+		min-width: 0;
+		height: 36px;
+		padding: 0;
+		margin: 0;
+		border: none;
+		border-radius: 10px;
+		background: var(--white);
+		color: var(--bg);
+		font: inherit;
+		font-size: 0.82rem;
+		font-weight: var(--fw-bold);
+		letter-spacing: -0.01em;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background-color 0.14s ease,
+			transform 0.14s ease;
+	}
+
+	.mb-goods-cart-static-btn:active:not(:disabled):not(.is-completed) {
+		background: var(--white-3);
+		transform: scale(0.97);
+	}
+
+	.mb-goods-cart-static-btn.is-completed {
+		background: var(--white-2);
+		cursor: default;
+	}
+
+	.mb-goods-cart-static-btn.is-soldout {
+		background: var(--surface-3);
+		color: var(--muted);
+		cursor: default;
 	}
 
 	.goods-cart-slot.is-loading :global(.fd-btn.mb-goods-cart-fd-btn),

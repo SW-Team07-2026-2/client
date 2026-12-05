@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy, untrack } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { Accordion, AccordionItem } from '#lib/common/design/accordion';
@@ -64,6 +65,7 @@
 		backLabel?: string;
 		onClose: () => void;
 		onGoToArtist: (artistId: number) => void;
+		onPrefetchArtist?: (artistId: number) => void;
 		onSelectSession?: (sessionId: number) => void;
 		onStartBooking: () => void;
 		onRefreshStatus?: () => void;
@@ -71,6 +73,7 @@
 		onOpenEntryQr?: () => void;
 		onShareLink: () => void;
 		onSelectSimilarConcert?: (payload: ConcertSelectPayload) => void;
+		onPrefetchSimilarConcert?: (concert: CatalogConcert) => void;
 	}
 
 	let {
@@ -108,13 +111,15 @@
 		backLabel = '목록으로',
 		onClose,
 		onGoToArtist,
+		onPrefetchArtist,
 		onSelectSession,
 		onStartBooking,
 		onRefreshStatus,
 		onGoToTicketHistory,
 		onOpenEntryQr,
 		onShareLink,
-		onSelectSimilarConcert
+		onSelectSimilarConcert,
+		onPrefetchSimilarConcert
 	}: Props = $props();
 
 	const HERO_RADIUS = 24;
@@ -122,7 +127,7 @@
 
 	let extractedWaveColor = $state('');
 	let heroMediaWidth = $state(320);
-	let ctaBtnWidth = $state(240);
+	let actionGroupWidth = $state(240);
 	let refreshBtnHovered = $state(false);
 	let qrBtnHovered = $state(false);
 
@@ -151,17 +156,46 @@
 	const heroImageSetting = $derived(
 		createWaveRectSetting(heroMediaWidth, 4 / 3, HERO_RADIUS, HERO_WAVES_PER_EDGE)
 	);
-	const ctaSetting = $derived(createPrimaryCtaSetting(ctaBtnWidth, !isOnSale));
-	const bookedCtaSetting = $derived(createPrimaryCtaSetting(ctaBtnWidth, false));
+	const showRefreshSlot = $derived(!isCurrentSessionBooked && !isOnSale && !isClosed);
+	const showRightActionSlot = $derived(isCurrentSessionBooked || showRefreshSlot);
+
+	// QR/새로고침 슬롯 확장 애니메이션 중 20회 이상 FluidSetting 재할당을 막기 위해 안정된 목표 폭을 24px 단위로 양자화
+	const quantizedCtaWidth = $derived.by(() => {
+		const raw = Math.max(150, actionGroupWidth - (showRightActionSlot ? 58 : 0));
+		return Math.max(144, Math.round(raw / 24) * 24);
+	});
+	const ctaSetting = $derived(createPrimaryCtaSetting(quantizedCtaWidth, !isOnSale));
+	const bookedCtaSetting = $derived(createPrimaryCtaSetting(quantizedCtaWidth, false));
 	const activeCtaSetting = $derived(isCurrentSessionBooked ? bookedCtaSetting : ctaSetting);
 	const activeCtaDisabled = $derived(
 		isCurrentSessionBooked
 			? false
 			: !isOnSale || (sessions.length > 1 && selectedSessionId === null)
 	);
-	const showRefreshSlot = $derived(!isCurrentSessionBooked && !isOnSale && !isClosed);
-	const showRightActionSlot = $derived(isCurrentSessionBooked || showRefreshSlot);
 	const activeCtaLabel = $derived(isCurrentSessionBooked ? '예매 내역 보기' : ctaLabel);
+
+	let rightSlotMounted = $state(
+		untrack(() => isCurrentSessionBooked || (!isOnSale && !isClosed))
+	);
+	let rightSlotUnmountTimer: ReturnType<typeof setTimeout> | undefined;
+
+	$effect(() => {
+		if (showRightActionSlot) {
+			clearTimeout(rightSlotUnmountTimer);
+			rightSlotUnmountTimer = undefined;
+			rightSlotMounted = true;
+		} else if (rightSlotMounted) {
+			clearTimeout(rightSlotUnmountTimer);
+			rightSlotUnmountTimer = setTimeout(() => {
+				rightSlotUnmountTimer = undefined;
+				rightSlotMounted = false;
+			}, 380);
+		}
+	});
+
+	onDestroy(() => {
+		clearTimeout(rightSlotUnmountTimer);
+	});
 
 	function handlePrimaryCtaClick() {
 		if (isCurrentSessionBooked) {
@@ -280,6 +314,10 @@
 					<button
 						type="button"
 						class="artist-chip-btn"
+						onpointerenter={(e) => {
+							if (e.pointerType === 'mouse') onPrefetchArtist?.(artist.id);
+						}}
+						onpointerdown={() => onPrefetchArtist?.(artist.id)}
 						onclick={() => onGoToArtist(artist.id)}
 					>
 						<span>{artist.name}</span>
@@ -304,8 +342,8 @@
 				</div>
 			{/if}
 
-			<div class="booking-action-group">
-				<div class="booking-cta-wrap" bind:clientWidth={ctaBtnWidth}>
+			<div class="booking-action-group" bind:clientWidth={actionGroupWidth}>
+				<div class="booking-cta-wrap">
 					<FdButton
 						setting={activeCtaSetting}
 						fullWidth
@@ -343,33 +381,35 @@
 						refreshBtnHovered = false;
 					}}
 				>
-					{#if isCurrentSessionBooked}
-						<FdButton
-							setting={QR_ICON_BTN_SETTING}
-							class="concert-qr-fd-btn"
-							tabindex={showRightActionSlot ? 0 : -1}
-							aria-label="입장 QR 코드 보기"
-							title="입장 QR 코드 보기"
-							onclick={() => onOpenEntryQr?.()}
-						>
-							<QrCodeIcon size={20} strokeWidth={1.9} hovered={qrBtnHovered} />
-						</FdButton>
-					{:else}
-						<FdButton
-							setting={QR_ICON_BTN_SETTING}
-							class="concert-qr-fd-btn"
-							disabled={!showRefreshSlot || isRefreshing}
-							tabindex={showRefreshSlot ? 0 : -1}
-							aria-label="예매 상태 새로고침"
-							title="예매 상태 새로고침"
-							onclick={() => onRefreshStatus?.()}
-						>
-							<RefreshCcwIcon
-								size={20}
-								strokeWidth={1.9}
-								hovered={refreshBtnHovered || isRefreshing}
-							/>
-						</FdButton>
+					{#if rightSlotMounted}
+						{#if isCurrentSessionBooked}
+							<FdButton
+								setting={QR_ICON_BTN_SETTING}
+								class="concert-qr-fd-btn"
+								tabindex={showRightActionSlot ? 0 : -1}
+								aria-label="입장 QR 코드 보기"
+								title="입장 QR 코드 보기"
+								onclick={() => onOpenEntryQr?.()}
+							>
+								<QrCodeIcon size={20} strokeWidth={1.9} hovered={qrBtnHovered} />
+							</FdButton>
+						{:else}
+							<FdButton
+								setting={QR_ICON_BTN_SETTING}
+								class="concert-qr-fd-btn"
+								disabled={!showRefreshSlot || isRefreshing}
+								tabindex={showRefreshSlot ? 0 : -1}
+								aria-label="예매 상태 새로고침"
+								title="예매 상태 새로고침"
+								onclick={() => onRefreshStatus?.()}
+							>
+								<RefreshCcwIcon
+									size={20}
+									strokeWidth={1.9}
+									hovered={refreshBtnHovered || isRefreshing}
+								/>
+							</FdButton>
+						{/if}
 					{/if}
 				</div>
 			</div>
@@ -432,6 +472,7 @@
 				{mobile}
 				items={similarConcerts}
 				onSelectConcert={onSelectSimilarConcert}
+				onPrefetchConcert={onPrefetchSimilarConcert}
 			/>
 		{/if}
 	{/snippet}
@@ -554,7 +595,6 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		will-change: width, margin-left, opacity, transform;
 		transition:
 			width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
 			margin-left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
@@ -603,6 +643,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
+		content-visibility: auto;
+		contain-intrinsic-size: auto 320px;
 	}
 
 	.section-title {

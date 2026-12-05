@@ -12,6 +12,7 @@
 		following?: boolean;
 		followLoading?: boolean;
 		interactive?: boolean;
+		eager?: boolean;
 		onFollowToggle?: (artist: CatalogArtist, nextFollowing: boolean) => void;
 		onSelect?: (payload: ArtistSelectPayload) => void;
 	}
@@ -21,6 +22,7 @@
 		following = false,
 		followLoading = false,
 		interactive = true,
+		eager = false,
 		onFollowToggle,
 		onSelect
 	}: Props = $props();
@@ -197,8 +199,8 @@
 			class="artist-fd-image"
 			src={resolvedImageSrc}
 			alt={artist.name}
-			loading="eager"
-			decoding="auto"
+			loading={eager ? 'eager' : 'lazy'}
+			decoding="async"
 			objectPosition="50% 40%"
 			disableWave={false}
 			active={isActive}

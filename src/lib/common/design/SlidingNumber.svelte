@@ -3,6 +3,8 @@
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from '#lib/common/type/spring';
 
+	const KO_INT_FORMAT = new Intl.NumberFormat('ko-KR');
+
 	interface Props {
 		/** 표시할 정수 값 */
 		value: number;
@@ -80,7 +82,7 @@
 	});
 
 	const computedAriaLabel = $derived(
-		ariaLabel ?? `${prefix}${normalizedValue.toLocaleString('ko-KR')}${suffix}`
+		ariaLabel ?? `${prefix}${KO_INT_FORMAT.format(normalizedValue)}${suffix}`
 	);
 
 	/**
@@ -188,7 +190,6 @@
 		justify-content: center;
 		height: 1.15em;
 		flex-shrink: 0;
-		will-change: transform, width, opacity;
 	}
 
 	.digit-window {
@@ -202,7 +203,6 @@
 	.digit-column {
 		display: flex;
 		flex-direction: column;
-		will-change: transform;
 		transition: transform 0.44s cubic-bezier(0.22, 1.08, 0.36, 1);
 	}
 

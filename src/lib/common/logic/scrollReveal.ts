@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from '#lib/common/type/spring';
+
 export type ScrollRevealState = 'visible' | 'above' | 'below';
 
 export interface ScrollRevealOptions {
@@ -15,68 +17,43 @@ export interface ScrollRevealOptions {
 	onChange?: (state: ScrollRevealState) => void;
 }
 
-/**
- * 모바일 목록 아이템·섹션 공용 스크롤 진입/이탈 감지 Svelte action.
- * - 노드에 `data-scroll-reveal="visible" | "above" | "below"` 속성을 자동 부여합니다.
- * - `layout.css`의 `.mb-scroll-reveal` 클래스와 함께 사용하면 1줄로 상·하단 스크롤 모션을 적용할 수 있습니다.
- */
-export function scrollReveal(node: HTMLElement, initialOptions: ScrollRevealOptions = {}) {
-	let observer: IntersectionObserver | null = null;
-	let currentState: ScrollRevealState = 'visible';
+interface PooledObserver {
+	io: IntersectionObserver;
+	handlers: Map<Element, (entry: IntersectionObserverEntry) => void>;
+}
 
-	function setState(next: ScrollRevealState, onChange?: (state: ScrollRevealState) => void) {
-		if (currentState === next && node.dataset.scrollReveal === next) return;
-		currentState = next;
-		node.dataset.scrollReveal = next;
-		onChange?.(next);
-	}
+const rootIds = new WeakMap<Element, number>();
+let nextRootId = 1;
+const observerPool = new Map<string, PooledObserver>();
 
-	function teardown() {
-		observer?.disconnect();
-		observer = null;
-	}
-
-	function setup(opts: ScrollRevealOptions) {
-		teardown();
-
-		const enabled = opts.enabled ?? true;
-		if (
-			!enabled ||
-			typeof window === 'undefined' ||
-			typeof IntersectionObserver === 'undefined' ||
-			window.matchMedia('(prefers-reduced-motion: reduce)').matches
-		) {
-			setState('visible', opts.onChange);
-			return;
+function getPoolKey(root: Element | null, topMargin: number, bottomMargin: number, threshold: number): string {
+	let rootKey = 'viewport';
+	if (root) {
+		let id = rootIds.get(root);
+		if (!id) {
+			id = nextRootId++;
+			rootIds.set(root, id);
 		}
+		rootKey = `el:${id}`;
+	}
+	return `${rootKey}|${topMargin}|${bottomMargin}|${threshold}`;
+}
 
-		const root = opts.root ?? null;
-		const topMargin = opts.topMargin ?? 64;
-		const bottomMargin = opts.bottomMargin ?? 24;
-		const threshold = opts.threshold ?? 0.08;
-
-		// 초기 마운트 시 이미 뷰포트(또는 커스텀 스크롤 컨테이너) 위/아래에 있는 항목의 시작 상태 판별
-		const rect = node.getBoundingClientRect();
-		const rootRect = root ? root.getBoundingClientRect() : null;
-		const viewTop = (rootRect ? rootRect.top : 0) + topMargin;
-		const viewBottom = (rootRect ? rootRect.bottom : window.innerHeight) - bottomMargin;
-		if (rect.top > viewBottom) {
-			setState('below', opts.onChange);
-		} else if (rect.bottom < viewTop) {
-			setState('above', opts.onChange);
-		} else {
-			setState('visible', opts.onChange);
-		}
-
-		observer = new IntersectionObserver(
+function acquirePooledObserver(
+	root: Element | null,
+	topMargin: number,
+	bottomMargin: number,
+	threshold: number
+): { key: string; pool: PooledObserver } {
+	const key = getPoolKey(root, topMargin, bottomMargin, threshold);
+	let pool = observerPool.get(key);
+	if (!pool) {
+		const handlers = new Map<Element, (entry: IntersectionObserverEntry) => void>();
+		const io = new IntersectionObserver(
 			(entries) => {
-				for (const entry of entries) {
-					if (entry.isIntersecting) {
-						setState('visible', opts.onChange);
-					} else {
-						const rootTop = entry.rootBounds?.top ?? viewTop;
-						setState(entry.boundingClientRect.top < rootTop ? 'above' : 'below', opts.onChange);
-					}
+				for (let i = 0; i < entries.length; i++) {
+					const entry = entries[i];
+					handlers.get(entry.target)?.(entry);
 				}
 			},
 			{
@@ -85,8 +62,104 @@ export function scrollReveal(node: HTMLElement, initialOptions: ScrollRevealOpti
 				threshold
 			}
 		);
+		pool = { io, handlers };
+		observerPool.set(key, pool);
+	}
+	return { key, pool };
+}
 
-		observer.observe(node);
+function releasePooledTarget(key: string, node: Element) {
+	const pool = observerPool.get(key);
+	if (!pool) return;
+	pool.handlers.delete(node);
+	pool.io.unobserve(node);
+	if (pool.handlers.size === 0) {
+		pool.io.disconnect();
+		observerPool.delete(key);
+	}
+}
+
+/**
+ * 모바일 목록 아이템·섹션 공용 스크롤 진입/이탈 감지 Svelte action.
+ * - 동일 옵션 조합의 노드는 단일 IntersectionObserver 풀을 공유해 O(1) 옵저버·제로 동기 리플로우를 유지합니다.
+ * - 노드에 `data-scroll-reveal="visible" | "above" | "below"` 속성을 자동 부여합니다.
+ * - `layout.css`의 `.mb-scroll-reveal` 클래스와 함께 사용하면 1줄로 상·하단 스크롤 모션을 적용할 수 있습니다.
+ */
+export function scrollReveal(node: HTMLElement, initialOptions: ScrollRevealOptions = {}) {
+	let activePoolKey: string | null = null;
+	let currentState: ScrollRevealState = 'visible';
+	let latestOnChange: ((state: ScrollRevealState) => void) | undefined = initialOptions.onChange;
+
+	let prevRoot: Element | null | undefined;
+	let prevTopMargin: number | undefined;
+	let prevBottomMargin: number | undefined;
+	let prevThreshold: number | undefined;
+	let prevEnabled: boolean | undefined;
+
+	function setState(next: ScrollRevealState) {
+		if (currentState === next && node.dataset.scrollReveal === next) return;
+		currentState = next;
+		node.dataset.scrollReveal = next;
+		latestOnChange?.(next);
+	}
+
+	function teardown() {
+		if (activePoolKey !== null) {
+			releasePooledTarget(activePoolKey, node);
+			activePoolKey = null;
+		}
+	}
+
+	function setup(opts: ScrollRevealOptions) {
+		latestOnChange = opts.onChange;
+		const enabled = opts.enabled ?? true;
+		const root = opts.root ?? null;
+		const topMargin = opts.topMargin ?? 64;
+		const bottomMargin = opts.bottomMargin ?? 24;
+		const threshold = opts.threshold ?? 0.08;
+
+		if (
+			prevEnabled === enabled &&
+			prevRoot === root &&
+			prevTopMargin === topMargin &&
+			prevBottomMargin === bottomMargin &&
+			prevThreshold === threshold
+		) {
+			return;
+		}
+
+		prevEnabled = enabled;
+		prevRoot = root;
+		prevTopMargin = topMargin;
+		prevBottomMargin = bottomMargin;
+		prevThreshold = threshold;
+
+		teardown();
+
+		if (
+			!enabled ||
+			typeof window === 'undefined' ||
+			typeof IntersectionObserver === 'undefined' ||
+			prefersReducedMotion()
+		) {
+			setState('visible');
+			return;
+		}
+
+		const { key, pool } = acquirePooledObserver(root, topMargin, bottomMargin, threshold);
+		activePoolKey = key;
+		pool.handlers.set(node, (entry) => {
+			if (entry.isIntersecting) {
+				setState('visible');
+				return;
+			}
+			const rect = entry.boundingClientRect;
+			// display: none(파킹된 Keep-Alive 탭 등) 상태에서는 불필요한 above/below 전이를 건너뜀
+			if (rect.width === 0 && rect.height === 0) return;
+			const rootTop = entry.rootBounds?.top ?? topMargin;
+			setState(rect.top < rootTop ? 'above' : 'below');
+		});
+		pool.io.observe(node);
 	}
 
 	setup(initialOptions);

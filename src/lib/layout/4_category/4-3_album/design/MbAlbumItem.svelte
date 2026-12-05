@@ -12,10 +12,11 @@
 		/** true면 가로 레일용 세로 카드 레이아웃 (이미지 좌상단 품절 · 우하단 제목/아티스트 · 하단 형태/가격) */
 		vertical?: boolean;
 		interactive?: boolean;
+		eager?: boolean;
 		onSelect?: (payload: AlbumSelectPayload) => void;
 	}
 
-	let { group, vertical = false, interactive = true, onSelect }: Props = $props();
+	let { group, vertical = false, interactive = true, eager = false, onSelect }: Props = $props();
 
 	let pressed = $state(false);
 	let useCorsFallback = $state(false);
@@ -86,8 +87,8 @@
 						src={coverUrl}
 						alt={group.title}
 						crossorigin={imgCrossOrigin}
-						loading="eager"
-						decoding="auto"
+						loading={eager ? 'eager' : 'lazy'}
+						decoding="async"
 						onerror={handleCoverError}
 					/>
 				{/key}

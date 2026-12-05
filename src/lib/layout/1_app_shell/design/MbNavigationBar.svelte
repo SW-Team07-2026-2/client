@@ -88,8 +88,7 @@
 				<div
 					class="mb-dock-indicator"
 					aria-hidden="true"
-					style:left="{scrub.indicator.x - indicatorInset}px"
-					style:top="{scrub.indicator.y - indicatorInset}px"
+					style:transform="translate3d({scrub.indicator.x - indicatorInset}px, {scrub.indicator.y - indicatorInset}px, 0)"
 					style:width="{scrub.indicator.width + indicatorInset * 2}px"
 					style:height="{scrub.indicator.height + indicatorInset * 2}px"
 				>
@@ -186,11 +185,10 @@
 		z-index: 0;
 		pointer-events: none;
 		transition:
-			left 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-			top 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+			transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
 			width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
 			height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-		will-change: left, top, width, height;
+		will-change: transform;
 	}
 
 	.mb-dock-track.is-dragging .mb-dock-indicator {

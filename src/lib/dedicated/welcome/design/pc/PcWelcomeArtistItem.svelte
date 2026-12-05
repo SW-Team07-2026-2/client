@@ -8,6 +8,7 @@
 		selected?: boolean;
 		interactive?: boolean;
 		disabled?: boolean;
+		eager?: boolean;
 		onToggle?: (artist: ArtistItem, nextSelected: boolean) => void;
 	}
 
@@ -16,12 +17,14 @@
 		selected = false,
 		interactive = true,
 		disabled = false,
+		eager = false,
 		onToggle
 	}: Props = $props();
 
 	let cardHovered = $state(false);
 	let imageHovered = $state(false);
 	let focused = $state(false);
+	let inViewport = $state(true);
 
 	const isActive = $derived(
 		interactive && !disabled && (selected || focused || cardHovered || imageHovered)
@@ -43,7 +46,13 @@
 
 <!-- PC 전용 웰컴 아티스트 선택 카드 (PcArtistItem과 동일한 1:1 프레임·스크롤 진입/이탈 모션, 순수 렌더링) -->
 <article
-	use:scrollReveal={{ topMargin: 140, bottomMargin: 28 }}
+	use:scrollReveal={{
+		topMargin: 140,
+		bottomMargin: 28,
+		onChange: (st) => {
+			inViewport = st === 'visible';
+		}
+	}}
 	class="pc-welcome-artist-item scroll-reveal"
 	class:is-active={isActive}
 	class:is-selected={selected}
@@ -102,11 +111,11 @@
 			class="artist-fd-image"
 			src={artist.image}
 			alt={artist.name}
-			loading="eager"
-			decoding="auto"
+			loading={eager ? 'eager' : 'lazy'}
+			decoding="async"
 			objectPosition="50% 40%"
 			disableWave={false}
-			active={isActive}
+			active={isActive && inViewport}
 			{disabled}
 			bind:hovered={imageHovered}
 			fullWidth

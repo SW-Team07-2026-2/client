@@ -22,7 +22,6 @@ import {
 	type AlbumPhysicalEdition,
 	type AlbumTrackItem,
 	type CollectionItemDto,
-	type CursorPage,
 	type ProductDetailDto,
 	type ProductOptionItem
 } from './albumDetailMapper';
@@ -285,6 +284,7 @@ export class AlbumDetailController {
 				const next = { ...this.collectionByOption };
 				delete next[opt.id];
 				this.collectionByOption = next;
+				albumDetailState.setOptionCollection(opt.id, null);
 				albumDetailState.notifyCollectionChanged();
 			} else {
 				const created = await api<CollectionItemDto>('/api/members/collections', {
@@ -299,6 +299,7 @@ export class AlbumDetailController {
 						...this.collectionByOption,
 						[opt.id]: created.id
 					};
+					albumDetailState.setOptionCollection(opt.id, created.id);
 				}
 				albumDetailState.notifyCollectionChanged();
 			}
@@ -341,9 +342,20 @@ export class AlbumDetailController {
 				return;
 			}
 
-			const product = await fetchDetailWithPrefetch<ProductDetailDto>(
+			// 캐시에 albumId가 이미 있으면 product와 album 상세를 병렬로 동시 조회해 직렬 워터폴 제거
+			const knownAlbumId =
+				typeof this.albumId === 'number' && Number.isFinite(this.albumId) ? this.albumId : null;
+			const productPromise = fetchDetailWithPrefetch<ProductDetailDto>(
 				`/api/catalog/products/${productId}`
 			);
+			const prelaunchedAlbumPromise =
+				knownAlbumId !== null
+					? fetchDetailWithPrefetch<AlbumDetailFullDto>(`/api/catalog/albums/${knownAlbumId}`).catch(
+							() => null
+						)
+					: null;
+
+			const product = await productPromise;
 			if (token !== this.loadToken || !product) return;
 
 			// 같은 /api/catalog/products/{id} 공간을 쓰는 굿즈 상품이 /album/{id}로 잘못 진입한 경우 차단
@@ -374,9 +386,18 @@ export class AlbumDetailController {
 			// 상품 1개 기준 기본 에디션 먼저 세팅
 			this.editions = [mapProductFallbackEdition(product, opts, firstAvail)];
 
-			// 소속 Album 상세(커버 · 장르 · 수록곡 · 전체 피지컬 에디션) 추가 조회
+			// 소속 Album 상세(커버 · 장르 · 수록곡 · 전체 피지컬 에디션) 반영
 			if (typeof product.albumId === 'number' && Number.isFinite(product.albumId)) {
-				await this.fetchAlbumDetail(product.albumId, product.id, token);
+				const prefetchedDto =
+					prelaunchedAlbumPromise && product.albumId === knownAlbumId
+						? await prelaunchedAlbumPromise
+						: null;
+				if (token !== this.loadToken) return;
+				if (prefetchedDto) {
+					this.applyAlbumDetailDto(prefetchedDto, product.albumId, product.id, token);
+				} else {
+					await this.fetchAlbumDetail(product.albumId, product.id, token);
+				}
 			} else if (this.coverUrl) {
 				void this.resolveAccentGlow(this.coverUrl, token);
 			}
@@ -398,6 +419,45 @@ export class AlbumDetailController {
 		}
 	}
 
+	private applyAlbumDetailDto(
+		dto: AlbumDetailFullDto,
+		albumId: number,
+		activeProductId: number,
+		token: number
+	): void {
+		this.albumId = dto.id ?? albumId;
+		this.albumTitle = dto.title?.trim() || this.albumTitle;
+		this.albumTypeLabel = resolveAlbumTypeLabel(dto.type);
+		this.artistId = dto.artistId ?? this.artistId;
+		this.artistName = dto.artistName?.trim() || this.artistName;
+		this.releasedAt = dto.releasedAt ?? this.releasedAt;
+		this.albumDescription = dto.description?.trim() ?? '';
+		this.genres = Array.isArray(dto.genres)
+			? dto.genres.map((g) => getGenreLabel(g)).filter(Boolean)
+			: [];
+
+		if (dto.thumbnailUrl?.trim()) {
+			this.coverUrl = dto.thumbnailUrl.trim();
+		}
+		if (this.coverUrl) {
+			void this.resolveAccentGlow(this.coverUrl, token);
+		}
+
+		this.tracks = mapAlbumTracks(dto.tracks);
+
+		if (Array.isArray(dto.physicalAlbums) && dto.physicalAlbums.length > 0) {
+			const mappedEditions = mapPhysicalEditionsSorted(dto.physicalAlbums);
+
+			this.editions = mappedEditions;
+			if (!mappedEditions.some((e) => e.id === activeProductId) && mappedEditions.length > 0) {
+				this.selectedEditionId = mappedEditions[0].id;
+				if (activeProductId === 0) {
+					void this.fetchEditionOptions(mappedEditions[0].id, token);
+				}
+			}
+		}
+	}
+
 	private async fetchAlbumDetail(
 		albumId: number,
 		activeProductId: number,
@@ -408,38 +468,7 @@ export class AlbumDetailController {
 				`/api/catalog/albums/${albumId}`
 			);
 			if (token !== this.loadToken || !dto) return false;
-
-			this.albumId = dto.id ?? albumId;
-			this.albumTitle = dto.title?.trim() || this.albumTitle;
-			this.albumTypeLabel = resolveAlbumTypeLabel(dto.type);
-			this.artistId = dto.artistId ?? this.artistId;
-			this.artistName = dto.artistName?.trim() || this.artistName;
-			this.releasedAt = dto.releasedAt ?? this.releasedAt;
-			this.albumDescription = dto.description?.trim() ?? '';
-			this.genres = Array.isArray(dto.genres)
-				? dto.genres.map((g) => getGenreLabel(g)).filter(Boolean)
-				: [];
-
-			if (dto.thumbnailUrl?.trim()) {
-				this.coverUrl = dto.thumbnailUrl.trim();
-			}
-			if (this.coverUrl) {
-				void this.resolveAccentGlow(this.coverUrl, token);
-			}
-
-			this.tracks = mapAlbumTracks(dto.tracks);
-
-			if (Array.isArray(dto.physicalAlbums) && dto.physicalAlbums.length > 0) {
-				const mappedEditions = mapPhysicalEditionsSorted(dto.physicalAlbums);
-
-				this.editions = mappedEditions;
-				if (!mappedEditions.some((e) => e.id === activeProductId) && mappedEditions.length > 0) {
-					this.selectedEditionId = mappedEditions[0].id;
-					if (activeProductId === 0) {
-						void this.fetchEditionOptions(mappedEditions[0].id, token);
-					}
-				}
-			}
+			this.applyAlbumDetailDto(dto, albumId, activeProductId, token);
 			return true;
 		} catch (err) {
 			console.warn('Failed to fetch parent album detail:', err);
@@ -450,7 +479,9 @@ export class AlbumDetailController {
 	private async fetchEditionOptions(editionId: number, token: number): Promise<void> {
 		this.optionsLoading = true;
 		try {
-			const product = await api<ProductDetailDto>(`/api/catalog/products/${editionId}`);
+			const product = await fetchDetailWithPrefetch<ProductDetailDto>(
+				`/api/catalog/products/${editionId}`
+			);
 			if (token !== this.loadToken || !product) return;
 			const opts = Array.isArray(product.options) ? product.options : [];
 			this.optionsByEdition = { ...this.optionsByEdition, [editionId]: opts };
@@ -470,14 +501,8 @@ export class AlbumDetailController {
 
 	private async fetchMyCollections(token: number): Promise<void> {
 		try {
-			const page = await api<CursorPage<CollectionItemDto>>('/api/members/collections?size=50');
-			if (token !== this.loadToken || !page || !Array.isArray(page.items)) return;
-			const map: Record<number, number> = {};
-			for (const item of page.items) {
-				if (typeof item.optionId === 'number' && typeof item.id === 'number') {
-					map[item.optionId] = item.id;
-				}
-			}
+			const map = await albumDetailState.loadCollectionsByOption();
+			if (token !== this.loadToken) return;
 			this.collectionByOption = map;
 		} catch {
 			// 보유 음반 목록 조회 실패 시 무시
@@ -523,7 +548,7 @@ export class AlbumDetailController {
 	}
 
 	private async resolveAccentGlow(url: string, token: number): Promise<void> {
-		const color = await loadImageAverageColor(url);
+		const color = await loadImageAverageColor(url, DETAIL_GLOW_COLOR_OPTIONS);
 		if (token !== this.loadToken || !color) return;
 		this.accentColor = color;
 	}

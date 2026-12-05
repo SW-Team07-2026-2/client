@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount, untrack, type Component, type Snippet } from 'svelte';
-	import { isMobile } from '#lib/common/logic';
 	import { prefersReducedMotion } from '#lib/common/type/spring';
 	import { getRootSplashContext } from '#lib/dedicated/loading';
 	import { FirstDisplayController } from './logic/firstDisplay.svelte';
@@ -21,13 +20,19 @@
 	let WebglBg = $state<Component<TopographyProps> | null>(null);
 	const showSplash = $derived(rootSplash?.active ?? false);
 	const titleRevealed = $derived(rootSplash?.revealed ?? true);
+	const splashOpaque = $derived(rootSplash?.backdropOpaque ?? false);
+	// 기로그인 리다이렉트 대기 중에는 WebGL2 배경 청크 로드·셰이더 컴파일을 건너뜀
+	const shouldLoadWebgl = $derived(
+		Boolean(children) || !ctrl.isLoggedIn || ctrl.authConfirmedLoggedOut
+	);
 
-	// WebGL2 배경(FirstBackground)은 모션 축소 환경에서만 차단하고, 동적 임포트로 초기 번들 분리 유지
+	// WebGL2 배경(FirstBackground)은 모션 축소 환경·기로그인 리다이렉트 시 차단하고, 동적 임포트로 초기 번들 분리 유지
 	$effect(() => {
-		if (prefersReducedMotion()) {
+		if (!shouldLoadWebgl || prefersReducedMotion()) {
 			WebglBg = null;
 			return;
 		}
+		if (WebglBg) return;
 		let cancelled = false;
 		void import('./design/FirstBackground.svelte').then((mod) => {
 			if (!cancelled) {
@@ -96,6 +101,7 @@
 				mouseStrength={0.35}
 				trail={0.16}
 				parallax={1}
+				paused={splashOpaque}
 			/>
 		{/if}
 	{/snippet}

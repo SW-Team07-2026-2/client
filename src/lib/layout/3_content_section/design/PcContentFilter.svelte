@@ -22,6 +22,60 @@
 
 	let { category, open, isFollowMode, filterState, onChange }: Props = $props();
 
+	// 필터 드로어 지연 마운트 + 닫힘 완료 후 언마운트 (Keep-Alive 유휴 캔버스/DOM 절약, 전환 시각 동일 유지)
+	let drawerMounted = $state(untrack(() => open));
+	let drawerExpanded = $state(untrack(() => open));
+	let drawerRaf1 = 0;
+	let drawerRaf2 = 0;
+	let drawerUnmountTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function clearDrawerTimers() {
+		if (drawerRaf1) {
+			cancelAnimationFrame(drawerRaf1);
+			drawerRaf1 = 0;
+		}
+		if (drawerRaf2) {
+			cancelAnimationFrame(drawerRaf2);
+			drawerRaf2 = 0;
+		}
+		clearTimeout(drawerUnmountTimer);
+		drawerUnmountTimer = undefined;
+	}
+
+	$effect(() => {
+		const nextOpen = open;
+		untrack(() => {
+			clearDrawerTimers();
+			if (prefersReducedMotion()) {
+				drawerMounted = nextOpen;
+				drawerExpanded = nextOpen;
+				return;
+			}
+			if (nextOpen) {
+				if (!drawerMounted) {
+					drawerMounted = true;
+					drawerRaf1 = requestAnimationFrame(() => {
+						drawerRaf1 = 0;
+						drawerRaf2 = requestAnimationFrame(() => {
+							drawerRaf2 = 0;
+							drawerExpanded = true;
+						});
+					});
+				} else {
+					drawerExpanded = true;
+				}
+			} else {
+				drawerExpanded = false;
+				if (drawerMounted) {
+					drawerUnmountTimer = setTimeout(() => {
+						drawerUnmountTimer = undefined;
+						if (!open) drawerMounted = false;
+					}, 380);
+				}
+			}
+		});
+	});
+
 	// 팔로우 정렬 파트 우측 확장/축소 애니메이션 + 닫힘 완료 후 언마운트(유휴 캔버스 절약)
 	let sortMounted = $state(untrack(() => isFollowMode));
 	let sortExpanded = $state(untrack(() => isFollowMode));
@@ -69,8 +123,11 @@
 	});
 
 	onDestroy(() => {
+		clearDrawerTimers();
 		clearSortTimers();
 	});
+
+	const partsPaused = $derived(!open || !drawerExpanded);
 
 	function patch(partial: Partial<ContentFilterState>) {
 		onChange?.({ ...filterState, ...partial });
@@ -89,7 +146,7 @@
 				<SortPart
 					items={CATEGORY_FILTER_OPTIONS.followSorts}
 					value={filterState.sort}
-					paused={!open || !sortExpanded}
+					paused={partsPaused || !sortExpanded}
 					onchange={(sort) => patch({ sort })}
 				/>
 			{/if}
@@ -100,11 +157,12 @@
 <!-- PC 콘텐츠 필터 드로어: 카테고리별 맞춤형 그리드 + 우측 팔로우 정렬 확장 애니메이션 -->
 <div
 	class="pc-filter-drawer"
-	class:is-open={open}
+	class:is-open={drawerExpanded}
 	aria-hidden={!open || undefined}
 	inert={!open || undefined}
 >
 	<div class="pc-filter-drawer-inner">
+		{#if drawerMounted}
 		<section class="pc-filter-panel" aria-label="필터 옵션">
 			{#if category === 'artist'}
 				<!-- 아티스트: 좌(상: 성별 50% | 형태 50%, 하: 장르 100%) / 우(팔로우 정렬) -->
@@ -113,12 +171,14 @@
 						<div class="row-equal">
 							<FilterChipPart
 								title="성별"
+								paused={partsPaused}
 								items={CATEGORY_FILTER_OPTIONS.artistGenders}
 								selected={filterState.artistGenders}
 								onchange={(artistGenders) => patch({ artistGenders })}
 							/>
 							<FilterChipPart
 								title="형태"
+								paused={partsPaused}
 								items={CATEGORY_FILTER_OPTIONS.artistTypes}
 								selected={filterState.artistTypes}
 								onchange={(artistTypes) => patch({ artistTypes })}
@@ -126,6 +186,7 @@
 						</div>
 						<FilterChipPart
 							title="장르"
+							paused={partsPaused}
 							items={CATEGORY_FILTER_OPTIONS.genres}
 							selected={filterState.genres}
 							onchange={(genres) => patch({ genres })}
@@ -143,6 +204,7 @@
 								<div class="row-equal">
 									<FilterChipPart
 										title="예매 상태"
+										paused={partsPaused}
 										showAll={false}
 										items={CATEGORY_FILTER_OPTIONS.concertStatuses}
 										selected={filterState.statuses.filter((s) => s !== 'CLOSED')}
@@ -156,6 +218,7 @@
 										{#snippet footer()}
 											<FilterTogglePart
 												embedded
+												paused={partsPaused}
 												title="종료된 공연 포함"
 												checked={filterState.statuses.includes('CLOSED')}
 												onchange={(includeClosed) => {
@@ -167,6 +230,7 @@
 									</FilterChipPart>
 									<FilterChipPart
 										title="공연 유형"
+										paused={partsPaused}
 										items={CATEGORY_FILTER_OPTIONS.concertTypes}
 										selected={filterState.concertTypes}
 										onchange={(concertTypes) => patch({ concertTypes })}
@@ -174,6 +238,7 @@
 								</div>
 								<FilterChipPart
 									title="지역"
+									paused={partsPaused}
 									items={CATEGORY_FILTER_OPTIONS.concertRegions}
 									selected={filterState.regions}
 									onchange={(regions) => patch({ regions })}
@@ -182,7 +247,7 @@
 
 							<DateRangePart
 								value={filterState.dateRange}
-								paused={!open}
+								paused={partsPaused}
 								onchange={(dateRange) => patch({ dateRange })}
 							/>
 						</div>
@@ -192,6 +257,7 @@
 
 					<FilterChipPart
 						title="장르"
+						paused={partsPaused}
 						items={CATEGORY_FILTER_OPTIONS.genres}
 						selected={filterState.genres}
 						onchange={(genres) => patch({ genres })}
@@ -204,6 +270,7 @@
 						<div class="row-album-top">
 							<FilterChipPart
 								title="형태"
+								paused={partsPaused}
 								items={CATEGORY_FILTER_OPTIONS.albumForms}
 								selected={filterState.forms}
 								onchange={(forms) => patch({ forms })}
@@ -216,6 +283,7 @@
 						<FilterTogglePart
 							title="품절 제외"
 							description="판매중인 앨범만 보기"
+							paused={partsPaused}
 							checked={filterState.excludeSoldOut}
 							onchange={(excludeSoldOut) => patch({ excludeSoldOut })}
 						/>
@@ -230,6 +298,7 @@
 						<div class="row-equal">
 							<FilterChipPart
 								title="종류"
+								paused={partsPaused}
 								items={CATEGORY_FILTER_OPTIONS.goodsForms}
 								selected={filterState.forms}
 								onchange={(forms) => patch({ forms })}
@@ -242,6 +311,7 @@
 						<FilterTogglePart
 							title="품절 제외"
 							description="판매중인 굿즈만 보기"
+							paused={partsPaused}
 							checked={filterState.excludeSoldOut}
 							onchange={(excludeSoldOut) => patch({ excludeSoldOut })}
 						/>
@@ -251,6 +321,7 @@
 				</div>
 			{/if}
 		</section>
+		{/if}
 	</div>
 </div>
 

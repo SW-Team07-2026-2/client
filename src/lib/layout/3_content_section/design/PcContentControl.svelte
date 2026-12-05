@@ -405,7 +405,6 @@
 		height: 38px;
 		overflow: hidden;
 		border-radius: 999px;
-		will-change: width;
 	}
 
 	.filter-toggle-btn {

@@ -5,6 +5,7 @@ import { qrDialog } from '#lib/common/logic/qrDialog.svelte';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { formatWon } from '#lib/common/utils/format';
 import { CONCERT_API } from '#lib/config/endpoints';
+import { prefetchDetailApi } from '../../_shared/logic/detailPrefetch';
 import { concertDetailState } from '../../4-2_concert/logic/concertDetailState.svelte';
 
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | string;
@@ -83,6 +84,22 @@ interface BookingCursorResponse {
 
 const PAGE_SIZE = 20;
 const CANCEL_DEADLINE_MS = 24 * 60 * 60 * 1000;
+const DETAIL_FRESH_MS = 15_000;
+const ISO_CACHE_MAX = 512;
+const isoMsCache = new Map<string, number>();
+
+export function parseIsoMsCached(iso?: string | null): number {
+	if (!iso) return Number.NaN;
+	const cached = isoMsCache.get(iso);
+	if (cached !== undefined) return cached;
+	const ms = Date.parse(iso);
+	if (isoMsCache.size >= ISO_CACHE_MAX) {
+		const oldest = isoMsCache.keys().next().value;
+		if (oldest !== undefined) isoMsCache.delete(oldest);
+	}
+	isoMsCache.set(iso, ms);
+	return ms;
+}
 
 const KST_DATE_FORMATTER = new Intl.DateTimeFormat('ko-KR', {
 	timeZone: 'Asia/Seoul',
@@ -207,7 +224,7 @@ export function canCancelBooking(booking: BookingSummaryDto, serverNowMs: number
 	if (booking.status === 'PENDING') return true;
 	if (booking.status !== 'CONFIRMED') return false;
 	if (booking.entryStatus === 'CHECKED_IN' || booking.entryStatus === 'CLOSED') return false;
-	const startsMs = Date.parse(booking.startsAt);
+	const startsMs = parseIsoMsCached(booking.startsAt);
 	if (Number.isNaN(startsMs)) return true;
 	return startsMs - serverNowMs > CANCEL_DEADLINE_MS;
 }
@@ -244,6 +261,7 @@ export class TicketPartController {
 	private clockTimer: ReturnType<typeof setInterval> | null = null;
 	private visibilityBound = false;
 	private highlightTimer: ReturnType<typeof setTimeout> | null = null;
+	private detailFetchedAt = new Map<number, number>();
 
 	private triggerHighlight(bookingId: number): void {
 		if (this.highlightTimer !== null) {
@@ -277,6 +295,7 @@ export class TicketPartController {
 				if (detail && typeof detail.bookingId === 'number') {
 					this.syncServerClock(detail.serverTime);
 					this.detailsById = { ...this.detailsById, [bookingId]: detail };
+					this.detailFetchedAt.set(bookingId, Date.now());
 					const summary: BookingSummaryDto = {
 						bookingId: detail.bookingId,
 						status: detail.status,
@@ -304,7 +323,8 @@ export class TicketPartController {
 
 		this.expandedBookingId = bookingId;
 		this.triggerHighlight(bookingId);
-		void this.fetchDetail(bookingId);
+		this.syncClockState();
+		void this.fetchDetail(bookingId, !exists);
 	};
 
 	get serverNowMs(): number {
@@ -315,7 +335,7 @@ export class TicketPartController {
 		return Date.now() + this.serverOffsetMs;
 	}
 
-	get filterTabs(): readonly TicketFilterTab[] {
+	readonly filterTabs = $derived.by<readonly TicketFilterTab[]>(() => {
 		let confirmed = 0;
 		let pending = 0;
 		let cancelled = 0;
@@ -330,7 +350,7 @@ export class TicketPartController {
 			{ key: 'PENDING', label: '결제 대기', count: pending },
 			{ key: 'CANCELLED', label: '취소 · 만료', count: cancelled }
 		];
-	}
+	});
 
 	private syncServerClock(serverTime?: string | null): void {
 		if (!serverTime) return;
@@ -340,11 +360,41 @@ export class TicketPartController {
 		}
 	}
 
+	/** 화면에 실제로 1초 카운트다운을 표시 중인 예매가 있는지 판별 */
+	private hasLiveCountdown(): boolean {
+		const nowServer = this.getServerNowMs();
+		for (const b of this.bookings) {
+			const d = this.detailsById[b.bookingId];
+			const entryStatus = d?.entryStatus ?? b.entryStatus;
+			if (entryStatus === 'NOT_OPEN') {
+				const opensMs = parseIsoMsCached(d?.entryQrOpensAt ?? b.entryQrOpensAt);
+				if (!Number.isNaN(opensMs) && opensMs > nowServer - 2000) return true;
+			} else if (entryStatus === 'AVAILABLE') {
+				const closesMs = parseIsoMsCached(d?.entryQrClosesAt ?? b.entryQrClosesAt);
+				if (!Number.isNaN(closesMs) && closesMs > nowServer - 2000) return true;
+			}
+		}
+		return false;
+	}
+
+	private syncClockState(): void {
+		const visible =
+			typeof document === 'undefined' || document.visibilityState === 'visible';
+		if (this.active && visible && this.hasLiveCountdown()) {
+			this.startClock();
+		} else {
+			this.stopClock();
+		}
+	}
+
 	private startClock(): void {
 		if (this.clockTimer !== null) return;
 		this.nowMs = Date.now();
 		this.clockTimer = setInterval(() => {
 			this.nowMs = Date.now();
+			if (!this.hasLiveCountdown()) {
+				this.stopClock();
+			}
 		}, 1000);
 	}
 
@@ -355,13 +405,27 @@ export class TicketPartController {
 		}
 	}
 
+	private isTerminalBooking(bookingId: number): boolean {
+		const detail = this.detailsById[bookingId];
+		const summary = this.bookings.find((b) => b.bookingId === bookingId);
+		const status = detail?.status ?? summary?.status;
+		const entryStatus = detail?.entryStatus ?? summary?.entryStatus;
+		return (
+			status === 'CANCELLED' ||
+			status === 'EXPIRED' ||
+			entryStatus === 'CHECKED_IN' ||
+			entryStatus === 'CLOSED'
+		);
+	}
+
 	private handleVisibilityChange = (): void => {
 		if (typeof document === 'undefined' || !this.active) return;
 
 		if (document.visibilityState === 'hidden') {
 			this.stopClock();
 		} else if (document.visibilityState === 'visible') {
-			this.startClock();
+			this.nowMs = Date.now();
+			this.syncClockState();
 			if (this.expandedBookingId !== null) {
 				void this.fetchDetail(this.expandedBookingId);
 			}
@@ -372,7 +436,8 @@ export class TicketPartController {
 	activate = (): void => {
 		if (this.active) return;
 		this.active = true;
-		this.startClock();
+		this.nowMs = Date.now();
+		this.syncClockState();
 
 		if (typeof document !== 'undefined' && !this.visibilityBound) {
 			document.addEventListener('visibilitychange', this.handleVisibilityChange);
@@ -418,6 +483,8 @@ export class TicketPartController {
 			this.nextCursor = res?.nextCursor ?? null;
 			this.hasNext = Boolean(res?.hasNext && this.nextCursor);
 			this.loaded = true;
+			this.nowMs = Date.now();
+			this.syncClockState();
 		} catch (err) {
 			console.error('Failed to load concert bookings:', err);
 			this.errorMessage = '공연 예매 내역을 불러오지 못했습니다.';
@@ -447,6 +514,7 @@ export class TicketPartController {
 			this.bookings = [...this.bookings, ...appended];
 			this.nextCursor = res?.nextCursor ?? null;
 			this.hasNext = Boolean(res?.hasNext && this.nextCursor);
+			this.syncClockState();
 		} catch (err) {
 			console.error('Failed to load more concert bookings:', err);
 			toast.error('추가 예매 내역을 불러오지 못했습니다.');
@@ -473,8 +541,15 @@ export class TicketPartController {
 		);
 	}
 
-	/** 티켓 상세 조회 */
-	fetchDetail = async (bookingId: number): Promise<void> => {
+	/** 티켓 상세 조회 (종료 상태 또는 15초 이내 최신 캐시는 중복 호출 생략) */
+	fetchDetail = async (bookingId: number, force = false): Promise<void> => {
+		if (this.loadingDetailIds[bookingId]) return;
+		if (!force && this.detailsById[bookingId]) {
+			if (this.isTerminalBooking(bookingId)) return;
+			const fetchedAt = this.detailFetchedAt.get(bookingId) ?? 0;
+			if (Date.now() - fetchedAt < DETAIL_FRESH_MS) return;
+		}
+
 		this.loadingDetailIds = { ...this.loadingDetailIds, [bookingId]: true };
 		try {
 			const detail = await api<BookingDetailDto>(CONCERT_API.booking(bookingId));
@@ -482,7 +557,9 @@ export class TicketPartController {
 
 			this.syncServerClock(detail.serverTime);
 			this.detailsById = { ...this.detailsById, [bookingId]: detail };
+			this.detailFetchedAt.set(bookingId, Date.now());
 			this.syncSummaryFromDetail(detail);
+			this.syncClockState();
 		} catch (err) {
 			console.error(`Failed to load booking detail #${bookingId}:`, err);
 			toast.error('예매 상세 정보를 불러오지 못했습니다.');
@@ -542,6 +619,7 @@ export class TicketPartController {
 					if (updated) {
 						this.syncServerClock(updated.serverTime);
 						this.detailsById = { ...this.detailsById, [booking.bookingId]: updated };
+						this.detailFetchedAt.set(booking.bookingId, Date.now());
 						this.syncSummaryFromDetail(updated);
 					} else {
 						this.bookings = this.bookings.map((b) =>
@@ -550,6 +628,7 @@ export class TicketPartController {
 								: b
 						);
 					}
+					this.syncClockState();
 
 					toast.success(
 						isConfirmed
@@ -565,7 +644,7 @@ export class TicketPartController {
 					// v2 명세 §5: 503 PG_UNAVAILABLE / PG_PROCESSING은 실패가 아니라 환불 처리 중 안내 + 상세 재조회
 					if (status === 503 || code === 'PG_UNAVAILABLE' || code === 'PG_PROCESSING') {
 						toast.info('환불 처리 중입니다. 잠시 후 상태가 자동으로 반영됩니다.');
-						void this.fetchDetail(booking.bookingId);
+						void this.fetchDetail(booking.bookingId, true);
 						return;
 					}
 
@@ -584,6 +663,12 @@ export class TicketPartController {
 				}
 			}
 		});
+	};
+
+	prefetchConcert = (concertId: number): void => {
+		if (concertId > 0) {
+			prefetchDetailApi(CONCERT_API.detail(concertId));
+		}
 	};
 
 	openConcert = (concertId: number): void => {

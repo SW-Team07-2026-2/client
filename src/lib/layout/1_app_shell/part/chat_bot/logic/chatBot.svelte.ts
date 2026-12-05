@@ -572,7 +572,22 @@ export class ChatBotController {
 		let stepSeq = 0;
 
 		const updateBotMessage = (updater: (m: ChatMessage) => ChatMessage) => {
-			this.messages = this.messages.map((m) => (m.id === botMsgId ? updater(m) : m));
+			for (let i = this.messages.length - 1; i >= 0; i--) {
+				if (this.messages[i].id === botMsgId) {
+					this.messages[i] = updater(this.messages[i]);
+					return;
+				}
+			}
+		};
+
+		const setBotMessageText = (nextText: string) => {
+			for (let i = this.messages.length - 1; i >= 0; i--) {
+				if (this.messages[i].id === botMsgId) {
+					// Svelte 5 세밀 프록시 인플레이스 갱신: 전체 messages 배열 복제 및 목록 재평가 차단
+					this.messages[i].text = nextText;
+					return;
+				}
+			}
 		};
 
 		const pushBotStep = (
@@ -787,7 +802,7 @@ export class ChatBotController {
 								: 1;
 				displayedLen = Math.min(accumulatedText.length, displayedLen + step);
 				const revealed = accumulatedText.slice(0, displayedLen);
-				updateBotMessage((m) => ({ ...m, text: revealed }));
+				setBotMessageText(revealed);
 				if (isMobile.current && !this.callbacks.isChatOpen?.()) {
 					const plain = toPlainBubbleText(revealed);
 					if (plain) {

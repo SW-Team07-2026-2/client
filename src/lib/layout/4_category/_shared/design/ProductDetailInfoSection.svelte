@@ -56,6 +56,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
+		content-visibility: auto;
+		contain-intrinsic-size: auto 360px;
 	}
 
 	.section-head {

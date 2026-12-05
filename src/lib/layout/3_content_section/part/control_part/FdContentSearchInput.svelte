@@ -2,6 +2,10 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { createLetterLimitMotion } from '#lib/common/logic/letterLimitMotion';
 	import { FluidSetting } from '#lib/common/type/fluid';
+	import {
+		prefersReducedMotion as getPrefersReducedMotion,
+		subscribeReducedMotion
+	} from '#lib/common/type/spring';
 	import FdDiv from '#lib/common/design/fluid/FdDiv.svelte';
 	import SearchIcon from '#lib/common/design/icon/SearchIcon.svelte';
 
@@ -603,12 +607,10 @@
 	}
 
 	onMount(() => {
-		const reduceMq = window.matchMedia('(prefers-reduced-motion: reduce)');
-		prefersReducedMotion = reduceMq.matches;
-		const handleReduce = (e: MediaQueryListEvent) => {
-			prefersReducedMotion = e.matches;
-		};
-		reduceMq.addEventListener('change', handleReduce);
+		prefersReducedMotion = getPrefersReducedMotion();
+		const unsubReduce = subscribeReducedMotion((matches) => {
+			prefersReducedMotion = matches;
+		});
 
 		mac = readIsMac();
 		if (value.trim().length > 0) {
@@ -645,25 +647,30 @@
 			setPress(false);
 		};
 
+		window.addEventListener('keydown', onKeyDown);
+		window.addEventListener('blur', onWindowBlur);
+
+		return () => {
+			unsubReduce();
+			ro.disconnect();
+			if (springRafId) cancelAnimationFrame(springRafId);
+			window.removeEventListener('keydown', onKeyDown);
+			window.removeEventListener('blur', onWindowBlur);
+		};
+	});
+
+	// 열려 있을 때만 문서 외부 클릭 감지 리스너를 동적 부착
+	$effect(() => {
+		if (!open || typeof document === 'undefined') return;
 		const onDocPointerDown = (e: PointerEvent) => {
-			if (!open) return;
 			const targetEl = e.target instanceof Element ? e.target : null;
 			if (targetEl?.closest('[data-keep-search-open]')) return;
 			if (!rootEl?.contains(e.target as Node) && !value.trim()) {
 				close(false);
 			}
 		};
-
-		window.addEventListener('keydown', onKeyDown);
-		window.addEventListener('blur', onWindowBlur);
 		document.addEventListener('pointerdown', onDocPointerDown);
-
 		return () => {
-			reduceMq.removeEventListener('change', handleReduce);
-			ro.disconnect();
-			if (springRafId) cancelAnimationFrame(springRafId);
-			window.removeEventListener('keydown', onKeyDown);
-			window.removeEventListener('blur', onWindowBlur);
 			document.removeEventListener('pointerdown', onDocPointerDown);
 		};
 	});
@@ -1016,7 +1023,6 @@
 		align-items: center;
 		max-width: 100%;
 		transform-origin: center center;
-		will-change: transform;
 	}
 
 	/* 닫힘 상태 버튼의 실제 폭을 미리 재기 위한 숨김 복사본 */
@@ -1197,6 +1203,9 @@
 		user-select: none;
 		backface-visibility: hidden;
 		transform-origin: center center;
+	}
+
+	.cmd-flip-item {
 		will-change: transform, opacity;
 	}
 

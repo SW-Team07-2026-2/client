@@ -7,6 +7,7 @@ import {
 import { countActiveFilters } from '#lib/common/type/filterOptions';
 import { catalogFeed, isCatalogCategoryReady } from '#lib/common/logic';
 import { trackFeedItemClick } from '#lib/common/logic/analytics';
+import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 import { CatalogFeedController } from '../../_shared/logic/catalogFeedController.svelte';
 import { concertDetailState } from './concertDetailState.svelte';
 
@@ -26,8 +27,15 @@ export class ConcertCategoryController {
 			category: 'concert',
 			entityLabel: '공연',
 			mapItem: mapConcertSummary,
-			onPageLoaded: () => {
-				concertDetailState.cacheConcertList(this.feed.items);
+			extractImageUrls: (items) => items.map((c) => c.posterUrl),
+			onPageLoaded: (res, isFirstPage) => {
+				concertDetailState.cacheConcertList(res.items);
+				if (!res.degraded && res.items.length > 0) {
+					prewarmFdImages(
+						res.items.map((c) => c.posterUrl),
+						isFirstPage ? 8 : 6
+					);
+				}
 			}
 		});
 	}

@@ -123,8 +123,8 @@ export class CollectionPartController {
 		return this.collections.length;
 	}
 
-	/** 보유 음반 목록을 albumId 단위 AlbumCardGroup으로 통합 */
-	get groupedAlbums(): AlbumCardGroup[] {
+	/** 보유 음반 목록을 albumId 단위 AlbumCardGroup으로 통합 ($derived.by 메모이제이션) */
+	readonly groupedAlbums = $derived.by<AlbumCardGroup[]>(() => {
 		const groups = new Map<string, CatalogAlbum[]>();
 
 		for (const col of this.collections) {
@@ -223,7 +223,7 @@ export class CollectionPartController {
 		}
 
 		return result;
-	}
+	});
 
 	/** 음반 상세 호버/포커스 시 API·커버 이미지 프리페치 */
 	prefetchAlbum = (group: AlbumCardGroup): void => {
@@ -296,7 +296,7 @@ export class CollectionPartController {
 		this.isLoadingMore = true;
 		try {
 			const qs = new URLSearchParams({ cursor: this.nextCursor, size: '20' });
-			const res = await api<CollectionCursorResponse>(`/api/members/collections?${qs.toString()}`);
+			const res = await api<CollectionCursorResponse>(`${MEMBER_API.collections}?${qs.toString()}`);
 			const nextItems = Array.isArray(res?.items) ? res.items : [];
 			await this.fetchMissingProducts(nextItems.map((it) => it.physicalAlbumId));
 

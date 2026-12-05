@@ -72,6 +72,40 @@ export function attachMobileSwipe<T extends string = string>(
 	let touchTarget: EventTarget | null = null;
 	let reboundToken = 0;
 	let activeReboundAnims: Animation[] = [];
+	let dragRafId = 0;
+	let activeListenersAttached = false;
+
+	function cancelDragRaf() {
+		if (dragRafId) {
+			cancelAnimationFrame(dragRafId);
+			dragRafId = 0;
+		}
+	}
+
+	function scheduleDragTransforms() {
+		if (dragRafId) return;
+		dragRafId = requestAnimationFrame(() => {
+			dragRafId = 0;
+			if (!tracking || lockedAxis !== 'x') return;
+			applyDragTransforms();
+		});
+	}
+
+	function detachActiveListeners() {
+		if (!activeListenersAttached) return;
+		activeListenersAttached = false;
+		stageEl.removeEventListener('touchmove', onTouchMove);
+		stageEl.removeEventListener('touchend', handleTouchEnd);
+		stageEl.removeEventListener('touchcancel', handleTouchCancel);
+	}
+
+	function attachActiveListeners() {
+		if (activeListenersAttached) return;
+		activeListenersAttached = true;
+		stageEl.addEventListener('touchmove', onTouchMove, { passive: false });
+		stageEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+		stageEl.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+	}
 
 	function clearPaneInline(cat: T | null) {
 		if (!cat) return;
@@ -189,6 +223,7 @@ export function attachMobileSwipe<T extends string = string>(
 		previewCat = null;
 		previewDir = 1;
 		touchTarget = e.target;
+		attachActiveListeners();
 	}
 
 	function onTouchMove(e: TouchEvent) {
@@ -207,6 +242,7 @@ export function attachMobileSwipe<T extends string = string>(
 			if (Math.abs(dy) >= Math.abs(dx) || hasHorizontalScrollConflict(stageEl, touchTarget, dx)) {
 				lockedAxis = 'y';
 				tracking = false;
+				detachActiveListeners();
 				return;
 			}
 			lockedAxis = 'x';
@@ -250,10 +286,12 @@ export function attachMobileSwipe<T extends string = string>(
 			}
 		}
 
-		applyDragTransforms();
+		scheduleDragTransforms();
 	}
 
 	function onTouchEndOrCancel(cancelled = false) {
+		detachActiveListeners();
+		cancelDragRaf();
 		if (!tracking) return;
 		const wasHorizontal = lockedAxis === 'x';
 		tracking = false;
@@ -356,15 +394,11 @@ export function attachMobileSwipe<T extends string = string>(
 	const handleTouchCancel = () => onTouchEndOrCancel(true);
 
 	stageEl.addEventListener('touchstart', onTouchStart, { passive: true });
-	stageEl.addEventListener('touchmove', onTouchMove, { passive: false });
-	stageEl.addEventListener('touchend', handleTouchEnd, { passive: true });
-	stageEl.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
 	return () => {
+		detachActiveListeners();
+		cancelDragRaf();
 		stageEl.removeEventListener('touchstart', onTouchStart);
-		stageEl.removeEventListener('touchmove', onTouchMove);
-		stageEl.removeEventListener('touchend', handleTouchEnd);
-		stageEl.removeEventListener('touchcancel', handleTouchCancel);
 		for (const a of activeReboundAnims) a.cancel();
 	};
 }

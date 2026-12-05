@@ -108,10 +108,7 @@
 		width: 82%;
 		height: 82%;
 		transform-origin: 50% 100%;
-		will-change: transform;
-		transition:
-			transform 0.48s cubic-bezier(0.22, 1.18, 0.36, 1),
-			filter 0.28s ease;
+		transition: transform 0.48s cubic-bezier(0.22, 1.18, 0.36, 1);
 		pointer-events: none;
 	}
 
@@ -122,6 +119,7 @@
 
 	.album-media-fan.is-open .fan-media-card {
 		pointer-events: auto;
+		will-change: transform;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

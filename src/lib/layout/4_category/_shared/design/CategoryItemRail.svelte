@@ -34,16 +34,19 @@
 				isArtistFollowPending?: (artistId: number) => boolean;
 				onFollowToggle?: (artist: CatalogArtist, nextFollowing: boolean) => void;
 				onSelectArtist: (payload: ArtistSelectPayload) => void;
+				onPrefetchArtist?: (artist: CatalogArtist) => void;
 		  })
 		| (CommonRailProps & {
 				kind: 'concert';
 				items: readonly CatalogConcert[];
 				onSelectConcert: (payload: ConcertSelectPayload) => void;
+				onPrefetchConcert?: (concert: CatalogConcert) => void;
 		  })
 		| (CommonRailProps & {
 				kind: 'album';
 				items: readonly AlbumCardGroup[];
 				onSelectAlbum: (payload: AlbumSelectPayload) => void;
+				onPrefetchAlbum?: (group: AlbumCardGroup) => void;
 		  })
 		| (CommonRailProps & {
 				kind: 'goods';
@@ -52,11 +55,55 @@
 				isGoodsCartCompleted?: (goodsId: number) => boolean;
 				onQuickAddToCart?: (goods: CatalogGoods) => void;
 				onSelectGoods: (payload: GoodsSelectPayload) => void;
+				onPrefetchGoods?: (goods: CatalogGoods) => void;
 		  });
 
 	let props: Props = $props();
 	const showMoreButton = $derived(Boolean(props.hasMore && props.onMore));
 	const resolvedMoreLabel = $derived(props.moreLabel ?? '더 보기');
+
+	function triggerIntentPrefetch(e: PointerEvent, cb?: () => void) {
+		if (!cb) return;
+		if (e.pointerType === 'mouse') {
+			cb();
+			return;
+		}
+		const sx = e.clientX;
+		const sy = e.clientY;
+		const pid = e.pointerId;
+		let done = false;
+		const cleanup = () => {
+			window.removeEventListener('pointermove', onMove);
+			window.removeEventListener('pointerup', onUp);
+			window.removeEventListener('pointercancel', onCancel);
+		};
+		const fire = () => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			cleanup();
+			cb();
+		};
+		const cancel = () => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			cleanup();
+		};
+		const onMove = (ev: PointerEvent) => {
+			if (ev.pointerId === pid && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) cancel();
+		};
+		const onUp = (ev: PointerEvent) => {
+			if (ev.pointerId === pid) fire();
+		};
+		const onCancel = (ev: PointerEvent) => {
+			if (ev.pointerId === pid) cancel();
+		};
+		const timer = setTimeout(fire, 45);
+		window.addEventListener('pointermove', onMove, { passive: true });
+		window.addEventListener('pointerup', onUp, { passive: true });
+		window.addEventListener('pointercancel', onCancel, { passive: true });
+	}
 </script>
 
 {#snippet moreAction()}
@@ -78,6 +125,7 @@
 	<div class="related-rail-section">
 		{#if props.kind === 'artist'}
 			{@const handleSelect = props.onSelectArtist}
+			{@const handlePrefetch = props.onPrefetchArtist}
 			{@const isFollowing = props.isArtistFollowing}
 			{@const isFollowPending = props.isArtistFollowPending}
 			{@const handleFollowToggle = props.onFollowToggle}
@@ -91,30 +139,46 @@
 				safePadY="26px"
 				safePadX={props.mobile ? '12px' : '22px'}
 			>
-				{#snippet item(artist)}
-					{#if props.mobile}
-						<MbArtistItem
-							{artist}
-							following={isFollowing?.(artist.id) ?? false}
-							followLoading={isFollowPending?.(artist.id) ?? false}
-							interactive={true}
-							onFollowToggle={handleFollowToggle}
-							onSelect={handleSelect}
-						/>
-					{:else}
-						<PcArtistItem
-							{artist}
-							following={isFollowing?.(artist.id) ?? false}
-							followLoading={isFollowPending?.(artist.id) ?? false}
-							interactive={true}
-							onFollowToggle={handleFollowToggle}
-							onSelect={handleSelect}
-						/>
-					{/if}
+				{#snippet item(artist, idx)}
+					<div
+						class="rail-item-slot"
+						role="presentation"
+						onpointerenter={(e) => {
+							if (e.pointerType === 'mouse') handlePrefetch?.(artist);
+						}}
+						onpointerdown={(e) => {
+							if (e.pointerType !== 'mouse' && handlePrefetch) {
+								triggerIntentPrefetch(e, () => handlePrefetch(artist));
+							}
+						}}
+					>
+						{#if props.mobile}
+							<MbArtistItem
+								{artist}
+								eager={idx < 3}
+								following={isFollowing?.(artist.id) ?? false}
+								followLoading={isFollowPending?.(artist.id) ?? false}
+								interactive={true}
+								onFollowToggle={handleFollowToggle}
+								onSelect={handleSelect}
+							/>
+						{:else}
+							<PcArtistItem
+								{artist}
+								eager={idx < 3}
+								following={isFollowing?.(artist.id) ?? false}
+								followLoading={isFollowPending?.(artist.id) ?? false}
+								interactive={true}
+								onFollowToggle={handleFollowToggle}
+								onSelect={handleSelect}
+							/>
+						{/if}
+					</div>
 				{/snippet}
 			</HorizontalItemRail>
 		{:else if props.kind === 'concert'}
 			{@const handleSelect = props.onSelectConcert}
+			{@const handlePrefetch = props.onPrefetchConcert}
 			<HorizontalItemRail
 				title={props.title}
 				headerAction={showMoreButton ? moreAction : undefined}
@@ -125,16 +189,30 @@
 				safePadY="26px"
 				safePadX={props.mobile ? '12px' : '30px'}
 			>
-				{#snippet item(concert)}
-					{#if props.mobile}
-						<MbConcertItem {concert} interactive={true} onSelect={handleSelect} />
-					{:else}
-						<PcConcertItem {concert} interactive={true} onSelect={handleSelect} />
-					{/if}
+				{#snippet item(concert, idx)}
+					<div
+						class="rail-item-slot"
+						role="presentation"
+						onpointerenter={(e) => {
+							if (e.pointerType === 'mouse') handlePrefetch?.(concert);
+						}}
+						onpointerdown={(e) => {
+							if (e.pointerType !== 'mouse' && handlePrefetch) {
+								triggerIntentPrefetch(e, () => handlePrefetch(concert));
+							}
+						}}
+					>
+						{#if props.mobile}
+							<MbConcertItem {concert} eager={idx < 3} interactive={true} onSelect={handleSelect} />
+						{:else}
+							<PcConcertItem {concert} eager={idx < 3} interactive={true} onSelect={handleSelect} />
+						{/if}
+					</div>
 				{/snippet}
 			</HorizontalItemRail>
 		{:else if props.kind === 'album'}
 			{@const handleSelect = props.onSelectAlbum}
+			{@const handlePrefetch = props.onPrefetchAlbum}
 			<HorizontalItemRail
 				title={props.title}
 				headerAction={showMoreButton ? moreAction : undefined}
@@ -145,16 +223,36 @@
 				safePadY={props.mobile ? '28px' : '48px'}
 				safePadX={props.mobile ? '12px' : '36px'}
 			>
-				{#snippet item(group)}
-					{#if props.mobile}
-						<MbAlbumItem {group} vertical={true} interactive={true} onSelect={handleSelect} />
-					{:else}
-						<PcAlbumItem {group} interactive={true} onSelect={handleSelect} />
-					{/if}
+				{#snippet item(group, idx)}
+					<div
+						class="rail-item-slot"
+						role="presentation"
+						onpointerenter={(e) => {
+							if (e.pointerType === 'mouse') handlePrefetch?.(group);
+						}}
+						onpointerdown={(e) => {
+							if (e.pointerType !== 'mouse' && handlePrefetch) {
+								triggerIntentPrefetch(e, () => handlePrefetch(group));
+							}
+						}}
+					>
+						{#if props.mobile}
+							<MbAlbumItem
+								{group}
+								eager={idx < 3}
+								vertical={true}
+								interactive={true}
+								onSelect={handleSelect}
+							/>
+						{:else}
+							<PcAlbumItem {group} eager={idx < 3} interactive={true} onSelect={handleSelect} />
+						{/if}
+					</div>
 				{/snippet}
 			</HorizontalItemRail>
 		{:else if props.kind === 'goods'}
 			{@const handleSelect = props.onSelectGoods}
+			{@const handlePrefetch = props.onPrefetchGoods}
 			{@const isCartLoading = props.isGoodsCartLoading}
 			{@const isCartCompleted = props.isGoodsCartCompleted}
 			{@const handleQuickCart = props.onQuickAddToCart}
@@ -168,26 +266,41 @@
 				safePadY="24px"
 				safePadX={props.mobile ? '12px' : '20px'}
 			>
-				{#snippet item(goods)}
-					{#if props.mobile}
-						<MbGoodsItem
-							{goods}
-							interactive={true}
-							cartLoading={isCartLoading?.(goods.id) ?? false}
-							cartCompleted={isCartCompleted?.(goods.id) ?? false}
-							onSelect={handleSelect}
-							onQuickAddToCart={handleQuickCart}
-						/>
-					{:else}
-						<PcGoodsItem
-							{goods}
-							interactive={true}
-							cartLoading={isCartLoading?.(goods.id) ?? false}
-							cartCompleted={isCartCompleted?.(goods.id) ?? false}
-							onSelect={handleSelect}
-							onQuickAddToCart={handleQuickCart}
-						/>
-					{/if}
+				{#snippet item(goods, idx)}
+					<div
+						class="rail-item-slot"
+						role="presentation"
+						onpointerenter={(e) => {
+							if (e.pointerType === 'mouse') handlePrefetch?.(goods);
+						}}
+						onpointerdown={(e) => {
+							if (e.pointerType !== 'mouse' && handlePrefetch) {
+								triggerIntentPrefetch(e, () => handlePrefetch(goods));
+							}
+						}}
+					>
+						{#if props.mobile}
+							<MbGoodsItem
+								{goods}
+								eager={idx < 3}
+								interactive={true}
+								cartLoading={isCartLoading?.(goods.id) ?? false}
+								cartCompleted={isCartCompleted?.(goods.id) ?? false}
+								onSelect={handleSelect}
+								onQuickAddToCart={handleQuickCart}
+							/>
+						{:else}
+							<PcGoodsItem
+								{goods}
+								eager={idx < 3}
+								interactive={true}
+								cartLoading={isCartLoading?.(goods.id) ?? false}
+								cartCompleted={isCartCompleted?.(goods.id) ?? false}
+								onSelect={handleSelect}
+								onQuickAddToCart={handleQuickCart}
+							/>
+						{/if}
+					</div>
 				{/snippet}
 			</HorizontalItemRail>
 		{/if}
@@ -200,6 +313,11 @@
 		padding-top: 1.85rem;
 		border-top: var(--thin-border);
 		width: 100%;
+	}
+
+	.rail-item-slot {
+		width: 100%;
+		min-width: 0;
 	}
 
 	.rail-more-btn {

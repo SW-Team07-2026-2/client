@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import { QrCodeIcon, SquareArrowOutUpRightIcon, TicketIcon } from '#lib/common/design/icon';
 	import { Tabs, TabsContent, TabsContents, TabsList, TabsTrigger } from '#lib/common/design/tabs';
@@ -14,6 +14,7 @@
 		formatTicketPrice,
 		getBookingStatusMeta,
 		getEntryStatusBadge,
+		parseIsoMsCached,
 		type BookingDetailDto,
 		type BookingSummaryDto,
 		type TicketFilterKey,
@@ -41,6 +42,7 @@
 		onOpenEntryQr: (booking: BookingSummaryDto) => void;
 		onCancelBooking: (booking: BookingSummaryDto) => void;
 		onOpenConcert: (concertId: number) => void;
+		onPrefetchConcert?: (concertId: number) => void;
 		onLoadMore: () => void;
 		onRetry: () => void;
 		onBrowseConcerts: () => void;
@@ -67,6 +69,7 @@
 		onOpenEntryQr,
 		onCancelBooking,
 		onOpenConcert,
+		onPrefetchConcert,
 		onLoadMore,
 		onRetry,
 		onBrowseConcerts
@@ -105,13 +108,34 @@
 
 	function getRemainingMs(iso?: string | null): number {
 		if (!iso) return 0;
-		const target = Date.parse(iso);
+		const target = parseIsoMsCached(iso);
 		if (Number.isNaN(target)) return 0;
 		return Math.max(0, target - serverNowMs);
 	}
 
 	let hoveredQrBookingId = $state<number | null>(null);
 	let rootEl = $state<HTMLDivElement | null>(null);
+	let closingBookingId = $state<number | null>(null);
+	let prevExpandedBookingId: number | null = null;
+	let closeBookingTimer: ReturnType<typeof setTimeout> | null = null;
+
+	$effect(() => {
+		const next = expandedBookingId;
+		const prev = prevExpandedBookingId;
+		prevExpandedBookingId = next;
+		if (prev !== null && prev !== next) {
+			if (closeBookingTimer !== null) clearTimeout(closeBookingTimer);
+			closingBookingId = prev;
+			closeBookingTimer = setTimeout(() => {
+				closeBookingTimer = null;
+				if (closingBookingId === prev) closingBookingId = null;
+			}, 320);
+		}
+	});
+
+	onDestroy(() => {
+		if (closeBookingTimer !== null) clearTimeout(closeBookingTimer);
+	});
 
 	$effect(() => {
 		const targetId = highlightedBookingId;
@@ -223,8 +247,8 @@
 
 			<TabsContents>
 				{#each filterTabs as tab (tab.key)}
-					{@const tabBookings = getBookingsForTab(tab.key)}
 					<TabsContent value={tab.key}>
+						{@const tabBookings = getBookingsForTab(tab.key)}
 						{#if tabBookings.length === 0}
 							<div class="state-box is-compact">
 								<p class="state-title">해당 상태의 예매 내역이 없습니다</p>
@@ -375,9 +399,10 @@
 											{/if}
 										</div>
 
-										<!-- 펼침 상세 패널 -->
+										<!-- 펼침 상세 패널 (펼침 시에만 내부 DOM 마운트) -->
 										<div class="ticket-detail-panel" aria-hidden={!isExpanded}>
 											<div class="ticket-detail-inner">
+												{#if isExpanded || closingBookingId === booking.bookingId}
 												<div class="ticket-detail-content">
 													{#if isDetailLoading && !detail}
 														<p class="detail-loading">티켓 정보를 불러오는 중입니다...</p>
@@ -389,6 +414,12 @@
 																	<button
 																		type="button"
 																		class="concert-link-btn"
+																		onpointerenter={(e) => {
+																			if (e.pointerType === 'mouse') {
+																				onPrefetchConcert?.(detail.concert.id);
+																			}
+																		}}
+																		onpointerdown={() => onPrefetchConcert?.(detail.concert.id)}
 																		onclick={() => onOpenConcert(detail.concert.id)}
 																	>
 																		<span>공연 상세</span>
@@ -460,6 +491,7 @@
 															</div>
 													{/if}
 												</div>
+												{/if}
 											</div>
 										</div>
 									</li>
@@ -642,6 +674,11 @@
 		transition:
 			background-color 0.25s ease,
 			box-shadow 0.25s ease;
+	}
+
+	.ticket-card:not(.is-highlighted):not(.is-expanded) {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 152px;
 	}
 
 	.ticket-card.is-highlighted {

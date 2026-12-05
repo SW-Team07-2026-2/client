@@ -28,7 +28,7 @@
 <main class:skip-intro={skipIntro}>
 	<div class="hero-brand">
 		<div bind:this={titleWrapEl} class="title-wrap" class:is-hidden={!titleRevealed}>
-			<FdTitle />
+			<FdTitle lpPattern={false}/>
 		</div>
 
 		<p>당신을 위한 숨은 인디밴드, INDIG에서 발굴하세요</p>

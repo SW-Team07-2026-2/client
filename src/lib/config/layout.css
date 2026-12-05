@@ -10,9 +10,9 @@
 :root {
 	/* background */
 	--bg: #070709;
-	--glass-bg: #0707098e;
-	--glass-filter: blur(28px) saturate(180%);
-	--glass-filter-2: blur(16px);
+	--glass-bg: #070709c4;
+	--glass-filter: blur(14px) saturate(180%);
+	--glass-filter-2: blur(8px);
 
 	--thin-border: 1px solid #FFFFFF1A;
 
@@ -104,6 +104,17 @@ body {
 	font-family: var(--font-sans);
 	background-color: var(--bg);
 	color: var(--fg);
+}
+
+button,
+a,
+[role='button'],
+[role='tab'],
+[role='switch'],
+input[type='button'],
+input[type='submit'],
+summary {
+	touch-action: manipulation;
 }
 
 html.is-pc {
@@ -248,7 +259,6 @@ html.is-pc body {
 .mb-scroll-reveal {
 	opacity: 1;
 	transform: translate3d(0, 0, 0) scale(1);
-	will-change: transform, opacity;
 	transition:
 		opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
 		transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);

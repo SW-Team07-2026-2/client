@@ -47,6 +47,10 @@ class MobileDetector {
 	#width = $state<number>(1200); // SSR 기본값 (데스크톱)
 	#isTouch = $state<boolean>(false);
 	#isMobileDevice = $state<boolean>(false);
+	#coarseMql: MediaQueryList | null = null;
+	#hoverMql: MediaQueryList | null = null;
+	#lastUa = '';
+	#resizeRaf = 0;
 
 	/** 현재 창 폭 (px) */
 	get width(): number {
@@ -95,16 +99,24 @@ class MobileDetector {
 	#syncDeviceState(): void {
 		const nav = typeof navigator !== 'undefined' ? navigator : undefined;
 		const ua = nav?.userAgent ?? '';
+		this.#lastUa = ua;
 		const uaData = (nav as (Navigator & { userAgentData?: NavigatorUADataLike }) | undefined)
 			?.userAgentData;
 
 		const hasTouchPoints = (nav?.maxTouchPoints ?? 0) > 0;
-		const isCoarsePrimary = window.matchMedia('(pointer: coarse)').matches;
-		const hasNoHover = window.matchMedia('(hover: none)').matches;
+		const isCoarsePrimary =
+			this.#coarseMql?.matches ?? window.matchMedia('(pointer: coarse)').matches;
+		const hasNoHover = this.#hoverMql?.matches ?? window.matchMedia('(hover: none)').matches;
 		const hasTouchEvent = 'ontouchstart' in window;
 
-		this.#width = window.innerWidth;
-		this.#isTouch = hasTouchPoints || isCoarsePrimary;
+		const nextWidth = window.innerWidth;
+		if (nextWidth !== this.#width) {
+			this.#width = nextWidth;
+		}
+		const nextTouch = hasTouchPoints || isCoarsePrimary;
+		if (nextTouch !== this.#isTouch) {
+			this.#isTouch = nextTouch;
+		}
 
 		// 1. User-Agent Client Hints (Chromium/Android/DevTools)
 		const chPlatform = uaData?.platform?.toLowerCase() ?? '';
@@ -140,19 +152,35 @@ class MobileDetector {
 	}
 
 	#init(): void {
+		// DevTools 기기 툴바 토글·회전·창 크기 변화 시 기기 특성까지 함께 실시간 재판별
+		this.#coarseMql = window.matchMedia('(pointer: coarse)');
+		this.#hoverMql = window.matchMedia('(hover: none)');
 		this.#syncDeviceState();
 
-		const update = () => {
+		const syncFull = () => {
 			this.#syncDeviceState();
 		};
 
-		// DevTools 기기 툴바 토글·회전·창 크기 변화 시 기기 특성까지 함께 실시간 재판별
-		const coarseMql = window.matchMedia('(pointer: coarse)');
-		const hoverMql = window.matchMedia('(hover: none)');
-		coarseMql.addEventListener('change', update);
-		hoverMql.addEventListener('change', update);
-		window.addEventListener('resize', update, { passive: true });
-		window.addEventListener('orientationchange', update, { passive: true });
+		const onResize = () => {
+			if (this.#resizeRaf) return;
+			this.#resizeRaf = requestAnimationFrame(() => {
+				this.#resizeRaf = 0;
+				const currentUa = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+				if (currentUa !== this.#lastUa) {
+					this.#syncDeviceState();
+					return;
+				}
+				const nextWidth = window.innerWidth;
+				if (nextWidth !== this.#width) {
+					this.#width = nextWidth;
+				}
+			});
+		};
+
+		this.#coarseMql.addEventListener('change', syncFull);
+		this.#hoverMql.addEventListener('change', syncFull);
+		window.addEventListener('resize', onResize, { passive: true });
+		window.addEventListener('orientationchange', syncFull, { passive: true });
 	}
 }
 

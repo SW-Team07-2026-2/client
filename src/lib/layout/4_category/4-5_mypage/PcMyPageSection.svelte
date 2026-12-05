@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { Tabs, TabsContent, TabsContents } from '#lib/common/design/tabs';
 	import LegalFooter from '#lib/common/design/LegalFooter.svelte';
 	import { ALERT_ROUTE_PATH, CART_ROUTE_PATH } from '#lib/config/routes';
@@ -18,19 +19,77 @@
 
 	interface Props {
 		ctrl: MyPageTreeController;
+		active?: boolean;
 	}
 
-	let { ctrl }: Props = $props();
+	let { ctrl, active = true }: Props = $props();
 
 	const MYPAGE_SECTION_ORDER = MYPAGE_ROOT_CHILDREN.map((item) => item.id);
-	// 첫 진입 페인트를 막지 않도록 150ms 유휴 시간 뒤 나머지 하위 파트 DOM을 미리 마운트
-	let prewarmAllParts = $state(false);
+	const mountedParts = new SvelteSet<MyPageSectionId>([untrack(() => ctrl.activeSectionId)]);
 
-	onMount(() => {
-		const timer = setTimeout(() => {
-			prewarmAllParts = true;
-		}, 150);
-		return () => clearTimeout(timer);
+	$effect.pre(() => {
+		mountedParts.add(ctrl.activeSectionId);
+	});
+
+	function handlePrefetchSection(id: MyPageSectionId) {
+		mountedParts.add(id);
+		ctrl.prefetchSection(id);
+	}
+
+	// 첫 진입 페인트를 막지 않도록 유휴 시간에 미마운트 파트를 1개씩 순차 마운트
+	$effect(() => {
+		if (!active || mountedParts.size >= MYPAGE_SECTION_ORDER.length) return;
+
+		let cancelled = false;
+		let timer: ReturnType<typeof setTimeout> | null = null;
+		let idleHandle: number | null = null;
+
+		const scheduleNext = (delayMs: number) => {
+			timer = setTimeout(() => {
+				timer = null;
+				if (cancelled) return;
+				const mountOne = () => {
+					if (cancelled) return;
+					const nextId = MYPAGE_SECTION_ORDER.find((id) => !mountedParts.has(id));
+					if (!nextId) return;
+					mountedParts.add(nextId);
+					if (mountedParts.size < MYPAGE_SECTION_ORDER.length) {
+						scheduleNext(320);
+					}
+				};
+				if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+					idleHandle = (
+						window as Window & {
+							requestIdleCallback: (fn: () => void, opts?: { timeout: number }) => number;
+						}
+					).requestIdleCallback(
+						() => {
+							idleHandle = null;
+							mountOne();
+						},
+						{ timeout: 1000 }
+					);
+				} else {
+					mountOne();
+				}
+			}, delayMs);
+		};
+
+		scheduleNext(260);
+
+		return () => {
+			cancelled = true;
+			if (timer !== null) clearTimeout(timer);
+			if (
+				idleHandle !== null &&
+				typeof window !== 'undefined' &&
+				'cancelIdleCallback' in window
+			) {
+				(window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(
+					idleHandle
+				);
+			}
+		};
 	});
 </script>
 
@@ -98,6 +157,7 @@
 			onToggleExpand={ctrl.orderCtrl.toggleExpand}
 			onCancelOrder={ctrl.orderCtrl.confirmCancel}
 			onOpenProduct={ctrl.orderCtrl.openProduct}
+			onPrefetchProduct={ctrl.orderCtrl.prefetchProduct}
 			onLoadMore={() => void ctrl.orderCtrl.loadMore()}
 			onRetry={() => void ctrl.orderCtrl.load(true)}
 			onBrowseStore={ctrl.orderCtrl.browseStore}
@@ -124,6 +184,7 @@
 			onOpenEntryQr={ctrl.ticketCtrl.openEntryQr}
 			onCancelBooking={ctrl.ticketCtrl.confirmCancel}
 			onOpenConcert={ctrl.ticketCtrl.openConcert}
+			onPrefetchConcert={ctrl.ticketCtrl.prefetchConcert}
 			onLoadMore={() => void ctrl.ticketCtrl.loadMore()}
 			onRetry={() => void ctrl.ticketCtrl.load(true)}
 			onBrowseConcerts={ctrl.ticketCtrl.browseConcerts}
@@ -166,6 +227,7 @@
 			alertHref={ALERT_ROUTE_PATH}
 			loggingOut={ctrl.loggingOut}
 			onSelectSection={ctrl.selectSection}
+			onPrefetchSection={handlePrefetchSection}
 			onLogout={ctrl.handleLogout}
 		/>
 
@@ -181,7 +243,7 @@
 		>
 			<TabsContents class="pc-mypage-tabs-contents">
 				{#each MYPAGE_ROOT_CHILDREN as item (item.id)}
-					{#if prewarmAllParts || ctrl.activeSectionId === item.id}
+					{#if mountedParts.has(item.id) || ctrl.activeSectionId === item.id}
 						<TabsContent
 							value={item.id}
 							keepAlive={true}

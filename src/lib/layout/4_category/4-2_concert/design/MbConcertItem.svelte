@@ -15,10 +15,11 @@
 	interface Props {
 		concert: CatalogConcert;
 		interactive?: boolean;
+		eager?: boolean;
 		onSelect?: (payload: ConcertSelectPayload) => void;
 	}
 
-	let { concert, interactive = true, onSelect }: Props = $props();
+	let { concert, interactive = true, eager = false, onSelect }: Props = $props();
 
 	let imgError = $state(false);
 	let imgLoaded = $state(false);
@@ -55,10 +56,14 @@
 
 	function handleSelect() {
 		if (!interactive) return;
-		if (imgEl && posterUrl) {
-			extractImageAverageColor(imgEl, posterUrl, DETAIL_GLOW_COLOR_OPTIONS);
-		}
+		const el = imgEl;
+		const url = posterUrl;
 		onSelect?.({ concert });
+		if (el && url) {
+			queueMicrotask(() => {
+				extractImageAverageColor(el, url, DETAIL_GLOW_COLOR_OPTIONS);
+			});
+		}
 	}
 </script>
 
@@ -82,8 +87,8 @@
 						src={posterUrl}
 						alt={concert.title}
 						crossorigin={imgCrossOrigin}
-						loading="eager"
-						decoding="auto"
+						loading={eager ? 'eager' : 'lazy'}
+						decoding="async"
 						onload={() => (imgLoaded = true)}
 						onerror={handleImgError}
 					/>
@@ -192,6 +197,8 @@
 	.status-badge.is-onsale {
 		background: var(--white-2);
 		color: var(--bg);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 
 	.status-badge.is-closed {

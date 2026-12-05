@@ -35,6 +35,59 @@ export interface CatalogPageResult<T> {
 
 export const CATALOG_DEFAULT_PAGE_SIZE = 20;
 
+interface CachedCatalogPage {
+	unwrapped: unknown[];
+	page: number;
+	size: number;
+	hasNext: boolean;
+	degraded: boolean;
+	timestamp: number;
+	category: CatalogCategoryKey | 'custom';
+	feedMode: CatalogFeedMode;
+}
+
+const CATALOG_CACHE_MAX_ENTRIES = 200;
+const CATALOG_FRESH_TTL_MS = 60_000;
+const CATALOG_STALE_TTL_MS = 300_000;
+
+const catalogPageCache = new Map<string, CachedCatalogPage>();
+const inFlightCatalogPages = new Map<string, Promise<CachedCatalogPage>>();
+
+function resolveCatalogCacheScope(): string {
+	return auth.isLoggedIn ? `u:${auth.user?.userId ?? 'in'}` : 'anon';
+}
+
+function pruneCatalogCache(): void {
+	while (catalogPageCache.size > CATALOG_CACHE_MAX_ENTRIES) {
+		const oldest = catalogPageCache.keys().next().value;
+		if (oldest === undefined) break;
+		catalogPageCache.delete(oldest);
+	}
+}
+
+function touchCatalogCacheEntry(key: string, entry: CachedCatalogPage): void {
+	catalogPageCache.delete(key);
+	catalogPageCache.set(key, entry);
+	pruneCatalogCache();
+}
+
+export function invalidateCatalogFeedCache(filter?: {
+	category?: CatalogCategoryKey;
+	feedMode?: CatalogFeedMode;
+}): void {
+	if (!filter || (!filter.category && !filter.feedMode)) {
+		catalogPageCache.clear();
+		return;
+	}
+	for (const [key, entry] of catalogPageCache) {
+		const matchCat = !filter.category || entry.category === filter.category;
+		const matchMode = !filter.feedMode || entry.feedMode === filter.feedMode;
+		if (matchCat && matchMode) {
+			catalogPageCache.delete(key);
+		}
+	}
+}
+
 const CATEGORY_TO_RECOMMENDER_TAB: Record<CatalogCategoryKey, RecommenderTab> = {
 	artist: 'artists',
 	concert: 'concerts',
@@ -264,7 +317,7 @@ export function buildCatalogQueryParams(opts: {
 	return params;
 }
 
-export async function fetchCatalogPage<T, R = T>(opts: {
+export interface FetchCatalogPageOptions<T, R = T> {
 	endpoint?: string;
 	category?: CatalogCategoryKey;
 	feedMode?: CatalogFeedMode;
@@ -274,66 +327,196 @@ export async function fetchCatalogPage<T, R = T>(opts: {
 	genre?: string;
 	filterState?: Partial<ContentFilterState>;
 	mapItem?: (raw: R) => T;
-}): Promise<CatalogPageResult<T>> {
+	/** true면 메모리 캐시를 우회해 최신 데이터를 강제 조회 (새로고침 · 재시도용) */
+	forceRefresh?: boolean;
+}
+
+function buildCatalogFetchDescriptor<T, R>(opts: FetchCatalogPageOptions<T, R>) {
 	const safeSize = Math.min(50, Math.max(1, opts.pageSize ?? CATALOG_DEFAULT_PAGE_SIZE));
+	const feedMode = opts.feedMode ?? 'all';
 	const endpoint =
 		opts.endpoint ??
-		resolveCatalogEndpoint(
-			opts.category ?? 'artist',
-			opts.feedMode ?? 'all',
-			opts.filterState,
-			opts.query
-		);
+		resolveCatalogEndpoint(opts.category ?? 'artist', feedMode, opts.filterState, opts.query);
 
 	const params = opts.category
 		? buildCatalogQueryParams({
-			category: opts.category,
-			feedMode: opts.feedMode,
-			page: opts.page,
-			pageSize: safeSize,
-			query: opts.query,
-			genre: opts.genre,
-			filterState: opts.filterState
-		})
+				category: opts.category,
+				feedMode,
+				page: opts.page,
+				pageSize: safeSize,
+				query: opts.query,
+				genre: opts.genre,
+				filterState: opts.filterState
+			})
 		: (() => {
-			const p = new URLSearchParams();
-			p.set('page', String(Math.max(0, opts.page)));
-			p.set('size', String(safeSize));
-			if (opts.query?.trim()) p.set('q', opts.query.trim());
-			if (opts.genre?.trim()) p.set('genre', opts.genre.trim());
-			return p;
-		})();
+				const p = new URLSearchParams();
+				p.set('page', String(Math.max(0, opts.page)));
+				p.set('size', String(safeSize));
+				if (opts.query?.trim()) p.set('q', opts.query.trim());
+				if (opts.genre?.trim()) p.set('genre', opts.genre.trim());
+				return p;
+			})();
 
-	const res = await api<{
-		items?: Array<RecommendedItemEnvelope<R> | R>;
+	const requestPath = `${endpoint}?${params.toString()}`;
+	const cacheKey = `${resolveCatalogCacheScope()}|${requestPath}`;
+	return {
+		safeSize,
+		feedMode,
+		requestPath,
+		cacheKey,
+		category: (opts.category ?? 'custom') as CatalogCategoryKey | 'custom'
+	};
+}
+
+function materializeCatalogPage<T, R>(
+	entry: CachedCatalogPage,
+	mapItem?: (raw: R) => T
+): CatalogPageResult<T> {
+	const rawList = entry.unwrapped as R[];
+	const items = mapItem ? rawList.map((item) => mapItem(item)) : (rawList as unknown as T[]);
+	return {
+		items,
+		page: entry.page,
+		size: entry.size,
+		hasNext: entry.hasNext,
+		degraded: entry.degraded
+	};
+}
+
+function fetchCatalogPageNetwork(
+	cacheKey: string,
+	requestPath: string,
+	page: number,
+	safeSize: number,
+	category: CatalogCategoryKey | 'custom',
+	feedMode: CatalogFeedMode
+): Promise<CachedCatalogPage> {
+	const existingFlight = inFlightCatalogPages.get(cacheKey);
+	if (existingFlight) return existingFlight;
+
+	const promise = api<{
+		items?: Array<RecommendedItemEnvelope<unknown> | unknown>;
 		page?: number;
 		size?: number;
 		hasNext?: boolean;
 		degraded?: boolean;
-	}>(`${endpoint}?${params.toString()}`);
+	}>(requestPath)
+		.then((res) => {
+			const rawItems = Array.isArray(res?.items) ? res.items : [];
+			const unwrapped: unknown[] = rawItems
+				.map((entry) => {
+					if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
+						return (entry as RecommendedItemEnvelope<unknown>).data;
+					}
+					return entry;
+				})
+				.filter((item) => item !== null && item !== undefined);
 
-	const rawItems = Array.isArray(res?.items) ? res.items : [];
-	const unwrapped: R[] = rawItems
-		.map((entry) => {
-			if (entry && typeof entry === 'object' && 'data' in entry && entry.data !== undefined) {
-				return entry.data as R;
+			const degraded = Boolean(res?.degraded);
+			const cached: CachedCatalogPage = {
+				unwrapped,
+				page: typeof res?.page === 'number' ? res.page : page,
+				size: typeof res?.size === 'number' ? res.size : safeSize,
+				hasNext: degraded ? false : Boolean(res?.hasNext),
+				degraded,
+				timestamp: Date.now(),
+				category,
+				feedMode
+			};
+			// 장애(degraded) 응답은 캐시하지 않아 다음 요청 시 즉시 복구되도록 유지
+			if (!degraded) {
+				touchCatalogCacheEntry(cacheKey, cached);
 			}
-			return entry as R;
+			return cached;
 		})
-		.filter((item): item is R => item !== null && item !== undefined);
+		.finally(() => {
+			if (inFlightCatalogPages.get(cacheKey) === promise) {
+				inFlightCatalogPages.delete(cacheKey);
+			}
+		});
 
-	const items = opts.mapItem
-		? unwrapped.map((item) => opts.mapItem!(item))
-		: (unwrapped as unknown as T[]);
-	const degraded = Boolean(res?.degraded);
+	inFlightCatalogPages.set(cacheKey, promise);
+	return promise;
+}
 
+/**
+ * 현재 요청에 유효한 RAM 캐시가 있으면 동기적으로 즉시 반환 (0ms 스켈레톤 생략용)
+ */
+export function peekCatalogPageCached<T, R = T>(
+	opts: FetchCatalogPageOptions<T, R>
+): { result: CatalogPageResult<T>; isStale: boolean } | null {
+	if (opts.forceRefresh) return null;
+	const { cacheKey } = buildCatalogFetchDescriptor(opts);
+	const cached = catalogPageCache.get(cacheKey);
+	if (!cached) return null;
+	const age = Date.now() - cached.timestamp;
+	if (age > CATALOG_STALE_TTL_MS) {
+		catalogPageCache.delete(cacheKey);
+		return null;
+	}
+	touchCatalogCacheEntry(cacheKey, cached);
 	return {
-		items,
-		page: typeof res?.page === 'number' ? res.page : opts.page,
-		size: typeof res?.size === 'number' ? res.size : safeSize,
-		hasNext: degraded ? false : Boolean(res?.hasNext),
-		degraded
+		result: materializeCatalogPage(cached, opts.mapItem),
+		isStale: age > CATALOG_FRESH_TTL_MS
 	};
+}
+
+/**
+ * 유휴 시간에 다음 페이지 또는 인접 카테고리 1페이지를 백그라운드에서 선제 워밍합니다.
+ */
+export function prefetchCatalogPage<T = unknown, R = T>(
+	opts: FetchCatalogPageOptions<T, R>
+): Promise<CatalogPageResult<T> | null> {
+	if (typeof window === 'undefined') return Promise.resolve(null);
+	const { safeSize, feedMode, requestPath, cacheKey, category } = buildCatalogFetchDescriptor(opts);
+	const existing = catalogPageCache.get(cacheKey);
+	if (existing && Date.now() - existing.timestamp < CATALOG_FRESH_TTL_MS) {
+		return Promise.resolve(materializeCatalogPage(existing, opts.mapItem));
+	}
+	return fetchCatalogPageNetwork(cacheKey, requestPath, opts.page, safeSize, category, feedMode)
+		.then((entry) => materializeCatalogPage(entry, opts.mapItem))
+		.catch(() => null);
+}
+
+export async function fetchCatalogPage<T, R = T>(
+	opts: FetchCatalogPageOptions<T, R>
+): Promise<CatalogPageResult<T>> {
+	const { safeSize, feedMode, requestPath, cacheKey, category } = buildCatalogFetchDescriptor(opts);
+
+	if (!opts.forceRefresh) {
+		const cached = catalogPageCache.get(cacheKey);
+		if (cached) {
+			const age = Date.now() - cached.timestamp;
+			if (age <= CATALOG_FRESH_TTL_MS) {
+				touchCatalogCacheEntry(cacheKey, cached);
+				return materializeCatalogPage(cached, opts.mapItem);
+			}
+			if (age <= CATALOG_STALE_TTL_MS) {
+				touchCatalogCacheEntry(cacheKey, cached);
+				// SWR: 캐시 데이터를 즉시 반환하고 백그라운드에서 조용히 최신화
+				void fetchCatalogPageNetwork(
+					cacheKey,
+					requestPath,
+					opts.page,
+					safeSize,
+					category,
+					feedMode
+				).catch(() => {});
+				return materializeCatalogPage(cached, opts.mapItem);
+			}
+			catalogPageCache.delete(cacheKey);
+		}
+	}
+
+	const entry = await fetchCatalogPageNetwork(
+		cacheKey,
+		requestPath,
+		opts.page,
+		safeSize,
+		category,
+		feedMode
+	);
+	return materializeCatalogPage(entry, opts.mapItem);
 }
 
 /**

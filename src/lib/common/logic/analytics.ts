@@ -77,8 +77,25 @@ let started: boolean | null = null; // null = 아직 시작 전
 let gaUserId: string | null = null;
 let buffer: MetricEvent[] = [];
 let sending = false;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let detail: { targetType: MetricTargetType; targetId: number; since: number | null } | null = null;
 let loginPending = false; // 카카오 로그인에서 돌아온 화면이면 회원 확인 뒤 login 을 한 번 보낸다
+
+function scheduleFlush(): void {
+	if (flushTimer !== null || buffer.length === 0) return;
+	if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+	flushTimer = setTimeout(() => {
+		flushTimer = null;
+		void flush(false);
+	}, METRIC_FLUSH_INTERVAL_MS);
+}
+
+function clearFlushTimer(): void {
+	if (flushTimer !== null) {
+		clearTimeout(flushTimer);
+		flushTimer = null;
+	}
+}
 
 // 검색어 같은 자유 입력에 섞인 메일, 전화, 카드 번호는 GA4 로 보내지 않는다 (Member 메트릭은 그대로)
 const EMAIL_PATTERN = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
@@ -127,16 +144,18 @@ function start(): boolean {
 	script.src = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
 	document.head.appendChild(script);
 
-	setInterval(() => void flush(false), METRIC_FLUSH_INTERVAL_MS);
 	document.addEventListener('visibilitychange', () => {
 		if (document.visibilityState === 'hidden') {
+			clearFlushTimer();
 			pauseDwell();
 			void flush(true);
 		} else {
 			resumeDwell();
+			scheduleFlush();
 		}
 	});
 	window.addEventListener('pagehide', () => {
+		clearFlushTimer();
 		pauseDwell();
 		void flush(true);
 	});
@@ -193,7 +212,12 @@ export function track(
 		occurredAt: new Date().toISOString()
 	});
 	if (buffer.length > METRIC_BUFFER_MAX) buffer.splice(0, buffer.length - METRIC_BUFFER_MAX);
-	if (buffer.length >= METRIC_FLUSH_COUNT) void flush(false);
+	if (buffer.length >= METRIC_FLUSH_COUNT) {
+		clearFlushTimer();
+		void flush(false);
+	} else {
+		scheduleFlush();
+	}
 }
 
 /**
@@ -299,6 +323,7 @@ async function flush(keepalive: boolean): Promise<void> {
 		await send(buffer.splice(0, METRIC_BATCH_MAX), false);
 	} finally {
 		sending = false;
+		if (buffer.length > 0) scheduleFlush();
 	}
 }
 

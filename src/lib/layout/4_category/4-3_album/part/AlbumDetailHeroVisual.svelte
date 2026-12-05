@@ -38,9 +38,40 @@
 	const HERO_WAVES_PER_EDGE = 2.5;
 
 	let heroFlipped = $state(false);
+	let backMounted = $state(false);
 	let heroMediaWidth = $state(340);
 
 	const canFlipMedia = $derived(editions.length > 0);
+
+	// 180도 뒤쪽 실물 미디어 DOM/이미지 디코딩은 첫 플립/호버 또는 유휴 시점까지 지연
+	$effect(() => {
+		if (!canFlipMedia) {
+			heroFlipped = false;
+			return;
+		}
+		if (heroFlipped) {
+			backMounted = true;
+			return;
+		}
+		if (backMounted || typeof window === 'undefined') return;
+		let idleId = 0;
+		const warmBack = () => {
+			backMounted = true;
+		};
+		const timer = setTimeout(() => {
+			if (typeof window.requestIdleCallback === 'function') {
+				idleId = window.requestIdleCallback(warmBack, { timeout: 1400 });
+			} else {
+				warmBack();
+			}
+		}, 480);
+		return () => {
+			clearTimeout(timer);
+			if (idleId && typeof window.cancelIdleCallback === 'function') {
+				window.cancelIdleCallback(idleId);
+			}
+		};
+	});
 
 	const heroImageSetting = $derived(
 		createWaveRectSetting(heroMediaWidth, 1, HERO_RADIUS, HERO_WAVES_PER_EDGE)
@@ -96,14 +127,9 @@
 		});
 	});
 
-	$effect(() => {
-		if (!canFlipMedia) {
-			heroFlipped = false;
-		}
-	});
-
 	function handleHeroClick() {
 		if (!mobile || !canFlipMedia) return;
+		backMounted = true;
 		onDismissFlipHint?.();
 		heroFlipped = !heroFlipped;
 	}
@@ -116,7 +142,10 @@
 	bind:clientWidth={heroMediaWidth}
 	role="presentation"
 	onpointerenter={(e) => {
-		if (!mobile && e.pointerType === 'mouse' && canFlipMedia) heroFlipped = true;
+		if (!mobile && e.pointerType === 'mouse' && canFlipMedia) {
+			backMounted = true;
+			heroFlipped = true;
+		}
 	}}
 	onpointerleave={() => {
 		if (!mobile) heroFlipped = false;
@@ -186,7 +215,7 @@
 			</div>
 
 			<!-- 뒷면: 전체 실물 미디어 표시 (선택 상품은 정가운데 최전면 · 나머지는 뒤쪽 좌우 분산, 회전 없음) -->
-			{#if canFlipMedia}
+			{#if canFlipMedia && backMounted}
 				<div class="hero-face is-back">
 					<div class="hero-back-stage">
 						{#each backMediaLayout as entry (entry.edition.id)}
@@ -262,12 +291,12 @@
 		height: 100%;
 		transform-style: preserve-3d;
 		transform: rotateY(0deg);
-		will-change: transform;
 		transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.hero-flip-stage.is-flipped .hero-flip-card {
 		transform: rotateY(180deg);
+		will-change: transform;
 	}
 
 	.hero-face {
@@ -314,11 +343,14 @@
 		height: 68%;
 		opacity: 0.72;
 		filter: brightness(0.76);
-		will-change: transform, opacity;
 		transition:
 			transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
 			opacity 0.32s ease,
 			filter 0.32s ease;
+	}
+
+	.hero-flip-stage.is-flipped .hero-back-media {
+		will-change: transform, opacity;
 	}
 
 	.hero-back-media.is-cassette {

@@ -5,8 +5,8 @@
 	import { LoadingSpinner } from '#lib/common/design/icon';
 	import { formatBookingPrice } from '../../logic/bookingPage.svelte';
 	import { SeatCanvasEngine, type SeatCanvasUiState } from '../../logic/seatCanvasEngine';
-	import { buildFloorScene } from '../../logic/seatCanvasLayout';
-	import type { SeatMapDto, SelectedSeatItem } from '../../logic/types';
+	import { buildFloorScene, type WorldFloorScene } from '../../logic/seatCanvasLayout';
+	import type { SeatFloorDto, SeatMapDto, SelectedSeatItem } from '../../logic/types';
 
 	interface Props {
 		seatMap: SeatMapDto | null;
@@ -42,6 +42,21 @@
 	let engine: SeatCanvasEngine | null = null;
 	let renderedFloorKey: string | null = null;
 	let floorSwitchToken = 0;
+	let cachedSeatMapRef: SeatMapDto | null = null;
+	const floorSceneCache = new Map<number, WorldFloorScene | null>();
+
+	function getOrBuildFloorScene(floor: SeatFloorDto, mapRef: SeatMapDto | null): WorldFloorScene | null {
+		if (cachedSeatMapRef !== mapRef) {
+			cachedSeatMapRef = mapRef;
+			floorSceneCache.clear();
+		}
+		if (floorSceneCache.has(floor.id)) {
+			return floorSceneCache.get(floor.id) ?? null;
+		}
+		const built = buildFloorScene(floor);
+		floorSceneCache.set(floor.id, built);
+		return built;
+	}
 
 	onMount(() => {
 		engine = new SeatCanvasEngine({
@@ -56,13 +71,14 @@
 			engine.setSelectedSeatIds(selectedSeatIds);
 			if (activeFloor) {
 				renderedFloorKey = `${seatMap?.concertId ?? ''}:${seatMap?.sessionId ?? ''}:${activeFloor.id}`;
-				engine.setFloorScene(buildFloorScene(activeFloor), { preserveView: false });
+				engine.setFloorScene(getOrBuildFloorScene(activeFloor, seatMap), { preserveView: false });
 			}
 		}
 	});
 
 	onDestroy(() => {
 		floorSwitchToken += 1;
+		floorSceneCache.clear();
 		engine?.destroy();
 		engine = null;
 	});
@@ -76,11 +92,17 @@
 
 	$effect(() => {
 		const floor = activeFloor;
-		const concertId = seatMap?.concertId ?? '';
-		const sessionId = seatMap?.sessionId ?? '';
+		const mapRef = seatMap;
+		const concertId = mapRef?.concertId ?? '';
+		const sessionId = mapRef?.sessionId ?? '';
 
 		untrack(() => {
 			if (!engine) return;
+
+			if (cachedSeatMapRef !== mapRef) {
+				cachedSeatMapRef = mapRef;
+				floorSceneCache.clear();
+			}
 
 			if (!floor) {
 				renderedFloorKey = null;
@@ -93,8 +115,17 @@
 			const isSameFloorRefresh = renderedFloorKey === nextKey;
 
 			if (isSameFloorRefresh) {
-				const scene = buildFloorScene(floor);
+				const scene = getOrBuildFloorScene(floor, mapRef);
 				engine.setFloorScene(scene, { preserveView: true });
+				return;
+			}
+
+			// 이미 빌드해 둔 층 씬 캐시가 있으면 로딩 깜빡임 없이 즉시 전환
+			if (floorSceneCache.has(floor.id)) {
+				floorSwitchToken += 1;
+				renderedFloorKey = nextKey;
+				isSwitchingFloor = false;
+				engine.setFloorScene(floorSceneCache.get(floor.id) ?? null, { preserveView: false });
 				return;
 			}
 
@@ -106,7 +137,7 @@
 			requestAnimationFrame(() => {
 				requestAnimationFrame(() => {
 					if (token !== floorSwitchToken || !engine) return;
-					const scene = buildFloorScene(floor);
+					const scene = getOrBuildFloorScene(floor, mapRef);
 					engine.setFloorScene(scene, { preserveView: false });
 					isSwitchingFloor = false;
 				});
@@ -199,13 +230,12 @@
 		</div>
 	{/if}
 
-	<!-- 데스크톱 마우스 호버 툴팁 -->
+	<!-- 데스크톱 마우스 호버 툴팁 (GPU transform 합성) -->
 	{#if uiState.hoveredSeat && uiState.mode === 'section'}
 		{@const h = uiState.hoveredSeat}
 		<div
 			class="seat-hover-tooltip"
-			style:left="{h.screenX}px"
-			style:top="{h.screenY}px"
+			style:transform="translate3d({h.screenX}px, {h.screenY}px, 0) translate(-50%, calc(-100% - 12px))"
 			aria-hidden="true"
 		>
 			<span class="tooltip-pos">{h.sectionName} {h.row}열 {h.number}번</span>
@@ -427,8 +457,10 @@
 
 	.seat-hover-tooltip {
 		position: absolute;
+		left: 0;
+		top: 0;
 		z-index: 6;
-		transform: translate(-50%, calc(-100% - 12px));
+		will-change: transform;
 		padding: 0.38rem 0.65rem;
 		border-radius: 9px;
 		border: var(--thin-border);

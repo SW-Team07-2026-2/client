@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import type { TermsCode, TermsItem } from '#lib/auth';
 	import MarkdownViewer from '#lib/common/design/MarkdownViewer.svelte';
 	import { ArrowLeftIcon } from '#lib/common/design/icon';
@@ -16,6 +17,14 @@
 	}
 
 	let { terms, activeTerm, isLoading, errorMessage, onSelect, onRetry, onBack }: Props = $props();
+
+	const visitedTabCodes = new SvelteSet<string>();
+
+	$effect.pre(() => {
+		if (activeTerm?.code) {
+			visitedTabCodes.add(activeTerm.code);
+		}
+	});
 
 	const tabItems = $derived<SmoothTabItem[]>(
 		terms.map((term) => ({
@@ -63,7 +72,9 @@
 								<span class="terms-chip">{term.version}</span>
 								<span class="terms-chip">{term.required ? '필수' : '선택'}</span>
 							</div>
-							<MarkdownViewer content={term.content} />
+							{#if visitedTabCodes.has(term.code) || activeTerm?.code === term.code}
+								<MarkdownViewer content={term.content} />
+							{/if}
 						</div>
 					{/if}
 				{/snippet}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { detailOverlay } from '#lib/common/logic';
 	import { GoodsDetailController } from './logic/goodsDetail.svelte';
+	import { prefetchArtistById, prefetchRelatedGoods } from '../_shared/logic/relatedItems';
 	import GoodsDetail from './design/GoodsDetail.svelte';
 
 	interface Props {
@@ -48,12 +49,16 @@
 	{backLabel}
 	{onClose}
 	onGoToArtist={controller.goToArtist}
+	onPrefetchArtist={() => {
+		if (controller.artistId !== null) prefetchArtistById(controller.artistId);
+	}}
 	onSelectOption={controller.selectOption}
 	onStepQty={controller.stepQty}
 	onAddToCart={controller.addToCart}
 	onGoToCart={controller.goToCart}
 	onShareLink={controller.shareLink}
 	onSelectSimilarGoods={controller.selectSimilarGoods}
+	onPrefetchSimilarGoods={prefetchRelatedGoods}
 	isSimilarGoodsCartLoading={controller.relatedGoodsCart.isAdding}
 	isSimilarGoodsCartCompleted={controller.relatedGoodsCart.isAdded}
 	onQuickAddSimilarGoods={controller.relatedGoodsCart.quickAddToCart}

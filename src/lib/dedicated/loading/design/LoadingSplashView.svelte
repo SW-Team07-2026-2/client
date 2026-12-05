@@ -47,7 +47,7 @@
 		<div class="splash-spinner-inner">
 			<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
 				<rect width="10" height="10" x="1" y="1" fill="currentColor" rx="1">
-					<animate id="SVG7WybndBt" fill="freeze" attributeName="x" begin="0;SVGo3aOUHlJ.end" dur="0.2s" values="1;13" />
+					<animate id="SVG7WybndBt" fill="freeze" attributeName="x" begin="3.48s;SVGo3aOUHlJ.end" dur="0.2s" values="1;13" />
 					<animate id="SVGVoKldbWM" fill="freeze" attributeName="y" begin="SVGFpk9ncYc.end" dur="0.2s" values="1;13" />
 					<animate id="SVGKsXgPbui" fill="freeze" attributeName="x" begin="SVGaI8owdNK.end" dur="0.2s" values="13;1" />
 					<animate id="SVG7JzAfdGT" fill="freeze" attributeName="y" begin="SVG28A4To9L.end" dur="0.2s" values="13;1" />

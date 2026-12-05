@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { ShippingAddressCard } from '#lib/common/design/address';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
 	import { ShoppingBagIcon, TruckIcon } from '#lib/common/design/icon';
@@ -43,6 +43,7 @@
 		onToggleExpand: (orderId: number) => void;
 		onCancelOrder: (order: OrderSummaryDto) => void;
 		onOpenProduct: (item: OrderLineItemDto) => void;
+		onPrefetchProduct?: (item: OrderLineItemDto) => void;
 		onLoadMore: () => void;
 		onRetry: () => void;
 		onBrowseStore: () => void;
@@ -68,6 +69,7 @@
 		onToggleExpand,
 		onCancelOrder,
 		onOpenProduct,
+		onPrefetchProduct,
 		onLoadMore,
 		onRetry,
 		onBrowseStore
@@ -118,6 +120,27 @@
 	}
 
 	let rootEl = $state<HTMLDivElement | null>(null);
+	let closingOrderId = $state<number | null>(null);
+	let prevExpandedOrderId: number | null = null;
+	let closeOrderTimer: ReturnType<typeof setTimeout> | null = null;
+
+	$effect(() => {
+		const next = expandedOrderId;
+		const prev = prevExpandedOrderId;
+		prevExpandedOrderId = next;
+		if (prev !== null && prev !== next) {
+			if (closeOrderTimer !== null) clearTimeout(closeOrderTimer);
+			closingOrderId = prev;
+			closeOrderTimer = setTimeout(() => {
+				closeOrderTimer = null;
+				if (closingOrderId === prev) closingOrderId = null;
+			}, 320);
+		}
+	});
+
+	onDestroy(() => {
+		if (closeOrderTimer !== null) clearTimeout(closeOrderTimer);
+	});
 
 	$effect(() => {
 		const targetId = highlightedOrderId;
@@ -232,8 +255,8 @@
 
 			<TabsContents>
 				{#each filterTabs as tab (tab.key)}
-					{@const tabOrders = getOrdersForTab(tab.key)}
 					<TabsContent value={tab.key}>
+						{@const tabOrders = getOrdersForTab(tab.key)}
 						{#if tabOrders.length === 0}
 							<div class="state-box is-compact">
 								<p class="state-title">해당 상태의 주문 내역이 없습니다</p>
@@ -312,6 +335,7 @@
 										src={firstMeta.thumbnailUrl}
 										alt={firstItem ? resolveOrderItemName(firstItem) : '주문 상품'}
 										loading="lazy"
+										decoding="async"
 									/>
 								{:else}
 									<span class="thumb-placeholder" aria-hidden="true">
@@ -370,9 +394,10 @@
 						{/if}
 					</div>
 
-					<!-- 펼침 상세 패널 (주문 상품 전체 · 배송지 · 주문번호) -->
+					<!-- 펼침 상세 패널 (주문 상품 전체 · 배송지 · 주문번호 · 펼침 시에만 내부 DOM 마운트) -->
 					<div class="order-detail-panel" aria-hidden={!isExpanded}>
 						<div class="order-detail-inner">
+							{#if isExpanded || closingOrderId === order.orderId}
 							<div class="order-detail-content">
 								{#if detailLoading && !detail}
 									<p class="detail-loading">주문 상세 정보를 불러오는 중입니다...</p>
@@ -392,6 +417,10 @@
 														<button
 															type="button"
 															class="order-item-link"
+															onpointerenter={(e) => {
+																if (e.pointerType === 'mouse') onPrefetchProduct?.(item);
+															}}
+															onpointerdown={() => onPrefetchProduct?.(item)}
 															onclick={() => onOpenProduct(item)}
 														>
 															<div class="item-thumb">
@@ -400,6 +429,7 @@
 																		src={meta.thumbnailUrl}
 																		alt={resolveOrderItemName(item)}
 																		loading="lazy"
+																		decoding="async"
 																	/>
 																{:else}
 																	<span class="thumb-placeholder is-sm" aria-hidden="true">
@@ -472,6 +502,7 @@
 									<p class="detail-loading">주문 상세 정보를 불러올 수 없습니다.</p>
 								{/if}
 							</div>
+							{/if}
 						</div>
 					</div>
 				</li>
@@ -671,6 +702,11 @@
 		transition:
 			background-color 0.25s ease,
 			box-shadow 0.25s ease;
+	}
+
+	.order-card:not(.is-highlighted):not(.is-expanded) {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 156px;
 	}
 
 	.order-card.is-highlighted {

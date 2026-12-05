@@ -756,8 +756,11 @@
 	}
 
 	.address-drag-layer {
-		will-change: transform;
 		transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.address-stack.is-reordering .address-drag-layer {
+		will-change: transform;
 	}
 
 	.address-drag-layer.is-grabbed {

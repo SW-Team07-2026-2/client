@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { scrollReveal } from '#lib/common/logic';
 	import FdLine from '#lib/common/design/fluid/FdLine.svelte';
 	import {
@@ -17,13 +18,16 @@
 	interface Props {
 		group: AlbumCardGroup;
 		interactive?: boolean;
+		eager?: boolean;
 		onSelect?: (payload: AlbumSelectPayload) => void;
 	}
 
-	let { group, interactive = true, onSelect }: Props = $props();
+	let { group, interactive = true, eager = false, onSelect }: Props = $props();
 
 	let hovered = $state(false);
 	let focused = $state(false);
+	let waveMounted = $state(false);
+	let waveUnmountTimer: ReturnType<typeof setTimeout> | undefined;
 	let useCorsFallback = $state(false);
 	let extractedColor = $state<string>(FALLBACK_WAVE_COLOR);
 	let coverImgEl = $state<HTMLImageElement | null>(null);
@@ -90,6 +94,33 @@
 		}
 	});
 
+	function handleWaveIdle() {
+		if (!isActive) {
+			clearTimeout(waveUnmountTimer);
+			waveUnmountTimer = undefined;
+			waveMounted = false;
+		}
+	}
+
+	$effect(() => {
+		if (isActive) {
+			clearTimeout(waveUnmountTimer);
+			waveUnmountTimer = undefined;
+			waveMounted = true;
+		} else if (waveMounted) {
+			// 화면 밖으로 벗어나 rAF가 멈춘 경우를 위한 안전 폴백 (정상 퇴장은 FdLine onIdle에서 즉시 정리)
+			clearTimeout(waveUnmountTimer);
+			waveUnmountTimer = setTimeout(() => {
+				waveUnmountTimer = undefined;
+				if (!isActive) waveMounted = false;
+			}, 900);
+		}
+	});
+
+	onDestroy(() => {
+		clearTimeout(waveUnmountTimer);
+	});
+
 	function handleSelect() {
 		onSelect?.({ group });
 	}
@@ -143,15 +174,19 @@
 
 				<!-- 3~4) 앞판 래퍼: 윗모서리에 붙은 유체 물결(뒤) + 사각형 앨범 커버(앞)가 함께 3D 틸트 (디지털 전용은 열리지 않고 물결만 표시) -->
 				<div class="album-sleeve-shell">
-					<div class="album-sleeve-wave" aria-hidden="true">
-						<FdLine
-							active={isActive}
-							direction="up"
-							thickness={0}
-							baseHeight={20}
-							setting={backWaveSetting}
-						/>
-					</div>
+					{#if waveMounted}
+						<div class="album-sleeve-wave" aria-hidden="true">
+							<FdLine
+								active={isActive}
+								animateOnMount={true}
+								onIdle={handleWaveIdle}
+								direction="up"
+								thickness={0}
+								baseHeight={20}
+								setting={backWaveSetting}
+							/>
+						</div>
+					{/if}
 
 					<div class="album-sleeve">
 						{#if coverUrl}
@@ -162,7 +197,7 @@
 									src={coverUrl}
 									alt={group.title}
 									crossorigin={imgCrossOrigin}
-									loading="lazy"
+									loading={eager ? 'eager' : 'lazy'}
 									decoding="async"
 									onload={handleCoverLoad}
 									onerror={handleCoverError}
@@ -279,8 +314,11 @@
 		overflow: visible;
 		transform-origin: 50% 100%;
 		transform: perspective(640px) translateZ(0px) rotateX(0deg);
-		will-change: transform;
 		transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.pc-album-item.is-active .album-sleeve-shell {
+		will-change: transform;
 	}
 
 	.pc-album-item.is-active:not(.is-digital-only) .album-sleeve-shell {

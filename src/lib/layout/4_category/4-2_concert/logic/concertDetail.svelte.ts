@@ -11,7 +11,6 @@ import {
 } from '#lib/common/design/fluid/imageColor';
 import { qrDialog, toast } from '#lib/common/logic';
 import { navigateDetailToDetail } from '#lib/common/logic/detailNavigation';
-import { CONCERT_API } from '#lib/config/endpoints';
 import {
 	CONCERT_REGION_OPTIONS,
 	CONCERT_STATUS_OPTIONS,
@@ -21,7 +20,8 @@ import {
 import { shareCurrentPage } from '../../_shared/logic/shareLink';
 import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
 import { fetchSimilarConcerts, openRelatedConcert } from '../../_shared/logic/relatedItems';
-import { concertDetailState } from './concertDetailState.svelte';
+import { preloadBookingPage } from '#lib/dedicated/booking/logic/preloadBooking';
+import { concertDetailState, type MyBookingSummaryDto } from './concertDetailState.svelte';
 
 export interface ConcertVenueDetail {
 	id: number | null;
@@ -49,19 +49,6 @@ interface ConcertSessionDto {
 	id: number;
 	startsAt?: string | null;
 	saleStatus?: string | null;
-}
-
-interface MyBookingSummaryDto {
-	bookingId: number;
-	status: string;
-	concertId: number;
-	concertTitle?: string | null;
-	startsAt?: string | null;
-	sessionId?: number | null;
-}
-
-interface MyBookingsPageDto {
-	items?: MyBookingSummaryDto[] | null;
 }
 
 interface ConcertDetailDto {
@@ -309,7 +296,7 @@ export class ConcertDetailController {
 
 	refreshMyBookings = (): void => {
 		if (this.currentId === null || !auth.isLoggedIn) return;
-		void this.fetchMyConcertBookings(this.currentId, this.loadToken);
+		void this.fetchMyConcertBookings(this.currentId, this.loadToken, true);
 	};
 
 	refreshDetail = async (): Promise<void> => {
@@ -320,7 +307,7 @@ export class ConcertDetailController {
 		try {
 			await Promise.all([
 				this.fetchDetail(concertId, token, true),
-				auth.isLoggedIn ? this.fetchMyConcertBookings(concertId, token) : Promise.resolve()
+				auth.isLoggedIn ? this.fetchMyConcertBookings(concertId, token, true) : Promise.resolve()
 			]);
 		} finally {
 			if (token === this.loadToken) {
@@ -451,6 +438,10 @@ export class ConcertDetailController {
 			if (this.posterUrl) {
 				void this.resolveAccentGlow(this.posterUrl, token);
 			}
+			// 예매 가능 공연 상세 진입 시 예매 좌석맵 청크를 유휴 시간에 선제 프리로드해 클릭 지연 제거
+			if (this.isOnSale && auth.isLoggedIn) {
+				void preloadBookingPage().catch(() => {});
+			}
 		} catch (err) {
 			if (token !== this.loadToken) return;
 			console.error('Failed to fetch concert detail:', err);
@@ -470,11 +461,14 @@ export class ConcertDetailController {
 		this.similarConcerts = list;
 	}
 
-	private async fetchMyConcertBookings(concertId: number, token: number): Promise<void> {
+	private async fetchMyConcertBookings(
+		concertId: number,
+		token: number,
+		forceFresh = false
+	): Promise<void> {
 		try {
-			const res = await api<MyBookingsPageDto>(`${CONCERT_API.bookings}?size=50`);
+			const items = await concertDetailState.loadMyBookings(forceFresh);
 			if (token !== this.loadToken) return;
-			const items = Array.isArray(res?.items) ? res.items : [];
 			this.myConfirmedBookings = items.filter(
 				(b) => b.concertId === concertId && b.status === 'CONFIRMED'
 			);
@@ -484,7 +478,7 @@ export class ConcertDetailController {
 	}
 
 	private async resolveAccentGlow(url: string, token: number): Promise<void> {
-		const color = await loadImageAverageColor(url);
+		const color = await loadImageAverageColor(url, DETAIL_GLOW_COLOR_OPTIONS);
 		if (token !== this.loadToken || !color) return;
 		this.accentColor = color;
 	}

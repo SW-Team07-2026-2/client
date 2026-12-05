@@ -43,10 +43,12 @@ function handleWindowScroll() {
 	lastScrollY = currentY;
 	if (delta === 0) return;
 
-	const doc = document.documentElement;
-	if (delta < 0 && currentY + window.innerHeight >= doc.scrollHeight - BOTTOM_BOUNCE_GUARD) {
-		scrollAccum = 0;
-		return;
+	if (hidden && delta < 0) {
+		const doc = document.documentElement;
+		if (currentY + window.innerHeight >= doc.scrollHeight - BOTTOM_BOUNCE_GUARD) {
+			scrollAccum = 0;
+			return;
+		}
 	}
 
 	if ((delta > 0 && scrollAccum < 0) || (delta < 0 && scrollAccum > 0)) {

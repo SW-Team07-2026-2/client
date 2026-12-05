@@ -58,6 +58,7 @@
 	let stageEl = $state<HTMLDivElement | undefined>(undefined);
 	let pinnedHeaderEl = $state<HTMLDivElement | undefined>(undefined);
 	let pinnedControlEl = $state<HTMLDivElement | undefined>(undefined);
+	let pinnedHeaderHeight = 0;
 	let pinnedControlHeight = $state(60);
 	let headerFadeAnim: Animation | null = null;
 	let controlFadeAnim: Animation | null = null;
@@ -87,7 +88,9 @@
 
 	function getPinnedHeaderHeight(): number {
 		if (!pinnedHeaderEl) return 0;
-		return Math.round(pinnedHeaderEl.getBoundingClientRect().height);
+		if (pinnedHeaderHeight > 0) return pinnedHeaderHeight;
+		pinnedHeaderHeight = Math.round(pinnedHeaderEl.getBoundingClientRect().height);
+		return pinnedHeaderHeight;
 	}
 
 	// 하위 3_content_section에 좌우 슬라이드 상태 · 목록 스크롤 위치 제공
@@ -135,8 +138,17 @@
 	function bindPinnedHeader(node: HTMLDivElement) {
 		pinnedHeaderEl = node;
 		ctrl.registerPinnedHeaderEl(node);
+		const updateHeight = () => {
+			const h = Math.round(node.getBoundingClientRect().height);
+			if (h > 0) pinnedHeaderHeight = h;
+		};
+		updateHeight();
+		const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHeight) : null;
+		ro?.observe(node);
 		return {
 			destroy() {
+				ro?.disconnect();
+				pinnedHeaderHeight = 0;
 				pinnedHeaderEl = undefined;
 				ctrl.registerPinnedHeaderEl(undefined);
 			}
@@ -193,7 +205,11 @@
 	onMount(() => {
 		ctrl.preloadRoutes();
 		ctrl.premountIdleSections();
-		if (!stageEl) return;
+	});
+
+	// 모바일 환경에서만 좌우 스와이프 터치 리스너를 바인딩
+	$effect(() => {
+		if (!isMobile.current || !stageEl) return;
 		return ctrl.attachSwipe(stageEl, () => swipeBlocked);
 	});
 

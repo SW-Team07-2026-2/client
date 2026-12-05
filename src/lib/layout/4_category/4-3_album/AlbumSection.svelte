@@ -2,7 +2,11 @@
 	import { isMobile } from '#lib/common/logic';
 	import type { MainSectionDescriptor } from '../../2_main_section/logic/sectionRegistry';
 	import CatalogFeedView from '../_shared/design/CatalogFeedView.svelte';
-	import { prefetchDetailApi, prefetchDetailImage } from '../_shared/logic/detailPrefetch';
+	import {
+		prefetchDetailApi,
+		prefetchDetailImage,
+		scheduleTouchPrefetch
+	} from '../_shared/logic/detailPrefetch';
 	import { AlbumCategoryController } from './logic/albumCategory.svelte';
 	import PcAlbumItem from './design/PcAlbumItem.svelte';
 	import MbAlbumItem from './design/MbAlbumItem.svelte';
@@ -38,29 +42,39 @@
 >
 	{#snippet content({ interactive })}
 		<div class="album-grid" class:is-mobile={mobile} class:is-pc={!mobile}>
-			{#each controller.groupedAlbums as group (group.key)}
+			{#each controller.groupedAlbums as group, idx (group.key)}
+				{@const eager = idx < (mobile ? 6 : 8)}
 				<div
 					class="feed-card-slot"
 					class:is-mobile={mobile}
 					role="presentation"
 					onpointerenter={(e) => {
 						if (e.pointerType !== 'mouse') return;
+						if (group.mediaItems.length > 0) {
+							prefetchDetailApi(`/api/catalog/products/${group.routeId}`);
+						}
 						if (typeof group.albumId === 'number') {
 							prefetchDetailApi(`/api/catalog/albums/${group.albumId}`);
 						}
 						prefetchDetailImage(group.frontCoverUrl);
 					}}
-					ontouchstart={() => {
-						if (typeof group.albumId === 'number') {
-							prefetchDetailApi(`/api/catalog/albums/${group.albumId}`);
-						}
-						prefetchDetailImage(group.frontCoverUrl);
+					onpointerdown={(e) => {
+						if (e.pointerType === 'mouse') return;
+						scheduleTouchPrefetch(e, () => {
+							if (group.mediaItems.length > 0) {
+								prefetchDetailApi(`/api/catalog/products/${group.routeId}`);
+							}
+							if (typeof group.albumId === 'number') {
+								prefetchDetailApi(`/api/catalog/albums/${group.albumId}`);
+							}
+							prefetchDetailImage(group.frontCoverUrl);
+						});
 					}}
 				>
 					{#if mobile}
-						<MbAlbumItem {group} {interactive} onSelect={controller.selectAlbum} />
+						<MbAlbumItem {group} {eager} {interactive} onSelect={controller.selectAlbum} />
 					{:else}
-						<PcAlbumItem {group} {interactive} onSelect={controller.selectAlbum} />
+						<PcAlbumItem {group} {eager} {interactive} onSelect={controller.selectAlbum} />
 					{/if}
 				</div>
 			{/each}
@@ -105,5 +119,14 @@
 
 	.feed-card-slot {
 		min-width: 0;
+	}
+
+	.album-grid.is-pc .feed-card-slot {
+		contain: layout style;
+	}
+
+	.album-grid.is-mobile .feed-card-slot {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 166px;
 	}
 </style>

@@ -61,12 +61,13 @@
 	>
 		{#snippet content({ interactive })}
 			<div class="artist-grid is-mobile" role="group" aria-label="아티스트 목록">
-				{#each artists as artist (artist.id)}
+				{#each artists as artist, idx (artist.id)}
 					<div class="feed-card-slot" use:flip.registerSlot={artist.id}>
 						<MbWelcomeArtistItem
 							{artist}
 							selected={selectedSet.has(artist.id)}
 							{interactive}
+							eager={idx < 6}
 							onToggle={onToggleArtist}
 						/>
 					</div>
@@ -105,6 +106,6 @@
 
 	.feed-card-slot {
 		min-width: 0;
-		will-change: transform, opacity;
+		contain: layout style;
 	}
 </style>

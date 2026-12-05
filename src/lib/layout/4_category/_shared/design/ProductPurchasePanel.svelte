@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade, fly } from 'svelte/transition';
 	import FdButton from '#lib/common/design/fluid/FdButton.svelte';
@@ -73,7 +73,6 @@
 	const NARROW_CTA_BREAKPOINT = 280;
 
 	let ctaGroupWidth = $state(0);
-	let cartBtnWidth = $state(200);
 	let bagAnimating = $state(false);
 	let bagAnimTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -85,9 +84,43 @@
 	/** 충분한 가로 폭에서 이미 담겨 있으면 두 버튼을 나란히 표시 */
 	const showBothCta = $derived(!isNarrowCta && canGoToCart && !soldOut);
 
+	// flex-basis 전환 중 25회 연속 FluidSetting/캔버스 재할당을 막기 위해 안정된 목표 폭을 24px 단위로 양자화
+	const quantizedCartBtnWidth = $derived.by(() => {
+		const raw =
+			ctaGroupWidth > 0
+				? showBothCta
+					? (ctaGroupWidth - 10) * 0.5
+					: ctaGroupWidth
+				: 200;
+		return Math.max(120, Math.round(raw / 24) * 24);
+	});
+
 	const cartBtnSetting = $derived(
-		createPrimaryCtaSetting(cartBtnWidth, soldOut || !canSubmitCart)
+		createPrimaryCtaSetting(quantizedCartBtnWidth, soldOut || !canSubmitCart)
 	);
+
+	// 숨겨진 '장바구니 이동' FdButton은 최초 노출 시 마운트하고 닫힘 전환 완료 후 언마운트
+	let goCartMounted = $state(untrack(() => !isNarrowCta && inCart && Boolean(onGoToCart) && !soldOut));
+	let goCartUnmountTimer: ReturnType<typeof setTimeout> | undefined;
+
+	$effect(() => {
+		if (showBothCta) {
+			clearTimeout(goCartUnmountTimer);
+			goCartUnmountTimer = undefined;
+			goCartMounted = true;
+		} else if (goCartMounted) {
+			clearTimeout(goCartUnmountTimer);
+			goCartUnmountTimer = setTimeout(() => {
+				goCartUnmountTimer = undefined;
+				goCartMounted = false;
+			}, 460);
+		}
+	});
+
+	onDestroy(() => {
+		clearTimeout(bagAnimTimer);
+		clearTimeout(goCartUnmountTimer);
+	});
 
 	const cartBtnLabel = $derived(
 		cartSubmitting ? '담는 중...' : soldOut ? '품절된 상품입니다' : '장바구니 담기'
@@ -183,7 +216,6 @@
 					class="primary-cart-wrap"
 					data-ai-target="detail-add-cart"
 					role="presentation"
-					bind:clientWidth={cartBtnWidth}
 					onpointerenter={handleAddPointerEnter}
 				>
 					<FdButton
@@ -217,9 +249,11 @@
 						aria-hidden={!showBothCta || undefined}
 						inert={!showBothCta || undefined}
 					>
-						<div class="go-cart-slot" data-ai-target="detail-go-cart">
-							<GoToCartButton variant="outlined" onclick={onGoToCart} />
-						</div>
+						{#if goCartMounted}
+							<div class="go-cart-slot" data-ai-target="detail-go-cart">
+								<GoToCartButton variant="outlined" onclick={onGoToCart} />
+							</div>
+						{/if}
 					</div>
 				{/if}
 			{/if}

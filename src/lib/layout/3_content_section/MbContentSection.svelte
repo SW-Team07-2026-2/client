@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { getMainSectionContext } from '../2_main_section/logic/context';
 	import type { MainSectionDescriptor } from '../2_main_section/logic/sectionRegistry';
 	import { CategoryDetailView, CategoryView } from '../4_category';
@@ -37,11 +37,25 @@
 	const listScrollY = $derived(mainSectionCtx?.getSectionListScrollY(section.key) ?? 0);
 	let detailShellReady = $state(false);
 
-	onMount(() => {
-		const timer = setTimeout(() => {
+	$effect(() => {
+		if (detailShellReady || !active) return;
+		let idleId = 0;
+		const ready = () => {
 			detailShellReady = true;
+		};
+		const timer = setTimeout(() => {
+			if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+				idleId = window.requestIdleCallback(ready, { timeout: 600 });
+			} else {
+				ready();
+			}
 		}, 250);
-		return () => clearTimeout(timer);
+		return () => {
+			clearTimeout(timer);
+			if (idleId && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+				window.cancelIdleCallback(idleId);
+			}
+		};
 	});
 
 	$effect.pre(() => {
@@ -95,7 +109,8 @@
 			{active}
 			sliding={isSliding}
 			{listScrollY}
-			savedScrollTop={currentDetailId !== null ? detailCtrl.getScrollTop(currentDetailId) : 0}
+			getSavedScrollTop={() =>
+				currentDetailId !== null ? detailCtrl.getScrollTop(currentDetailId) : 0}
 			onScrollChange={(top) => {
 				if (currentDetailId !== null) detailCtrl.saveScrollTop(currentDetailId, top);
 			}}
@@ -126,7 +141,6 @@
 		width: 100%;
 		padding: 0.9rem var(--content-padding-x-mobile) 2.5rem;
 		box-sizing: border-box;
-		will-change: opacity;
 	}
 
 	.mb-content-list-area.has-pinned-control {

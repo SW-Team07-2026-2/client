@@ -1,4 +1,4 @@
-import { goto } from '$app/navigation';
+import { goto, preloadCode } from '$app/navigation';
 import { page } from '$app/state';
 import { auth } from '#lib/auth/auth.svelte';
 import { canGoBackInApp } from '#lib/common/logic';
@@ -114,6 +114,14 @@ export const MYPAGE_NAV_GROUPS: readonly MyPageNavGroup[] = [
 
 export const DEFAULT_MYPAGE_SECTION_ID: MyPageSectionId = 'account';
 
+const MYPAGE_SUB_ROUTE_CODE_IDS = {
+	account: '/(user)/mypage/account',
+	collection: '/(user)/mypage/collection',
+	order: '/(user)/mypage/order',
+	ticket: '/(user)/mypage/ticket',
+	address: '/(user)/mypage/address'
+} as const;
+
 /** 모바일에서 다른 카테고리·라우트로 이동했다가 `/mypage`로 돌아올 때 직전 하위 화면을 복원하기 위한 메모리 상태 */
 let rememberedMobileSectionId: MyPageSectionId | null = null;
 
@@ -215,6 +223,22 @@ export class MyPageTreeController {
 		}
 		const targetPath = MYPAGE_SUB_ROUTES[this.activeSectionId];
 		void goto(targetPath, { replaceState: true, reset: false });
+	};
+
+	/** 호버·포커스·탭 시작 시 해당 하위 섹션의 라우트 청크 + 데이터를 선행 워밍업 */
+	prefetchSection = (sectionId: MyPageSectionId): void => {
+		void preloadCode(MYPAGE_SUB_ROUTE_CODE_IDS[sectionId]);
+		if (sectionId === 'account') {
+			void this.accountCtrl.load();
+		} else if (sectionId === 'collection') {
+			void this.collectionCtrl.load();
+		} else if (sectionId === 'order') {
+			void this.orderCtrl.load();
+		} else if (sectionId === 'ticket') {
+			void this.ticketCtrl.load();
+		} else if (sectionId === 'address') {
+			void this.addressCtrl.load();
+		}
 	};
 
 	selectSection = (sectionId: MyPageSectionId): void => {

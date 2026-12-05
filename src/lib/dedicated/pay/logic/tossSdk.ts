@@ -97,6 +97,10 @@ const TOSS_OVERLAY_ATTR_RE = /tosspayments/i;
  */
 export function cleanupTossPaymentOverlays(): boolean {
 	if (typeof document === 'undefined' || !document.body) return false;
+	// SDK를 한 번도 로드하지 않았으면 body 전체 DOM 탐색을 O(1)로 즉시 건너뜀
+	if (!sdkLoadPromise && typeof window !== 'undefined' && typeof window.TossPayments !== 'function') {
+		return false;
+	}
 
 	let removed = false;
 	for (const child of Array.from(document.body.children)) {

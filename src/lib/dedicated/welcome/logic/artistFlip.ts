@@ -61,18 +61,53 @@ export function createGridFlipAnimator(): GridFlipAnimator {
 
 		const addedSet = new Set(addedIds);
 		const originPos = beforeMap.get(originId);
+		const vh = typeof window !== 'undefined' ? window.innerHeight : 1000;
+		const minVisY = -200;
+		const maxVisY = vh + 200;
 
-		// 1) 기존 카드들: 이전 좌표에서 새 좌표로 부드럽게 슬라이딩
+		// ── Phase 1 (READ ONLY): 모든 레이아웃 측정을 일괄 수행해 layout thrashing 차단 ──
+		const moves: Array<{ el: HTMLElement; dx: number; dy: number }> = [];
 		for (const [id, el] of slotElements.entries()) {
 			if (addedSet.has(id)) continue;
 			const prev = beforeMap.get(id);
 			if (!prev) continue;
 
 			const rect = el.getBoundingClientRect();
-			const dx = prev.x - (rect.left + rect.width / 2);
-			const dy = prev.y - (rect.top + rect.height / 2);
-			if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+			const curY = rect.top + rect.height / 2;
+			// 이전·이후 좌표 모두 화면 밖 먼 영역이면 불필요한 WAAPI 애니메이션 생략
+			if (
+				(prev.y < minVisY || prev.y > maxVisY) &&
+				(rect.bottom < minVisY || rect.top > maxVisY)
+			) {
+				continue;
+			}
 
+			const dx = prev.x - (rect.left + rect.width / 2);
+			const dy = prev.y - curY;
+			if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+			moves.push({ el, dx, dy });
+		}
+
+		const entries: Array<{ el: HTMLElement; dx: number; dy: number; delay: number }> = [];
+		let orderIdx = 0;
+		for (const id of addedIds) {
+			const el = slotElements.get(id);
+			if (!el) continue;
+
+			const rect = el.getBoundingClientRect();
+			if (rect.bottom < minVisY || rect.top > maxVisY) continue;
+
+			const curX = rect.left + rect.width / 2;
+			const curY = rect.top + rect.height / 2;
+			const dx = originPos ? (originPos.x - curX) * 0.52 : 0;
+			const dy = originPos ? (originPos.y - curY) * 0.52 : 18;
+			entries.push({ el, dx, dy, delay: orderIdx * 55 });
+			orderIdx += 1;
+		}
+
+		// ── Phase 2 (WRITE ONLY): WAAPI 애니메이션 일괄 시작 ──
+		for (let i = 0; i < moves.length; i++) {
+			const { el, dx, dy } = moves[i];
 			el.animate(
 				[
 					{ transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
@@ -85,21 +120,8 @@ export function createGridFlipAnimator(): GridFlipAnimator {
 			);
 		}
 
-		// 2) 새로 추가된 유사 아티스트 카드들: 클릭한 아티스트 방향에서 부드럽게 번지며 등장
-		let orderIdx = 0;
-		for (const id of addedIds) {
-			const el = slotElements.get(id);
-			if (!el) continue;
-
-			const rect = el.getBoundingClientRect();
-			const curX = rect.left + rect.width / 2;
-			const curY = rect.top + rect.height / 2;
-
-			const dx = originPos ? (originPos.x - curX) * 0.52 : 0;
-			const dy = originPos ? (originPos.y - curY) * 0.52 : 18;
-			const delay = orderIdx * 55;
-			orderIdx += 1;
-
+		for (let i = 0; i < entries.length; i++) {
+			const { el, dx, dy, delay } = entries[i];
 			el.animate(
 				[
 					{

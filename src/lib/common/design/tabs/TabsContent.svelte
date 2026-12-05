@@ -100,7 +100,6 @@
 		width: 100%;
 		min-width: 0;
 		outline: none;
-		will-change: transform, opacity, filter;
 	}
 
 	.ui-tabs-content.is-keepalive.is-parked {

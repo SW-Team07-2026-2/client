@@ -35,11 +35,17 @@
 	}
 
 	let showSplash = $state(initialSplash);
+	let splashBackdropOpaque = $state(initialSplash);
 	let titleRevealed = $state(!initialSplash);
 	let splashTargetEl = $state<Element | undefined>(undefined);
 	let splashTargetVariant = $state<SplashTargetVariant>('fd-title');
 
+	function handleSplashDockStart() {
+		splashBackdropOpaque = false;
+	}
+
 	function handleSplashReveal() {
+		splashBackdropOpaque = false;
 		titleRevealed = true;
 	}
 
@@ -47,6 +53,7 @@
 		if (typeof window !== 'undefined') {
 			(window as SplashWindow).__indigRootSplashDone = true;
 		}
+		splashBackdropOpaque = false;
 		showSplash = false;
 	}
 
@@ -59,6 +66,9 @@
 		},
 		get revealed() {
 			return titleRevealed;
+		},
+		get backdropOpaque() {
+			return splashBackdropOpaque;
 		},
 		setTargetEl(el, variant = 'fd-title') {
 			splashTargetEl = el;
@@ -150,6 +160,7 @@
 	<LoadingSplash
 		targetEl={splashTargetEl}
 		targetGlyphRatio={splashTargetVariant === 'exact' ? 1 : undefined}
+		ondockstart={handleSplashDockStart}
 		onreveal={handleSplashReveal}
 		ondone={handleSplashDone}
 	/>

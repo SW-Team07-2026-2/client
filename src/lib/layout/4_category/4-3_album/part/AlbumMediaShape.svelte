@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { AlbumMediaItem } from '../logic/albumDetailState.svelte';
 
 	interface Props {
@@ -23,6 +24,13 @@
 	}: Props = $props();
 
 	let imgFailed = $state(false);
+	let everSpun = $state(untrack(() => spinning));
+
+	$effect(() => {
+		if (spinning && !everSpun) {
+			everSpun = true;
+		}
+	});
 
 	$effect(() => {
 		void imageUrl;
@@ -33,7 +41,7 @@
 </script>
 
 <!-- LP · CD · 카세트 실물 상품 형태 마스킹 & CSS 가상 미디어 공용 컴포넌트 (순수 렌더링) -->
-<div class="media-shape-root is-{kind}" class:is-spinning={spinning}>
+<div class="media-shape-root is-{kind}" class:has-spin={everSpun} class:is-spinning={spinning}>
 	{#if hasImg}
 		<div class="real-media-frame is-{kind}">
 			<img
@@ -104,23 +112,23 @@
 		height: 100%;
 	}
 
-	/* LP · CD 회전 (카세트는 제외 · 정지 시 현재 각도 유지) */
-	.media-shape-root.is-lp .real-media-frame.is-lp,
-	.media-shape-root.is-lp .vinyl-disc {
+	/* LP · CD 회전 (카세트는 제외 · 최초 회전 시작 시에만 애니메이션 등록, 정지 시 현재 각도 유지) */
+	.media-shape-root.has-spin.is-lp .real-media-frame.is-lp,
+	.media-shape-root.has-spin.is-lp .vinyl-disc {
 		animation: album-media-disc-spin 7.5s linear infinite;
 		animation-play-state: paused;
 	}
 
-	.media-shape-root.is-cd .real-media-frame.is-cd,
-	.media-shape-root.is-cd .cd-disc {
+	.media-shape-root.has-spin.is-cd .real-media-frame.is-cd,
+	.media-shape-root.has-spin.is-cd .cd-disc {
 		animation: album-media-disc-spin 5.4s linear infinite;
 		animation-play-state: paused;
 	}
 
-	.media-shape-root.is-spinning.is-lp .real-media-frame.is-lp,
-	.media-shape-root.is-spinning.is-lp .vinyl-disc,
-	.media-shape-root.is-spinning.is-cd .real-media-frame.is-cd,
-	.media-shape-root.is-spinning.is-cd .cd-disc {
+	.media-shape-root.has-spin.is-spinning.is-lp .real-media-frame.is-lp,
+	.media-shape-root.has-spin.is-spinning.is-lp .vinyl-disc,
+	.media-shape-root.has-spin.is-spinning.is-cd .real-media-frame.is-cd,
+	.media-shape-root.has-spin.is-spinning.is-cd .cd-disc {
 		animation-play-state: running;
 	}
 

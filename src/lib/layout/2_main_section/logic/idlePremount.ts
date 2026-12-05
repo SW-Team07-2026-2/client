@@ -1,48 +1,79 @@
 /**
  * 초기 렌더링 이후 유휴 시간(requestIdleCallback / setTimeout)을 활용해
- * 미마운트 Keep-Alive 섹션을 순차 프리마운트하는 경량 스케줄러
+ * 미마운트 Keep-Alive 섹션을 한 번에 하나씩 순차 체이닝 프리마운트하는 경량 스케줄러
  */
 export class IdlePremountScheduler {
-	private timers: ReturnType<typeof setTimeout>[] = [];
-	private idleIds: number[] = [];
+	private timer: ReturnType<typeof setTimeout> | undefined;
+	private idleId = 0;
+	private cancelled = false;
 
 	schedule<K extends string>(
 		keys: readonly K[],
 		isMounted: (key: K) => boolean,
 		mount: (key: K) => void,
-		initialDelayMs = 180,
-		staggerMs = 160
+		initialDelayMs = 200,
+		staggerMs = 180,
+		isBusy?: () => boolean
 	): void {
 		if (typeof window === 'undefined') return;
-		const unmounted = keys.filter((key) => !isMounted(key));
-		unmounted.forEach((key, idx) => {
-			const timer = setTimeout(
-				() => {
-					if (isMounted(key)) return;
-					if (typeof window.requestIdleCallback === 'function') {
-						const id = window.requestIdleCallback(
-							() => {
-								mount(key);
-							},
-							{ timeout: 600 }
-						);
-						this.idleIds.push(id);
-					} else {
-						mount(key);
+		this.cancelAll();
+		this.cancelled = false;
+
+		const queue = keys.filter((key) => !isMounted(key));
+		if (queue.length === 0) return;
+
+		let cursor = 0;
+
+		const scheduleNext = (delayMs: number) => {
+			if (this.cancelled || cursor >= queue.length) return;
+			this.timer = setTimeout(() => {
+				this.timer = undefined;
+				if (this.cancelled) return;
+				if (isBusy?.()) {
+					scheduleNext(staggerMs);
+					return;
+				}
+				const runOne = () => {
+					this.idleId = 0;
+					if (this.cancelled) return;
+					if (isBusy?.()) {
+						scheduleNext(staggerMs);
+						return;
 					}
-				},
-				initialDelayMs + idx * staggerMs
-			);
-			this.timers.push(timer);
-		});
+					while (cursor < queue.length && isMounted(queue[cursor])) {
+						cursor += 1;
+					}
+					if (cursor >= queue.length) return;
+					const key = queue[cursor++];
+					mount(key);
+					if (cursor < queue.length) {
+						scheduleNext(staggerMs);
+					}
+				};
+				if (typeof window.requestIdleCallback === 'function') {
+					this.idleId = window.requestIdleCallback(runOne, { timeout: 650 });
+				} else {
+					runOne();
+				}
+			}, delayMs);
+		};
+
+		scheduleNext(initialDelayMs);
 	}
 
 	cancelAll(): void {
-		for (const t of this.timers) clearTimeout(t);
-		this.timers = [];
-		if (typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
-			for (const id of this.idleIds) window.cancelIdleCallback(id);
+		this.cancelled = true;
+		if (this.timer !== undefined) {
+			clearTimeout(this.timer);
+			this.timer = undefined;
 		}
-		this.idleIds = [];
+		if (
+			this.idleId &&
+			typeof window !== 'undefined' &&
+			typeof window.cancelIdleCallback === 'function'
+		) {
+			window.cancelIdleCallback(this.idleId);
+		}
+		this.idleId = 0;
 	}
 }

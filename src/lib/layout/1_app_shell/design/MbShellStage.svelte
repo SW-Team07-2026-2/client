@@ -129,6 +129,15 @@
 		return { left: r.left, top, width: r.width, height: r.height };
 	}
 
+	function boxChanged(a: ActorBox, b: ActorBox): boolean {
+		return (
+			Math.abs(a.left - b.left) >= 0.5 ||
+			Math.abs(a.top - b.top) >= 0.5 ||
+			Math.abs(a.width - b.width) >= 0.5 ||
+			Math.abs(a.height - b.height) >= 0.5
+		);
+	}
+
 	/** 현재 settledPane 기준으로 두 단일 액터의 정착 좌표를 측정·동기화 */
 	function syncSettledActorBoxes() {
 		if (typeof window === 'undefined') return;
@@ -137,9 +146,11 @@
 		if (settledPane === 'center') {
 			const lf = measureAnchorRect('left-from');
 			const rf = measureAnchorRect('right-from');
-			if (lf && lf.left >= -8 && lf.left < vw) leftBox = lf;
+			if (lf && lf.left >= -8 && lf.left < vw && boxChanged(leftBox, lf)) {
+				leftBox = lf;
+			}
 			if (rf && rf.left >= 0 && rf.left + rf.width <= vw + 8) {
-				setRightBox(rf, vw);
+				if (boxChanged(rightBox, rf)) setRightBox(rf, vw);
 			} else if (!actorsMeasured) {
 				setRightBox({ left: Math.max(0, vw - 50), top: 13, width: 34, height: 34 }, vw);
 			}
@@ -147,30 +158,22 @@
 		} else if (settledPane === 'left') {
 			const lt = measureAnchorRect('left-to');
 			const rf = measureAnchorRect('right-from');
-			if (lt && lt.left >= -8 && lt.left < vw) {
-				leftBox = lt;
-			} else {
-				leftBox = { left: 16, top: 13, width: 34, height: 34 };
-			}
-			if (rf) {
-				setRightBox(rf, vw);
-			} else {
-				setRightBox({ ...rightBox, left: vw + 16 }, vw);
-			}
+			const nextLeft =
+				lt && lt.left >= -8 && lt.left < vw ? lt : { left: 16, top: 13, width: 34, height: 34 };
+			if (boxChanged(leftBox, nextLeft)) leftBox = nextLeft;
+			const nextRight = rf ?? { ...rightBox, left: vw + 16 };
+			if (boxChanged(rightBox, nextRight)) setRightBox(nextRight, vw);
 			actorsMeasured = true;
 		} else {
 			const rt = measureAnchorRect('right-to');
 			const lf = measureAnchorRect('left-from');
-			if (rt && rt.left >= 0 && rt.left + rt.width <= vw + 8) {
-				setRightBox(rt, vw);
-			} else {
-				setRightBox({ left: Math.max(0, vw - 50), top: 13, width: 34, height: 34 }, vw);
-			}
-			if (lf) {
-				leftBox = lf;
-			} else {
-				leftBox = { ...leftBox, left: -vw + 16 };
-			}
+			const nextRight =
+				rt && rt.left >= 0 && rt.left + rt.width <= vw + 8
+					? rt
+					: { left: Math.max(0, vw - 50), top: 13, width: 34, height: 34 };
+			if (boxChanged(rightBox, nextRight)) setRightBox(nextRight, vw);
+			const nextLeft = lf ?? { ...leftBox, left: -vw + 16 };
+			if (boxChanged(leftBox, nextLeft)) leftBox = nextLeft;
 			actorsMeasured = true;
 		}
 	}
@@ -421,12 +424,14 @@
 		if (typeof window === 'undefined') return;
 		const vv = window.visualViewport;
 		if (!vv) {
-			vvTop = 0;
-			vvHeight = null;
+			if (vvTop !== 0) vvTop = 0;
+			if (vvHeight !== null) vvHeight = null;
 			return;
 		}
-		vvTop = Math.max(0, Math.round(vv.offsetTop));
-		vvHeight = Math.round(vv.height);
+		const nextTop = Math.max(0, Math.round(vv.offsetTop));
+		const nextH = Math.round(vv.height);
+		if (vvTop !== nextTop) vvTop = nextTop;
+		if (vvHeight !== nextH) vvHeight = nextH;
 	}
 
 	onMount(() => {
@@ -436,26 +441,50 @@
 			syncVisualViewport();
 			if (!isTransitioning) syncSettledActorBoxes();
 		});
-		const handleViewportChange = () => {
-			syncVisualViewport();
-			if (!isTransitioning) {
-				syncSettledActorBoxes();
-				requestAnimationFrame(() => {
-					if (!isTransitioning) syncSettledActorBoxes();
-				});
-			}
+		let vpRaf = 0;
+		let lastStageW = stageEl?.clientWidth ?? 0;
+
+		const scheduleViewportSync = (syncActors: boolean) => {
+			if (vpRaf) return;
+			vpRaf = requestAnimationFrame(() => {
+				vpRaf = 0;
+				if (isViewportLocked) {
+					syncVisualViewport();
+				}
+				if (syncActors && !isTransitioning) {
+					syncSettledActorBoxes();
+				}
+			});
 		};
-		window.addEventListener('resize', handleViewportChange);
-		window.visualViewport?.addEventListener('resize', handleViewportChange);
-		window.visualViewport?.addEventListener('scroll', handleViewportChange);
-		const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleViewportChange) : null;
+
+		const handleResize = () => scheduleViewportSync(true);
+		const handleVisualScroll = () => {
+			if (!isViewportLocked) return;
+			scheduleViewportSync(false);
+		};
+
+		window.addEventListener('resize', handleResize, { passive: true });
+		window.visualViewport?.addEventListener('resize', handleResize, { passive: true });
+		window.visualViewport?.addEventListener('scroll', handleVisualScroll, { passive: true });
+
+		// 무한 스크롤·이미지 로드에 의한 세로 높이 변화는 무시하고 가로 폭 변경에만 반응
+		const ro =
+			typeof ResizeObserver !== 'undefined'
+				? new ResizeObserver((entries) => {
+						const w = entries[0]?.contentRect.width ?? 0;
+						if (Math.abs(w - lastStageW) < 0.5) return;
+						lastStageW = w;
+						scheduleViewportSync(true);
+					})
+				: null;
 		if (stageEl && ro) ro.observe(stageEl);
 		return () => {
 			cancelAnimationFrame(rafId);
+			if (vpRaf) cancelAnimationFrame(vpRaf);
 			ro?.disconnect();
-			window.removeEventListener('resize', handleViewportChange);
-			window.visualViewport?.removeEventListener('resize', handleViewportChange);
-			window.visualViewport?.removeEventListener('scroll', handleViewportChange);
+			window.removeEventListener('resize', handleResize);
+			window.visualViewport?.removeEventListener('resize', handleResize);
+			window.visualViewport?.removeEventListener('scroll', handleVisualScroll);
 		};
 	});
 

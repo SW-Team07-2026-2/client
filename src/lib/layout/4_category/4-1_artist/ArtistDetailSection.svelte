@@ -5,6 +5,12 @@
 		type FilterableCategoryKey
 	} from '#lib/layout/3_content_section';
 	import { ArtistDetailController } from './logic/artistDetail.svelte';
+	import {
+		prefetchRelatedAlbum,
+		prefetchRelatedArtist,
+		prefetchRelatedConcert,
+		prefetchRelatedGoods
+	} from '../_shared/logic/relatedItems';
 	import ArtistDetail from './design/ArtistDetail.svelte';
 
 	interface Props {
@@ -72,9 +78,13 @@
 	onShareLink={controller.shareLink}
 	onAccentColorExtracted={controller.setAccentColor}
 	onSelectConcert={controller.selectRelatedConcert}
+	onPrefetchConcert={prefetchRelatedConcert}
 	onSelectAlbum={controller.selectRelatedAlbum}
+	onPrefetchAlbum={prefetchRelatedAlbum}
 	onSelectGoods={controller.selectRelatedGoods}
+	onPrefetchGoods={prefetchRelatedGoods}
 	onSelectArtist={controller.selectRelatedArtist}
+	onPrefetchArtist={prefetchRelatedArtist}
 	isGoodsCartLoading={controller.relatedGoodsCart.isAdding}
 	isGoodsCartCompleted={controller.relatedGoodsCart.isAdded}
 	onQuickAddGoodsToCart={controller.relatedGoodsCart.quickAddToCart}

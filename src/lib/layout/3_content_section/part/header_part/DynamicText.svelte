@@ -589,6 +589,10 @@
 
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
+	import {
+		prefersReducedMotion as getPrefersReducedMotion,
+		subscribeReducedMotion
+	} from '#lib/common/type/spring';
 
 	interface Props {
 		/** `morph`: 글자 물리 이동·낙하·숫자 롤링 / `decode`: 모노스페이스 스크램블 잠금 / `cycle`: 인사말 리듬 순환 */
@@ -667,23 +671,29 @@
 	}
 
 	onMount(() => {
-		const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-		const syncReduce = () => {
-			reduced = mq.matches;
-		};
-		syncReduce();
-		mq.addEventListener('change', syncReduce);
-
-		let inView = false;
-		const syncRun = () => {
-			running = inView && document.visibilityState === 'visible';
-		};
-		const io = new IntersectionObserver((entries) => {
-			inView = entries.some((e) => e.isIntersecting);
-			syncRun();
+		reduced = getPrefersReducedMotion();
+		const unsubReduce = subscribeReducedMotion((matches) => {
+			reduced = matches;
 		});
-		if (rootEl) io.observe(rootEl);
-		document.addEventListener('visibilitychange', syncRun);
+
+		const needsViewportRun = !controlled || mode === 'decode';
+		let io: IntersectionObserver | null = null;
+		let syncRun: (() => void) | null = null;
+
+		if (needsViewportRun) {
+			let inView = false;
+			syncRun = () => {
+				running = inView && document.visibilityState === 'visible';
+			};
+			io = new IntersectionObserver((entries) => {
+				inView = entries.some((e) => e.isIntersecting);
+				syncRun?.();
+			});
+			if (rootEl) io.observe(rootEl);
+			document.addEventListener('visibilitychange', syncRun);
+		} else {
+			running = true;
+		}
 
 		engine.onChange = () => {
 			views = engine.views();
@@ -691,9 +701,9 @@
 		live = true;
 
 		return () => {
-			mq.removeEventListener('change', syncReduce);
-			io.disconnect();
-			document.removeEventListener('visibilitychange', syncRun);
+			unsubReduce();
+			io?.disconnect();
+			if (syncRun) document.removeEventListener('visibilitychange', syncRun);
 			engine.stop();
 		};
 	});

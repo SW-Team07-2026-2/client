@@ -3,6 +3,7 @@
 	import { detailOverlay } from '#lib/common/logic';
 	import { ConcertDetailController } from './logic/concertDetail.svelte';
 	import { concertDetailState } from './logic/concertDetailState.svelte';
+	import { prefetchArtistById, prefetchRelatedConcert } from '../_shared/logic/relatedItems';
 	import ConcertDetail from './design/ConcertDetail.svelte';
 
 	interface Props {
@@ -69,6 +70,7 @@
 	{backLabel}
 	{onClose}
 	onGoToArtist={controller.goToArtist}
+	onPrefetchArtist={prefetchArtistById}
 	onSelectSession={controller.selectSession}
 	onStartBooking={controller.startBooking}
 	onRefreshStatus={() => void controller.refreshDetail()}
@@ -76,4 +78,5 @@
 	onOpenEntryQr={controller.openEntryQr}
 	onShareLink={controller.shareLink}
 	onSelectSimilarConcert={controller.selectSimilarConcert}
+	onPrefetchSimilarConcert={prefetchRelatedConcert}
 />

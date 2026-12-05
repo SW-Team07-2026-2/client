@@ -251,7 +251,6 @@
 		align-items: stretch;
 		gap: var(--rail-gap, 1rem);
 		min-width: max-content;
-		will-change: transform;
 	}
 
 	.h-rail-item {
@@ -260,7 +259,6 @@
 		display: flex;
 		flex-direction: column;
 		transform-origin: center center;
-		will-change: transform, opacity;
 	}
 
 	/* PC용 좌우 네비게이션 버튼 (터치 전용 기기에서는 숨김 · border 없음 · 부드러운 페이드/스케일) */
@@ -275,8 +273,6 @@
 		border: none;
 		border-radius: 999px;
 		background: color-mix(in srgb, var(--surface) 88%, transparent);
-		-webkit-backdrop-filter: blur(12px);
-		backdrop-filter: blur(12px);
 		color: var(--white-2);
 		display: inline-flex;
 		align-items: center;
@@ -295,6 +291,8 @@
 	.h-rail-arrow.is-visible {
 		opacity: 1;
 		pointer-events: auto;
+		-webkit-backdrop-filter: blur(12px);
+		backdrop-filter: blur(12px);
 		transform: translateY(-50%) scale(1);
 	}
 

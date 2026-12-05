@@ -220,17 +220,25 @@
 		background: transparent;
 		border-bottom: var(--thin-border);
 		border-bottom-color: transparent;
-		transition:
-			background-color 0.55s ease,
-			-webkit-backdrop-filter 0.55s ease,
-			backdrop-filter 0.55s ease,
-			border-bottom-color 0.24s ease;
+		transition: border-bottom-color 0.24s ease;
 	}
 
-	.pc-welcome-hero.is-docked {
+	/* 정적 backdrop-filter를 의사 요소에 고정하고 opacity만 페이드해 매 프레임 블러 재컴파일 방지 */
+	.pc-welcome-hero::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		pointer-events: none;
 		background: var(--glass-bg);
 		-webkit-backdrop-filter: var(--glass-filter);
 		backdrop-filter: var(--glass-filter);
+		opacity: 0;
+		transition: opacity 0.55s ease;
+	}
+
+	.pc-welcome-hero.is-docked::before {
+		opacity: 1;
 	}
 
 	.pc-welcome-hero.is-docked.is-scrolled {
@@ -275,7 +283,6 @@
 		gap: 0.65rem;
 		opacity: 1;
 		transform: translate3d(0, 0, 0);
-		will-change: opacity, transform;
 		transition:
 			opacity 0.4s cubic-bezier(0.22, 1, 0.36, 1),
 			transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
@@ -341,10 +348,13 @@
 		text-align: left;
 		opacity: 0;
 		transform: translate3d(calc(50cqw - 50%), calc(42dvh - 50%), 0);
-		will-change: transform, opacity;
 		transition:
 			opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
 			transform 0.92s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.hero-title-stage:not(.is-docked) {
+		will-change: transform, opacity;
 	}
 
 	.hero-title-stage.is-visible {
@@ -388,6 +398,7 @@
 		}
 		.pc-top-right-controls,
 		.pc-welcome-hero,
+		.pc-welcome-hero::before,
 		.hero-title-stage {
 			transition: none;
 		}

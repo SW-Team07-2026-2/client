@@ -12,8 +12,13 @@
 		parseBookingConcertId
 	} from '#lib/config/routes';
 	import { AlertPage } from '#lib/dedicated/alert';
-	import { BookingPage } from '#lib/dedicated/booking';
-	import { PayFlowStage, type PayFlowStep } from '#lib/dedicated/pay';
+	import {
+		getLoadedBookingPage,
+		preloadBookingPage,
+		type BookingPageComponent
+	} from '#lib/dedicated/booking/logic/preloadBooking';
+	import PayFlowStage from '#lib/dedicated/pay/PayFlowStage.svelte';
+	import type { PayFlowStep } from '#lib/dedicated/pay/design/PayFlowView.svelte';
 	import { AppShell, mobileScrollVisibility } from '#lib/layout/1_app_shell';
 	import {
 		MainSection,
@@ -58,6 +63,22 @@
 	let payFlowMounted = $state(false);
 	let alertFlowMounted = $state(false);
 	let lastPayFlowStep = $state<PayFlowStep>('cart');
+	let BookingPageComp = $state<BookingPageComponent | null>(getLoadedBookingPage());
+
+	$effect(() => {
+		if (bookingConcertId === null || BookingPageComp) return;
+		let cancelled = false;
+		void preloadBookingPage()
+			.then((comp) => {
+				if (!cancelled) BookingPageComp = comp;
+			})
+			.catch(() => {
+				// 다음 진입 시 재시도
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	$effect.pre(() => {
 		if (payFlowStep !== null) {
@@ -73,13 +94,26 @@
 		if (isCheckingAuth || !auth.isLoggedIn || (payFlowMounted && (isMobile.current || alertFlowMounted))) {
 			return;
 		}
-		const timer = setTimeout(() => {
+		let idleId = 0;
+		const mountIdle = () => {
 			payFlowMounted = true;
 			if (!isMobile.current) {
 				alertFlowMounted = true;
 			}
-		}, 800);
-		return () => clearTimeout(timer);
+		};
+		const timer = setTimeout(() => {
+			if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+				idleId = window.requestIdleCallback(mountIdle, { timeout: 2200 });
+			} else {
+				mountIdle();
+			}
+		}, 900);
+		return () => {
+			clearTimeout(timer);
+			if (idleId && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+				window.cancelIdleCallback(idleId);
+			}
+		};
 	});
 
 	let ptrState = $state<PullToRefreshState>({
@@ -139,24 +173,39 @@
 	});
 
 	// 목록 페이지 검색어·피드 모드 변경 -> URL 쿼리 파라미터(q, mode) replaceState 동기화
+	let lastSyncedFeedMode = untrack(() => contentCtrl.feedMode);
 	$effect(() => {
 		if (!isRouterMounted || isCheckingAuth || !auth.isLoggedIn) return;
 		const isListRoute = isFilterableCategory(activeSectionKey) && !isDetailRoute;
 		if (!isListRoute) return;
 
-		void contentCtrl.getSearchQuery(activeSectionKey);
-		void contentCtrl.feedMode;
+		const query = contentCtrl.getSearchQuery(activeSectionKey);
+		const mode = contentCtrl.feedMode;
+		const modeChanged = mode !== lastSyncedFeedMode;
+		lastSyncedFeedMode = mode;
 
 		const currentUrl = untrack(() => page.url);
 		const currentUrlKey = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
 		const nextUrlKey = untrack(() => contentCtrl.buildSyncedListUrl(currentUrl, activeSectionKey));
 		if (nextUrlKey === currentUrlKey) return;
 
-		lastSyncedListUrl = nextUrlKey;
-		void goto(nextUrlKey, {
-			replaceState: true,
-			reset: false
-		});
+		const commitUrl = () => {
+			lastSyncedListUrl = nextUrlKey;
+			// shallow replaceState는 page.url을 갱신하지 않아 상세 진입 후 뒤로가기 시 이전 피드로 되돌아가는 문제가 있음
+			void goto(nextUrlKey, {
+				replaceState: true,
+				reset: false
+			});
+		};
+
+		// 피드 탭 전환이나 검색어 비우기는 즉시 반영, 타이핑 중에는 디바운스해 키 입력당 라우터 부담 제거
+		if (modeChanged || query.trim().length === 0) {
+			commitUrl();
+			return;
+		}
+
+		const timer = setTimeout(commitUrl, 260);
+		return () => clearTimeout(timer);
 	});
 
 	onMount(() => {
@@ -251,9 +300,9 @@
 		</MainSection>
 
 		{#snippet overlay()}
-			{#if bookingConcertId !== null}
+			{#if bookingConcertId !== null && BookingPageComp}
 				{#key bookingConcertId}
-					<BookingPage concertId={bookingConcertId} />
+					<BookingPageComp concertId={bookingConcertId} />
 				{/key}
 			{/if}
 		{/snippet}

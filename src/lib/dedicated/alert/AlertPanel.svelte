@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import {
 		attachMobilePullToRefresh,
 		type PullToRefreshState
@@ -25,8 +26,12 @@
 
 	$effect(() => {
 		if (open) {
-			void ctrl.load();
+			ctrl.refreshIfStale(20_000);
 		}
+	});
+
+	onDestroy(() => {
+		ctrl.dispose();
 	});
 
 	$effect(() => {

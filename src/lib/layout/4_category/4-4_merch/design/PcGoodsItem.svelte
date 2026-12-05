@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { scrollReveal } from '#lib/common/logic';
 	import {
 		DETAIL_GLOW_COLOR_OPTIONS,
@@ -15,6 +16,7 @@
 	interface Props {
 		goods: CatalogGoods;
 		interactive?: boolean;
+		eager?: boolean;
 		cartLoading?: boolean;
 		cartCompleted?: boolean;
 		onSelect?: (payload: GoodsSelectPayload) => void;
@@ -24,6 +26,7 @@
 	let {
 		goods,
 		interactive = true,
+		eager = false,
 		cartLoading = false,
 		cartCompleted = false,
 		onSelect,
@@ -33,6 +36,10 @@
 	let hovered = $state(false);
 	let focused = $state(false);
 	let imgEl = $state<HTMLImageElement | null>(null);
+	let quickCartMounted = $state(false);
+	let quickCartVisible = $state(false);
+	let quickCartRaf = 0;
+	let quickCartUnmountTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const imageUrl = $derived(resolveGoodsImageUrl(goods));
 	const priceText = $derived(formatGoodsPrice(goods.price));
@@ -47,11 +54,49 @@
 		}
 	});
 
-	function handleSelect() {
-		if (imgEl && imageUrl) {
-			extractImageAverageColor(imgEl, imageUrl, DETAIL_GLOW_COLOR_OPTIONS);
+	// 빠른 장바구니 FdButton 캔버스를 호버/로딩/완료 시에만 지연 마운트하고 퇴장 후 언마운트
+	$effect(() => {
+		if (showQuickCart) {
+			clearTimeout(quickCartUnmountTimer);
+			quickCartUnmountTimer = undefined;
+			if (!quickCartMounted) {
+				quickCartMounted = true;
+				cancelAnimationFrame(quickCartRaf);
+				quickCartRaf = requestAnimationFrame(() => {
+					quickCartRaf = 0;
+					quickCartVisible = true;
+				});
+			} else {
+				quickCartVisible = true;
+			}
+		} else {
+			cancelAnimationFrame(quickCartRaf);
+			quickCartRaf = 0;
+			quickCartVisible = false;
+			if (quickCartMounted) {
+				clearTimeout(quickCartUnmountTimer);
+				quickCartUnmountTimer = setTimeout(() => {
+					quickCartUnmountTimer = undefined;
+					quickCartMounted = false;
+				}, 380);
+			}
 		}
+	});
+
+	onDestroy(() => {
+		cancelAnimationFrame(quickCartRaf);
+		clearTimeout(quickCartUnmountTimer);
+	});
+
+	function handleSelect() {
+		const el = imgEl;
+		const url = imageUrl;
 		onSelect?.({ goods });
+		if (el && url) {
+			queueMicrotask(() => {
+				extractImageAverageColor(el, url, DETAIL_GLOW_COLOR_OPTIONS);
+			});
+		}
 	}
 
 	function handleQuickCart() {
@@ -102,7 +147,7 @@
 						src={imageUrl}
 						alt={goods.name}
 						crossorigin="anonymous"
-						loading="lazy"
+						loading={eager ? 'eager' : 'lazy'}
 						decoding="async"
 					/>
 				{:else}
@@ -134,10 +179,10 @@
 			</div>
 		</button>
 
-		{#if !isSoldOut && onQuickAddToCart}
+		{#if !isSoldOut && onQuickAddToCart && quickCartMounted}
 			<div class="goods-quick-cart-slot">
 				<GoodsQuickCartButton
-					visible={showQuickCart}
+					visible={quickCartVisible}
 					loading={cartLoading}
 					completed={cartCompleted}
 					ariaLabel={`${goods.name} 장바구니에 바로 담기`}

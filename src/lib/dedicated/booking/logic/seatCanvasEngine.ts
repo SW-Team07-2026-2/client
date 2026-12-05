@@ -8,6 +8,7 @@ import {
     screenToWorld,
     worldToScreen,
     type CanvasCamera,
+    type SectionZoomLimits,
     type WorldFloorScene,
     type WorldPoint,
     type WorldSeat,
@@ -74,6 +75,19 @@ interface VisibleSeatBuckets {
     selected: WorldSeat[];
 }
 
+interface SectionRenderCache {
+    polygonPath: Path2D | null;
+    availablePath: Path2D | null;
+    unavailablePath: Path2D | null;
+    hasBakedRotatedPaths: boolean;
+}
+
+const CAN_USE_PATH2D = typeof Path2D !== 'undefined';
+const CAN_ADD_PATH_MATRIX =
+    CAN_USE_PATH2D &&
+    typeof DOMMatrix !== 'undefined' &&
+    typeof Path2D.prototype.addPath === 'function';
+
 const DRAG_THRESHOLD_PX = 6;
 const TRANSITION_MS = 340;
 
@@ -101,9 +115,25 @@ export class SeatCanvasEngine {
     private viewW = 0;
     private viewH = 0;
     private dpr = 1;
+    private canvasLeft = 0;
+    private canvasTop = 0;
 
     private scene: WorldFloorScene | null = null;
     private selectedSeatIds: ReadonlySet<number> = new Set();
+    private sectionCacheMap = new Map<number, SectionRenderCache>();
+    private cachedZoomKey = '';
+    private cachedZoomLimits: SectionZoomLimits | null = null;
+
+    // 프레임당 배열 할당 제거용 재사용 버킷
+    private readonly visAvailable: WorldSeat[] = [];
+    private readonly visUnavailable: WorldSeat[] = [];
+    private readonly visSelected: WorldSeat[] = [];
+    private readonly labelLenBuckets = new Map<number, WorldSeat[]>();
+
+    // 포인터 호버 히트테스트 RAF 코얼레싱
+    private hoverRafId: number | null = null;
+    private pendingHoverX = 0;
+    private pendingHoverY = 0;
 
     private mode: SeatCanvasMode = 'overview';
     private focusedSection: WorldSectionBox | null = null;
@@ -172,6 +202,10 @@ export class SeatCanvasEngine {
             cancelAnimationFrame(this.rafId);
             this.rafId = null;
         }
+        if (this.hoverRafId !== null) {
+            cancelAnimationFrame(this.hoverRafId);
+            this.hoverRafId = null;
+        }
         this.ro?.disconnect();
         this.ro = null;
 
@@ -186,6 +220,9 @@ export class SeatCanvasEngine {
         this.canvas = null;
         this.ctx = null;
         this.pointers.clear();
+        this.sectionCacheMap.clear();
+        this.cachedZoomKey = '';
+        this.cachedZoomLimits = null;
         this.transition = null;
     }
 
@@ -211,10 +248,17 @@ export class SeatCanvasEngine {
         this.scene = scene;
         this.hoveredSectionId = null;
         this.hoveredSeat = null;
+        this.sectionCacheMap.clear();
+        this.cachedZoomKey = '';
+        this.cachedZoomLimits = null;
 
         if (!scene) {
             this.clearImmediate();
             return;
+        }
+
+        if (CAN_USE_PATH2D) {
+            this.buildSectionPathCaches(scene);
         }
 
         if (prevFocusedId !== null) {
@@ -313,9 +357,140 @@ export class SeatCanvasEngine {
         };
     }
 
+    private buildRoundedPolygonPath2D(poly: readonly WorldPoint[], radius: number): Path2D | null {
+        if (!CAN_USE_PATH2D || poly.length < 3) return null;
+        const p = new Path2D();
+        const len = poly.length;
+        for (let i = 0; i < len; i++) {
+            const prev = poly[(i - 1 + len) % len];
+            const curr = poly[i];
+            const next = poly[(i + 1) % len];
+
+            const v1x = prev.x - curr.x;
+            const v1y = prev.y - curr.y;
+            const d1 = Math.hypot(v1x, v1y) || 1;
+
+            const v2x = next.x - curr.x;
+            const v2y = next.y - curr.y;
+            const d2 = Math.hypot(v2x, v2y) || 1;
+
+            const cut = Math.min(radius, d1 * 0.2, d2 * 0.2);
+            const ax = curr.x + (v1x / d1) * cut;
+            const ay = curr.y + (v1y / d1) * cut;
+            const bx = curr.x + (v2x / d2) * cut;
+            const by = curr.y + (v2y / d2) * cut;
+
+            if (i === 0) p.moveTo(ax, ay);
+            else p.lineTo(ax, ay);
+
+            p.quadraticCurveTo(curr.x, curr.y, bx, by);
+        }
+        p.closePath();
+        return p;
+    }
+
+    private buildSectionPathCaches(scene: WorldFloorScene): void {
+        const seatW = scene.seatWidth;
+        const seatH = scene.seatHeight;
+        const halfW = seatW * 0.5;
+        const halfH = seatH * 0.5;
+        const seatCornerR = Math.min(seatW, seatH) * 0.26;
+
+        let unitSeatPath: Path2D | null = null;
+        if (CAN_ADD_PATH_MATRIX) {
+            unitSeatPath = new Path2D();
+            unitSeatPath.roundRect(-halfW, -halfH, seatW, seatH, seatCornerR);
+        }
+
+        for (const sec of scene.sections) {
+            const cornerR = Math.max(
+                scene.seatRadius * 1.1,
+                Math.min(Math.min(sec.width, sec.height) * 0.065, scene.seatRadius * 4.2)
+            );
+            const polygonPath = this.buildRoundedPolygonPath2D(sec.polygon, cornerR);
+
+            let availablePath: Path2D | null = null;
+            let unavailablePath: Path2D | null = null;
+            let hasBakedRotatedPaths = false;
+
+            if (sec.hasUniformSeatAngle) {
+                const av = new Path2D();
+                const un = new Path2D();
+                let hasAv = false;
+                let hasUn = false;
+                for (let i = 0; i < sec.seats.length; i++) {
+                    const s = sec.seats[i];
+                    if (s.status === 'AVAILABLE') {
+                        av.roundRect(s.localX - halfW, s.localY - halfH, seatW, seatH, seatCornerR);
+                        hasAv = true;
+                    } else {
+                        un.roundRect(s.localX - halfW, s.localY - halfH, seatW, seatH, seatCornerR);
+                        hasUn = true;
+                    }
+                }
+                availablePath = hasAv ? av : null;
+                unavailablePath = hasUn ? un : null;
+            } else if (unitSeatPath && CAN_ADD_PATH_MATRIX) {
+                const av = new Path2D();
+                const un = new Path2D();
+                const mat = new DOMMatrix();
+                let hasAv = false;
+                let hasUn = false;
+                for (let i = 0; i < sec.seats.length; i++) {
+                    const s = sec.seats[i];
+                    const cos = Math.cos(s.renderAngleRad);
+                    const sin = Math.sin(s.renderAngleRad);
+                    mat.a = cos;
+                    mat.b = sin;
+                    mat.c = -sin;
+                    mat.d = cos;
+                    mat.e = s.x;
+                    mat.f = s.y;
+                    if (s.status === 'AVAILABLE') {
+                        av.addPath(unitSeatPath, mat);
+                        hasAv = true;
+                    } else {
+                        un.addPath(unitSeatPath, mat);
+                        hasUn = true;
+                    }
+                }
+                availablePath = hasAv ? av : null;
+                unavailablePath = hasUn ? un : null;
+                hasBakedRotatedPaths = true;
+            }
+
+            this.sectionCacheMap.set(sec.id, {
+                polygonPath,
+                availablePath,
+                unavailablePath,
+                hasBakedRotatedPaths
+            });
+        }
+    }
+
+    private getZoomLimits(section: WorldSectionBox, seatWidth: number): SectionZoomLimits {
+        const key = `${section.id}:${this.viewW}x${this.viewH}`;
+        if (this.cachedZoomLimits && this.cachedZoomKey === key) {
+            return this.cachedZoomLimits;
+        }
+        const limits = computeSectionZoomLimits(section, seatWidth, this.viewW, this.viewH);
+        this.cachedZoomKey = key;
+        this.cachedZoomLimits = limits;
+        return limits;
+    }
+
+    private syncCanvasRect(): void {
+        if (!this.canvas) return;
+        const rect = this.canvas.getBoundingClientRect();
+        this.canvasLeft = rect.left;
+        this.canvasTop = rect.top;
+    }
+
     private resizeToContainer(): void {
         if (!this.canvas) return;
         const rect = this.canvas.getBoundingClientRect();
+        this.canvasLeft = rect.left;
+        this.canvasTop = rect.top;
         const nextW = Math.max(1, Math.round(rect.width));
         const nextH = Math.max(1, Math.round(rect.height));
         const nextDpr = Math.min(window.devicePixelRatio || 1, 2.5);
@@ -325,6 +500,8 @@ export class SeatCanvasEngine {
         this.viewW = nextW;
         this.viewH = nextH;
         this.dpr = nextDpr;
+        this.cachedZoomKey = '';
+        this.cachedZoomLimits = null;
 
         this.canvas.width = Math.round(nextW * nextDpr);
         this.canvas.height = Math.round(nextH * nextDpr);
@@ -373,45 +550,6 @@ export class SeatCanvasEngine {
         let activeTransition = this.transition;
 
         if (activeTransition) {
-            const rawT = Math.min(1, (now - activeTransition.startTime) / activeTransition.duration);
-            const eased = easeCubicOut(rawT);
-            transitionProgress = eased;
-
-            // 지수(로그) 보간으로 체감 줌 속도를 일정하게 유지
-            const curScale =
-                activeTransition.fromScale *
-                Math.pow(activeTransition.toScale / activeTransition.fromScale, eased);
-            const curRot = lerp(activeTransition.fromRot, activeTransition.toRot, eased);
-
-            // 피벗(섹션 중심)이 화면상에서 일직선으로 중앙(또는 원위치)까지 이동
-            const sx = lerp(activeTransition.fromAnchorScreen.x, activeTransition.toAnchorScreen.x, eased);
-            const sy = lerp(activeTransition.fromAnchorScreen.y, activeTransition.toAnchorScreen.y, eased);
-
-            const cosR = Math.cos(curRot);
-            const sinR = Math.sin(curRot);
-            const ax = activeTransition.anchorWorld.x;
-            const ay = activeTransition.anchorWorld.y;
-            const rax = cosR * ax - sinR * ay;
-            const ray = sinR * ax + cosR * ay;
-
-            this.camera = {
-                scale: curScale,
-                rotation: curRot,
-                tx: sx - rax * curScale,
-                ty: sy - ray * curScale
-            };
-
-            if (rawT >= 1) {
-                this.camera = { ...activeTransition.toCamera };
-                if (activeTransition.targetMode === 'overview') {
-                    this.focusedSection = null;
-                    this.emitState();
-                }
-                this.transition = null;
-                activeTransition = null;
-            }
-            this.syncStageDirectionIfNeeded();
-        } if (activeTransition) {
             const rawT = Math.min(1, (now - activeTransition.startTime) / activeTransition.duration);
             const eased = easeCubicOut(rawT);
             transitionProgress = eased;
@@ -595,16 +733,11 @@ export class SeatCanvasEngine {
             const isHovered = this.mode === 'overview' && sec.id === this.hoveredSectionId;
             const isSoldOut = sec.availableCount === 0;
 
-            const cornerR = Math.max(
-                scene.seatRadius * 1.1,
-                Math.min(Math.min(sec.width, sec.height) * 0.065, scene.seatRadius * 4.2)
-            );
-
+            const cached = this.sectionCacheMap.get(sec.id);
             ctx.save();
             ctx.globalAlpha =
                 isFocused && this.mode === 'section' ? Math.max(0.56, overviewAlpha) : overviewAlpha;
 
-            this.drawRoundedPolygonPath(ctx, sec.polygon, cornerR);
             if (isSoldOut) {
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
             } else if (isHovered) {
@@ -612,7 +745,17 @@ export class SeatCanvasEngine {
             } else {
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.095)';
             }
-            ctx.fill();
+
+            if (cached?.polygonPath) {
+                ctx.fill(cached.polygonPath);
+            } else {
+                const cornerR = Math.max(
+                    scene.seatRadius * 1.1,
+                    Math.min(Math.min(sec.width, sec.height) * 0.065, scene.seatRadius * 4.2)
+                );
+                this.drawRoundedPolygonPath(ctx, sec.polygon, cornerR);
+                ctx.fill();
+            }
 
             if (overviewAlpha > 0.2) {
                 const boxScreenW = sec.width * this.camera.scale;
@@ -674,22 +817,83 @@ export class SeatCanvasEngine {
         const halfW = seatW * 0.5;
         const halfH = seatH * 0.5;
         const cornerR = Math.min(seatW, seatH) * 0.26;
-        const vb = this.getWorldViewportBounds(Math.max(seatW, seatH) * 2.5);
+        const screenSeatMin = Math.min(seatW, seatH) * scale;
+        const needsSeatLabels = screenSeatMin >= 20;
 
-        const available: WorldSeat[] = [];
-        const unavailable: WorldSeat[] = [];
-        const selected: WorldSeat[] = [];
+        const available = this.visAvailable;
+        const unavailable = this.visUnavailable;
+        const selected = this.visSelected;
+        available.length = 0;
+        unavailable.length = 0;
+        selected.length = 0;
 
-        for (const seat of section.seats) {
-            if (seat.x < vb.minX || seat.x > vb.maxX || seat.y < vb.minY || seat.y > vb.maxY) continue;
-            if (seat.status !== 'AVAILABLE') {
-                unavailable.push(seat);
-            } else if (this.selectedSeatIds.has(seat.id)) {
-                selected.push(seat);
+        const cached = this.sectionCacheMap.get(section.id);
+        const canUseBakedBase = Boolean(
+            cached &&
+                (section.hasUniformSeatAngle || cached.hasBakedRotatedPaths) &&
+                (alpha >= 0.99 || this.selectedSeatIds.size === 0)
+        );
+
+        if (canUseBakedBase && !needsSeatLabels) {
+            // 라벨을 그리지 않는 배율에서는 O(selected)로 선택 좌석만 추출하고 사전 베이킹 Path2D로 1회 드로잉
+            if (this.selectedSeatIds.size > 0) {
+                for (const id of this.selectedSeatIds) {
+                    const seat = section.seatById.get(id);
+                    if (seat && seat.status === 'AVAILABLE') {
+                        selected.push(seat);
+                    }
+                }
+            }
+        } else {
+            const vb = this.getWorldViewportBounds(Math.max(seatW, seatH) * 2.5);
+            const grid = section.spatialGrid;
+            if (section.seats.length > 360) {
+                const c0 = Math.max(0, Math.floor((vb.minX - grid.minX) / grid.cellSize));
+                const c1 = Math.min(grid.cols - 1, Math.floor((vb.maxX - grid.minX) / grid.cellSize));
+                const r0 = Math.max(0, Math.floor((vb.minY - grid.minY) / grid.cellSize));
+                const r1 = Math.min(grid.rows - 1, Math.floor((vb.maxY - grid.minY) / grid.cellSize));
+                for (let r = r0; r <= r1; r++) {
+                    const rowOffset = r * grid.cols;
+                    for (let c = c0; c <= c1; c++) {
+                        const bucket = grid.cells.get(rowOffset + c);
+                        if (!bucket) continue;
+                        for (let i = 0; i < bucket.length; i++) {
+                            const seat = bucket[i];
+                            if (
+                                seat.x < vb.minX ||
+                                seat.x > vb.maxX ||
+                                seat.y < vb.minY ||
+                                seat.y > vb.maxY
+                            ) {
+                                continue;
+                            }
+                            if (seat.status !== 'AVAILABLE') {
+                                unavailable.push(seat);
+                            } else if (this.selectedSeatIds.has(seat.id)) {
+                                selected.push(seat);
+                            } else {
+                                available.push(seat);
+                            }
+                        }
+                    }
+                }
             } else {
-                available.push(seat);
+                for (let i = 0; i < section.seats.length; i++) {
+                    const seat = section.seats[i];
+                    if (seat.x < vb.minX || seat.x > vb.maxX || seat.y < vb.minY || seat.y > vb.maxY) {
+                        continue;
+                    }
+                    if (seat.status !== 'AVAILABLE') {
+                        unavailable.push(seat);
+                    } else if (this.selectedSeatIds.has(seat.id)) {
+                        selected.push(seat);
+                    } else {
+                        available.push(seat);
+                    }
+                }
             }
         }
+
         ctx.save();
         ctx.globalAlpha = alpha;
 
@@ -697,24 +901,35 @@ export class SeatCanvasEngine {
             ctx.save();
             ctx.rotate(section.alignAngleRad);
 
-            // 선택 불가: 회색
-            if (unavailable.length > 0) {
-                ctx.fillStyle = SEAT_COLOR_UNAVAILABLE;
-                ctx.beginPath();
-                for (const s of unavailable) {
-                    ctx.roundRect(s.localX - halfW, s.localY - halfH, seatW, seatH, cornerR);
+            if (canUseBakedBase && cached) {
+                if (cached.unavailablePath) {
+                    ctx.fillStyle = SEAT_COLOR_UNAVAILABLE;
+                    ctx.fill(cached.unavailablePath);
                 }
-                ctx.fill();
-            }
+                if (cached.availablePath) {
+                    ctx.fillStyle = SEAT_COLOR_AVAILABLE;
+                    ctx.fill(cached.availablePath);
+                }
+            } else {
+                // 선택 불가: 회색
+                if (unavailable.length > 0) {
+                    ctx.fillStyle = SEAT_COLOR_UNAVAILABLE;
+                    ctx.beginPath();
+                    for (const s of unavailable) {
+                        ctx.roundRect(s.localX - halfW, s.localY - halfH, seatW, seatH, cornerR);
+                    }
+                    ctx.fill();
+                }
 
-            // 선택 가능: 흰색
-            if (available.length > 0) {
-                ctx.fillStyle = SEAT_COLOR_AVAILABLE;
-                ctx.beginPath();
-                for (const s of available) {
-                    ctx.roundRect(s.localX - halfW, s.localY - halfH, seatW, seatH, cornerR);
+                // 선택 가능: 흰색
+                if (available.length > 0) {
+                    ctx.fillStyle = SEAT_COLOR_AVAILABLE;
+                    ctx.beginPath();
+                    for (const s of available) {
+                        ctx.roundRect(s.localX - halfW, s.localY - halfH, seatW, seatH, cornerR);
+                    }
+                    ctx.fill();
                 }
-                ctx.fill();
             }
 
             // 선택한 좌석: 밝은 초록색
@@ -762,8 +977,19 @@ export class SeatCanvasEngine {
 
             ctx.restore();
         } else {
-            this.drawRotatedSeatBatch(ctx, unavailable, SEAT_COLOR_UNAVAILABLE, seatW, seatH, cornerR);
-            this.drawRotatedSeatBatch(ctx, available, SEAT_COLOR_AVAILABLE, seatW, seatH, cornerR);
+            if (canUseBakedBase && cached?.hasBakedRotatedPaths) {
+                if (cached.unavailablePath) {
+                    ctx.fillStyle = SEAT_COLOR_UNAVAILABLE;
+                    ctx.fill(cached.unavailablePath);
+                }
+                if (cached.availablePath) {
+                    ctx.fillStyle = SEAT_COLOR_AVAILABLE;
+                    ctx.fill(cached.availablePath);
+                }
+            } else {
+                this.drawRotatedSeatBatch(ctx, unavailable, SEAT_COLOR_UNAVAILABLE, seatW, seatH, cornerR);
+                this.drawRotatedSeatBatch(ctx, available, SEAT_COLOR_AVAILABLE, seatW, seatH, cornerR);
+            }
 
             if (selected.length > 0) {
                 const selW = seatW * 1.1;
@@ -851,8 +1077,12 @@ export class SeatCanvasEngine {
         buckets: VisibleSeatBuckets,
         alpha: number
     ): void {
-        const { scale } = this.camera;
+        const { scale, tx, ty, rotation } = this.camera;
         const screenSeatMin = Math.min(scene.seatWidth, scene.seatHeight) * scale;
+        if (screenSeatMin < 11) return;
+
+        const cosR = Math.cos(rotation) * scale;
+        const sinR = Math.sin(rotation) * scale;
 
         ctx.save();
         ctx.globalAlpha = alpha;
@@ -860,44 +1090,57 @@ export class SeatCanvasEngine {
         ctx.textBaseline = 'middle';
 
         // 1. 행 번호 가이드 (항상 수평)
-        if (screenSeatMin >= 11 && section.rowAnchors.length > 0) {
+        if (section.rowAnchors.length > 0) {
             const rowFontPx = Math.max(9, Math.min(12, screenSeatMin * 0.48));
             ctx.fillStyle = this.theme.muted;
             ctx.font = `600 ${rowFontPx}px system-ui, -apple-system, sans-serif`;
 
-            for (const anchor of section.rowAnchors) {
-                const pt = worldToScreen(this.camera, anchor.x, anchor.y);
-                if (pt.x < -30 || pt.x > this.viewW + 30 || pt.y < -30 || pt.y > this.viewH + 30) {
+            const maxX = this.viewW + 30;
+            const maxY = this.viewH + 30;
+            for (let i = 0; i < section.rowAnchors.length; i++) {
+                const anchor = section.rowAnchors[i];
+                const sx = cosR * anchor.x - sinR * anchor.y + tx;
+                const sy = sinR * anchor.x + cosR * anchor.y + ty;
+                if (sx < -30 || sx > maxX || sy < -30 || sy > maxY) {
                     continue;
                 }
-                ctx.fillText(String(anchor.row), pt.x, pt.y);
+                ctx.fillText(String(anchor.row), sx, sy);
             }
         }
 
-        // 2. 좌석 번호 '열-번' (항상 수평)
+        // 2. 좌석 번호 '열-번' (항상 수평 · 라벨 길이별 버킷팅으로 ctx.font 전환 최소화)
         if (screenSeatMin >= 20) {
+            const maxByH = screenSeatMin * 0.44;
+            const widthNum = screenSeatMin * 0.88;
+            const lenMap = this.labelLenBuckets;
+
             const drawSeatList = (list: readonly WorldSeat[], color: string) => {
                 if (list.length === 0) return;
                 ctx.fillStyle = color;
-                let lastLen = -1;
-                let currentFontOk = true;
 
-                for (const s of list) {
-                    const label = `${s.row}-${s.number}`;
-                    if (label.length !== lastLen) {
-                        const maxByH = screenSeatMin * 0.44;
-                        const maxByW = (screenSeatMin * 0.88) / Math.max(2.2, label.length * 0.62);
-                        const fontPx = Math.min(maxByH, maxByW, 11);
-                        lastLen = label.length;
-                        currentFontOk = fontPx >= 5.5;
-                        if (currentFontOk) {
-                            ctx.font = `700 ${fontPx}px system-ui, -apple-system, sans-serif`;
-                        }
+                for (const bucket of lenMap.values()) bucket.length = 0;
+                for (let i = 0; i < list.length; i++) {
+                    const s = list[i];
+                    let bucket = lenMap.get(s.labelLen);
+                    if (!bucket) {
+                        bucket = [];
+                        lenMap.set(s.labelLen, bucket);
                     }
-                    if (!currentFontOk) continue;
+                    bucket.push(s);
+                }
 
-                    const pt = worldToScreen(this.camera, s.x, s.y);
-                    ctx.fillText(label, pt.x, pt.y + 0.5);
+                for (const [len, group] of lenMap.entries()) {
+                    if (group.length === 0) continue;
+                    const maxByW = widthNum / Math.max(2.2, len * 0.62);
+                    const fontPx = Math.min(maxByH, maxByW, 11);
+                    if (fontPx < 5.5) continue;
+                    ctx.font = `700 ${fontPx}px system-ui, -apple-system, sans-serif`;
+                    for (let i = 0; i < group.length; i++) {
+                        const s = group[i];
+                        const sx = cosR * s.x - sinR * s.y + tx;
+                        const sy = sinR * s.x + cosR * s.y + ty + 0.5;
+                        ctx.fillText(s.label, sx, sy);
+                    }
                 }
             };
 
@@ -911,11 +1154,9 @@ export class SeatCanvasEngine {
 
     private zoomAt(screenX: number, screenY: number, nextScale: number): void {
         if (!this.scene || !this.focusedSection) return;
-        const { minScale, maxScale } = computeSectionZoomLimits(
+        const { minScale, maxScale } = this.getZoomLimits(
             this.focusedSection,
-            this.scene.seatWidth,
-            this.viewW,
-            this.viewH
+            this.scene.seatWidth
         );
         const clamped = Math.max(minScale, Math.min(maxScale, nextScale));
         const ratio = clamped / this.camera.scale;
@@ -946,18 +1187,34 @@ export class SeatCanvasEngine {
     }
 
     private getLocalPoint(e: PointerEvent | WheelEvent): { x: number; y: number } {
-        if (!this.canvas) return { x: 0, y: 0 };
-        const rect = this.canvas.getBoundingClientRect();
         return {
-            x: e.clientX - rect.left,
-            y: e.clientY - rect.top
+            x: e.clientX - this.canvasLeft,
+            y: e.clientY - this.canvasTop
         };
+    }
+
+    private getTwoPointers(): [{ x: number; y: number }, { x: number; y: number }] | null {
+        let a: { x: number; y: number } | undefined;
+        let b: { x: number; y: number } | undefined;
+        for (const v of this.pointers.values()) {
+            if (!a) a = v;
+            else {
+                b = v;
+                break;
+            }
+        }
+        return a && b ? [a, b] : null;
     }
 
     private handlePointerDown = (e: PointerEvent): void => {
         if (!this.canvas || !this.scene) return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+        if (this.hoverRafId !== null) {
+            cancelAnimationFrame(this.hoverRafId);
+            this.hoverRafId = null;
+        }
+        this.syncCanvasRect();
         this.canvas.setPointerCapture(e.pointerId);
         const pt = this.getLocalPoint(e);
         this.pointers.set(e.pointerId, pt);
@@ -973,11 +1230,14 @@ export class SeatCanvasEngine {
             this.hasDragged = false;
         } else if (this.pointers.size === 2 && this.mode === 'section') {
             this.hasDragged = true;
-            const [a, b] = Array.from(this.pointers.values());
-            this.pinchStartDist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-            this.pinchStartMidX = (a.x + b.x) * 0.5;
-            this.pinchStartMidY = (a.y + b.y) * 0.5;
-            this.pinchStartCam = { ...this.camera };
+            const pair = this.getTwoPointers();
+            if (pair) {
+                const [a, b] = pair;
+                this.pinchStartDist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+                this.pinchStartMidX = (a.x + b.x) * 0.5;
+                this.pinchStartMidY = (a.y + b.y) * 0.5;
+                this.pinchStartCam = { ...this.camera };
+            }
         }
     };
 
@@ -1003,16 +1263,16 @@ export class SeatCanvasEngine {
                     this.requestDraw();
                 }
             } else if (this.pointers.size === 2 && this.mode === 'section' && this.focusedSection) {
-                const [a, b] = Array.from(this.pointers.values());
+                const pair = this.getTwoPointers();
+                if (!pair) return;
+                const [a, b] = pair;
                 const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
                 const midX = (a.x + b.x) * 0.5;
                 const midY = (a.y + b.y) * 0.5;
 
-                const { minScale, maxScale } = computeSectionZoomLimits(
+                const { minScale, maxScale } = this.getZoomLimits(
                     this.focusedSection,
-                    this.scene.seatWidth,
-                    this.viewW,
-                    this.viewH
+                    this.scene.seatWidth
                 );
                 const nextScale = Math.max(
                     minScale,
@@ -1031,7 +1291,16 @@ export class SeatCanvasEngine {
         }
 
         if (e.pointerType === 'mouse' && !this.transition) {
-            this.updateHover(pt.x, pt.y);
+            this.pendingHoverX = pt.x;
+            this.pendingHoverY = pt.y;
+            if (this.hoverRafId === null) {
+                this.hoverRafId = requestAnimationFrame(() => {
+                    this.hoverRafId = null;
+                    if (!this.transition && this.pointers.size === 0) {
+                        this.updateHover(this.pendingHoverX, this.pendingHoverY);
+                    }
+                });
+            }
         }
     };
 
@@ -1046,10 +1315,12 @@ export class SeatCanvasEngine {
         if (!wasTracked) return;
 
         if (this.pointers.size === 1) {
-            const remaining = Array.from(this.pointers.values())[0];
-            this.dragStartX = remaining.x;
-            this.dragStartY = remaining.y;
-            this.dragStartCam = { ...this.camera };
+            const remaining = this.pointers.values().next().value;
+            if (remaining) {
+                this.dragStartX = remaining.x;
+                this.dragStartY = remaining.y;
+                this.dragStartCam = { ...this.camera };
+            }
             return;
         }
 
@@ -1059,6 +1330,10 @@ export class SeatCanvasEngine {
     };
 
     private handlePointerLeave = (): void => {
+        if (this.hoverRafId !== null) {
+            cancelAnimationFrame(this.hoverRafId);
+            this.hoverRafId = null;
+        }
         if (this.pointers.size === 0) {
             this.clearHover();
         }
@@ -1068,6 +1343,7 @@ export class SeatCanvasEngine {
         if (this.mode !== 'section' || !this.focusedSection || !this.scene) return;
         e.preventDefault();
         this.transition = null;
+        this.syncCanvasRect();
         const pt = this.getLocalPoint(e);
         const factor = Math.exp(-e.deltaY * 0.0016);
         this.zoomAt(pt.x, pt.y, this.camera.scale * factor);

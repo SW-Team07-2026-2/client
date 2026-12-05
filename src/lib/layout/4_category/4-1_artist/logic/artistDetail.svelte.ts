@@ -1,4 +1,5 @@
 import { api, auth } from '#lib/auth/auth.svelte';
+import { invalidateCatalogFeedCache } from '#lib/common/catalog/catalogFeed';
 import { CATALOG_API, MEMBER_API } from '#lib/config/endpoints';
 import {
 	mapArtistDetail,
@@ -59,6 +60,7 @@ export class ArtistDetailController {
 	private loadToken = 0;
 	private serverFollowerCount: number | null = null;
 	private serverFollowing: boolean | null = null;
+	private lastBuiltAlbumsSig = '';
 
 	private syncOtherFollowerCount(): void {
 		if (this.serverFollowerCount === null) return;
@@ -89,18 +91,23 @@ export class ArtistDetailController {
 				? cachedWave
 				: '';
 
-		const cachedFollow = artistDetailState.getFollowing(artistId);
+		const authKey = `${auth.isLoggedIn}:${auth.user?.userId ?? ''}`;
+		const syncedFollow = auth.isLoggedIn
+			? artistDetailState.getSyncedFollowStatus(authKey, artistId)
+			: undefined;
+		const cachedFollow = syncedFollow ?? artistDetailState.getFollowing(artistId);
 		this.following = cachedFollow ?? false;
 		this.serverFollowing = cachedFollow ?? null;
 		this.serverFollowerCount =
 			typeof cached?.artist?.followerCount === 'number' ? cached.artist.followerCount : null;
 		this.otherFollowerCount = 0;
+		this.lastBuiltAlbumsSig = '';
 		this.syncOtherFollowerCount();
 
 		const token = ++this.loadToken;
 		void this.fetchDetail(artistId, token);
 		void this.fetchRelatedRails(artistId, token);
-		if (auth.isLoggedIn) {
+		if (auth.isLoggedIn && syncedFollow === undefined) {
 			void this.fetchFollowStatus(artistId, token);
 		}
 	};
@@ -148,14 +155,15 @@ export class ArtistDetailController {
 
 		try {
 			if (next) {
-					await api<{ artistId: number; following: boolean }>(MEMBER_API.follow(targetId), {
-						method: 'POST'
-					});
-				} else {
-						await api<void>(MEMBER_API.follow(targetId), {
-							method: 'DELETE'
-						});
-					}
+				await api<{ artistId: number; following: boolean }>(MEMBER_API.follow(targetId), {
+					method: 'POST'
+				});
+			} else {
+				await api<void>(MEMBER_API.follow(targetId), {
+					method: 'DELETE'
+				});
+			}
+			invalidateCatalogFeedCache({ feedMode: 'follow' });
 		} catch (err) {
 					console.error('Artist detail follow toggle failed:', err);
 					this.following = prev;
@@ -176,10 +184,22 @@ export class ArtistDetailController {
 				});
 			};
 
+	private buildAlbumsSignature(
+		physicalAlbums: CatalogArtist['physicalAlbums'],
+		albums: CatalogArtist['albums']
+	): string {
+		const pIds = physicalAlbums?.map((p) => p.id).join(',') ?? '';
+		const aIds = albums?.map((a) => a.id).join(',') ?? '';
+		return `${pIds}|${aIds}`;
+	}
+
 	private async fetchRelatedRails(artistId: number, token: number): Promise<void> {
 		const cachedPhysicals = this.artist?.physicalAlbums;
 		const cachedAlbums = this.artist?.albums;
 		const hasCachedAlbums = Boolean(cachedPhysicals?.length || cachedAlbums?.length);
+		const cachedSig = hasCachedAlbums
+			? this.buildAlbumsSignature(cachedPhysicals, cachedAlbums)
+			: '';
 		const [concertsRes, cachedAlbumsRes, goodsRes, similar] = await Promise.all([
 			fetchArtistConcerts(artistId),
 			hasCachedAlbums
@@ -194,6 +214,7 @@ export class ArtistDetailController {
 		if (cachedAlbumsRes && this.artistAlbums.length === 0) {
 			this.artistAlbums = cachedAlbumsRes.items;
 			this.hasMoreAlbums = cachedAlbumsRes.hasMore;
+			this.lastBuiltAlbumsSig = cachedSig;
 		}
 		this.artistGoods = goodsRes.items;
 		this.hasMoreGoods = goodsRes.hasMore;
@@ -207,6 +228,9 @@ export class ArtistDetailController {
 		artistName: string | undefined,
 		token: number
 	): Promise<void> {
+		const sig = this.buildAlbumsSignature(physicalAlbums, albums);
+		if (sig && sig === this.lastBuiltAlbumsSig && this.artistAlbums.length > 0) return;
+		this.lastBuiltAlbumsSig = sig;
 		const albumsRes = await fetchArtistAlbums(artistId, physicalAlbums, albums, artistName);
 		if (token !== this.loadToken) return;
 		this.artistAlbums = albumsRes.items;

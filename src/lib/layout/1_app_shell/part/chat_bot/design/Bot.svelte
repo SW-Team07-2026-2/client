@@ -137,8 +137,10 @@
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
 
-		let animationFrameId: number;
+		let animationFrameId = 0;
 		let isVisible = true;
+		let docHidden = typeof document !== 'undefined' && document.hidden;
+		let doubleBlinkTimer: ReturnType<typeof setTimeout> | null = null;
 		let startTime = performance.now();
 
 		// 고해상도 DPI 보정 (레이아웃/얼굴 크기는 size 유지, 캔버스만 CANVAS_BLEED만큼 확장)
@@ -148,24 +150,58 @@
 		canvas.height = renderSize * dpr;
 		ctx.scale(dpr, dpr);
 
-		// 마우스 움직임 추적
-		const handlePointerMove = (e: PointerEvent) => {
-			if (!trackMouse || !containerEl || botState === 'sleepy') return;
+		// 고정 반지름 R과 바디 그라데이션·원형 기준점을 루프 밖으로 호이스팅 (프레임당 64× trig·Gradient 할당 제거)
+		const R = size * 0.35;
+		for (let k = 0; k < WAVE_N; k++) {
+			const th = (k / WAVE_N) * Math.PI * 2;
+			const ox = Math.cos(th);
+			const oy = Math.sin(th);
+			nx[k] = ox;
+			ny[k] = oy;
+			rx[k] = ox * R;
+			ry[k] = oy * R;
+		}
+		const cachedBodyGrad = ctx.createLinearGradient(0, -R, 0, R);
+		if (bodyColor === '#ffffff') {
+			cachedBodyGrad.addColorStop(0, '#ffffff');
+			cachedBodyGrad.addColorStop(1, '#f5f5f7');
+		} else {
+			cachedBodyGrad.addColorStop(0, bodyColor);
+			cachedBodyGrad.addColorStop(1, bodyColor);
+		}
 
+		let cachedCenterX = 0;
+		let cachedCenterY = 0;
+		let rectDirty = true;
+
+		function refreshCenterRect() {
+			if (!containerEl) return;
 			const rect = containerEl.getBoundingClientRect();
-			const centerX = rect.left + rect.width / 2;
-			const centerY = rect.top + rect.height / 2;
+			cachedCenterX = rect.left + rect.width / 2;
+			cachedCenterY = rect.top + rect.height / 2;
+			rectDirty = false;
+		}
 
-			const dx = e.clientX - centerX;
-			const dy = e.clientY - centerY;
+		const markRectDirty = () => {
+			rectDirty = true;
+		};
+
+		// 마우스 움직임 추적 (trackMouse=true일 때만 전역 리스너 등록, center 좌표 캐시로 매 프레임 reflow 방지)
+		const handlePointerMove = (e: PointerEvent) => {
+			if (!isVisible || docHidden || !containerEl || botState === 'sleepy' || e.pointerType === 'touch') {
+				return;
+			}
+			if (rectDirty) refreshCenterRect();
+
+			const dx = e.clientX - cachedCenterX;
+			const dy = e.clientY - cachedCenterY;
 
 			// 최대 시선 이동 반경 (px)
 			const maxRadius = size * 0.085;
 			const dist = Math.hypot(dx, dy);
 
 			// 마우스가 원형 봇 반경 근처에 오면 호버 상태 활성화 (단, disableHoverWave일 때는 호버 물결 비활성화)
-			const currentR = size * 0.35;
-			isHovered = !disableHoverWave && dist <= currentR * 1.35;
+			isHovered = !disableHoverWave && dist <= R * 1.35;
 
 			if (dist > 0) {
 				const factor = Math.min(dist / 250, 1);
@@ -182,29 +218,54 @@
 			}
 		};
 
-		window.addEventListener('pointermove', handlePointerMove, { passive: true });
-		window.addEventListener('pointerleave', handlePointerLeave, { passive: true });
+		const ro =
+			trackMouse && typeof ResizeObserver !== 'undefined'
+				? new ResizeObserver(markRectDirty)
+				: null;
+		if (trackMouse) {
+			window.addEventListener('pointermove', handlePointerMove, { passive: true });
+			window.addEventListener('pointerleave', handlePointerLeave, { passive: true });
+			window.addEventListener('resize', markRectDirty, { passive: true });
+			window.addEventListener('scroll', markRectDirty, { passive: true });
+			ro?.observe(containerEl);
+		}
 
-		// 화면에 보일 때만 렌더링 (전력 절약)
+		function startLoop() {
+			if (animationFrameId || !isVisible || docHidden) return;
+			lastFrameTime = performance.now();
+			animationFrameId = requestAnimationFrame(render);
+		}
+
+		function stopLoop() {
+			if (animationFrameId) {
+				cancelAnimationFrame(animationFrameId);
+				animationFrameId = 0;
+			}
+		}
+
+		// 화면에 보일 때만 렌더링 (비가시 시 rAF 완전 중단 후 재진입 시 자동 복구)
 		const observer = new IntersectionObserver((entries) => {
 			isVisible = entries[0]?.isIntersecting ?? true;
+			rectDirty = true;
+			if (isVisible && !docHidden) {
+				startLoop();
+			} else {
+				stopLoop();
+			}
 		});
 		observer.observe(containerEl);
 
-		scheduleNextBlink();
-
-		// 원형 기준점(rx, ry, nx, ny) 초기화
-		function initCirclePoints(radius: number) {
-			for (let k = 0; k < WAVE_N; k++) {
-				const th = (k / WAVE_N) * Math.PI * 2;
-				const ox = Math.cos(th);
-				const oy = Math.sin(th);
-				nx[k] = ox;
-				ny[k] = oy;
-				rx[k] = ox * radius;
-				ry[k] = oy * radius;
+		const handleVisibilityChange = () => {
+			docHidden = document.hidden;
+			if (docHidden) {
+				stopLoop();
+			} else if (isVisible) {
+				startLoop();
 			}
-		}
+		};
+		document.addEventListener('visibilitychange', handleVisibilityChange);
+
+		scheduleNextBlink();
 
 		// 점들을 부드러운 유체 곡선(Quadratic Curve)으로 연결하여 닫힌 패스 생성
 		function tracePoints(context: CanvasRenderingContext2D) {
@@ -296,8 +357,8 @@
 
 		// 메인 렌더 루프
 		const render = (currentTime: number) => {
-			if (!isVisible) {
-				animationFrameId = requestAnimationFrame(render);
+			animationFrameId = 0;
+			if (!isVisible || docHidden) {
 				return;
 			}
 
@@ -393,7 +454,9 @@
 					}
 
 					if (blinkInfo.isDouble) {
-						setTimeout(() => {
+						if (doubleBlinkTimer) clearTimeout(doubleBlinkTimer);
+						doubleBlinkTimer = setTimeout(() => {
+							doubleBlinkTimer = null;
 							startBlink(false, blinkInfo.left, blinkInfo.right);
 						}, 75);
 					}
@@ -426,25 +489,12 @@
 			ctx.translate(cx, cy);
 			ctx.rotate(headTilt);
 
-			// 완전한 원형 얼굴 반지름 (캔버스에 안정감 있게 꽉 차는 밸런스)
-			const R = size * 0.35;
-
 			// 1. 바디 및 유체 물결(Fluid Wave) 렌더링
 			if (showBody && bodyColor !== 'transparent') {
 				ctx.save();
 
 				const hv = Math.max(0, Math.min(hoverSpring.x, 1.2));
-				initCirclePoints(R);
-
-				// 세라믹 화이트 상하 그라데이션
-				const bodyGrad = ctx.createLinearGradient(0, -R, 0, R);
-				if (bodyColor === '#ffffff') {
-					bodyGrad.addColorStop(0, '#ffffff');
-					bodyGrad.addColorStop(1, '#f5f5f7');
-				} else {
-					bodyGrad.addColorStop(0, bodyColor);
-					bodyGrad.addColorStop(1, bodyColor);
-				}
+				const bodyGrad = cachedBodyGrad;
 
 				// 마우스 호버 시: FdWave 기반 다층 유체 물결 레이어 렌더링
 				if (hv > 0.01) {
@@ -633,16 +683,25 @@
 			ctx.restore(); // 시선 translate 복원
 			ctx.restore(); // 전체 봇 transform 복원
 
-			animationFrameId = requestAnimationFrame(render);
+			if (isVisible && !docHidden) {
+				animationFrameId = requestAnimationFrame(render);
+			}
 		};
 
-		animationFrameId = requestAnimationFrame(render);
+		startLoop();
 
 		return () => {
-			cancelAnimationFrame(animationFrameId);
+			stopLoop();
 			if (blinkTimer) clearTimeout(blinkTimer);
-			window.removeEventListener('pointermove', handlePointerMove);
-			window.removeEventListener('pointerleave', handlePointerLeave);
+			if (doubleBlinkTimer) clearTimeout(doubleBlinkTimer);
+			document.removeEventListener('visibilitychange', handleVisibilityChange);
+			if (trackMouse) {
+				window.removeEventListener('pointermove', handlePointerMove);
+				window.removeEventListener('pointerleave', handlePointerLeave);
+				window.removeEventListener('resize', markRectDirty);
+				window.removeEventListener('scroll', markRectDirty);
+				ro?.disconnect();
+			}
 			observer.disconnect();
 		};
 	});

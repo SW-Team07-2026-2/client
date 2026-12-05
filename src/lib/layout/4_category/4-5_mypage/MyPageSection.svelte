@@ -56,7 +56,7 @@
 		untrack(() => {
 			if (sectionId === 'account') {
 				lastFocusedTargetKey = null;
-				void ctrl.accountCtrl.load(rev > 0);
+				ctrl.accountCtrl.syncCollectionRevision(rev);
 			} else if (sectionId === 'collection') {
 				lastFocusedTargetKey = null;
 				void ctrl.collectionCtrl.load();
@@ -112,23 +112,71 @@
 		'/(user)/mypage/address'
 	] as const;
 
-	// 마이페이지 첫 진입 후 유휴 시간에 하위 라우트 청크 + 나머지 파트 목록 데이터를 백그라운드 프리로드
+	// 가벼운 파트부터 순차 워밍업 (order는 상세 배치 호출이 크므로 마지막에 배치)
+	const WARMUP_SECTION_ORDER = ['account', 'address', 'ticket', 'collection', 'order'] as const;
+
+	// 마이페이지 진입 후 유휴 시간에 하위 라우트 청크 + 나머지 파트 데이터를 1개씩 순차 프리로드
 	$effect(() => {
 		if (!active || didPreloadSubParts) return;
-		didPreloadSubParts = true;
 
-		const timer = setTimeout(() => {
-			for (const routeId of MYPAGE_SUB_ROUTE_IDS) {
-				void preloadCode(routeId);
+		let cancelled = false;
+		let stepTimer: ReturnType<typeof setTimeout> | null = null;
+		let idleHandle: number | null = null;
+
+		const scheduleIdle = (cb: () => void, delayMs: number) => {
+			stepTimer = setTimeout(() => {
+				stepTimer = null;
+				if (cancelled) return;
+				if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+					idleHandle = (
+						window as Window & {
+							requestIdleCallback: (fn: () => void, opts?: { timeout: number }) => number;
+						}
+					).requestIdleCallback(
+						() => {
+							idleHandle = null;
+							if (!cancelled) cb();
+						},
+						{ timeout: 1200 }
+					);
+				} else {
+					cb();
+				}
+			}, delayMs);
+		};
+
+		let idx = 0;
+		const runNextWarmup = () => {
+			if (cancelled) return;
+			if (idx === 0) {
+				for (const routeId of MYPAGE_SUB_ROUTE_IDS) {
+					void preloadCode(routeId);
+				}
 			}
-			void ctrl.accountCtrl.load();
-			void ctrl.collectionCtrl.load();
-			void ctrl.orderCtrl.load();
-			void ctrl.ticketCtrl.load();
-			void ctrl.addressCtrl.load();
-		}, 300);
+			if (idx >= WARMUP_SECTION_ORDER.length) {
+				didPreloadSubParts = true;
+				return;
+			}
+			const target = WARMUP_SECTION_ORDER[idx++];
+			ctrl.prefetchSection(target);
+			scheduleIdle(runNextWarmup, 420);
+		};
 
-		return () => clearTimeout(timer);
+		scheduleIdle(runNextWarmup, 380);
+
+		return () => {
+			cancelled = true;
+			if (stepTimer !== null) clearTimeout(stepTimer);
+			if (
+				idleHandle !== null &&
+				typeof window !== 'undefined' &&
+				'cancelIdleCallback' in window
+			) {
+				(window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(
+					idleHandle
+				);
+			}
+		};
 	});
 </script>
 
@@ -143,7 +191,7 @@
 	{#if isMobile.current}
 		<MbMyPageSection {ctrl} {active} />
 	{:else}
-		<PcMyPageSection {ctrl} />
+		<PcMyPageSection {ctrl} {active} />
 	{/if}
 </section>
 

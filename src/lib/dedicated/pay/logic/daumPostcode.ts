@@ -46,10 +46,19 @@ declare global {
 
 let postcodeLoadPromise: Promise<DaumPostcodeConstructor> | null = null;
 let activePostcodeCloser: (() => void) | null = null;
+let cachedScrollbarWidth: number | null = null;
 
 /** 열려 있는 인앱 주소 검색 모달을 즉시 닫습니다. */
 export function closeDaumPostcode(): void {
 	activePostcodeCloser?.();
+}
+
+/** 결제/배송지 화면 진입 시 Daum 우편번호 스크립트를 백그라운드 선행 로드 */
+export function preloadDaumPostcodeSdk(): void {
+	if (typeof window === 'undefined') return;
+	void loadDaumPostcodeSdk().catch(() => {
+		// 실제 클릭 시 재시도
+	});
 }
 
 /**
@@ -121,15 +130,16 @@ function formatPostcodeAddress(data: DaumPostcodeRawData): string {
 }
 
 /** CSS 변수 값을 Daum Postcode 테마가 지원하는 6자리 #RRGGBB 형식으로 정규화 */
-function readHex6CssVar(name: string, fallback: string): string {
-	const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function readHex6CssVar(style: CSSStyleDeclaration, name: string, fallback: string): string {
+	const val = style.getPropertyValue(name).trim();
 	if (/^#[0-9a-f]{6}$/i.test(val)) return val;
 	if (/^#[0-9a-f]{8}$/i.test(val)) return val.slice(0, 7);
 	return fallback;
 }
 
-/** 브라우저 기본(크로스-오리진 iframe 내부) 수직 스크롤바 너비를 동적으로 측정 */
+/** 브라우저 기본(크로스-오리진 iframe 내부) 수직 스크롤바 너비를 1회만 측정해 캐시 */
 function getNativeScrollbarWidth(): number {
+	if (cachedScrollbarWidth !== null) return cachedScrollbarWidth;
 	const probe = document.createElement('div');
 	Object.assign(probe.style, {
 		position: 'fixed',
@@ -144,6 +154,7 @@ function getNativeScrollbarWidth(): number {
 	document.body.append(probe);
 	const width = Math.max(0, probe.offsetWidth - probe.clientWidth);
 	probe.remove();
+	cachedScrollbarWidth = width;
 	return width;
 }
 
@@ -277,15 +288,21 @@ export async function openDaumPostcode(): Promise<DaumPostcodeResult | null> {
 			background: 'var(--surface)'
 		});
 
-		const applyNoScrollToIframes = () => {
-			embedHost.querySelectorAll('iframe').forEach((iframe) => {
+		const applyNoScrollToIframes = (): boolean => {
+			const iframes = embedHost.querySelectorAll('iframe');
+			iframes.forEach((iframe) => {
 				if (iframe.getAttribute('scrolling') !== 'no') {
 					iframe.setAttribute('scrolling', 'no');
 				}
 				iframe.style.overflow = 'hidden';
 			});
+			return iframes.length > 0;
 		};
-		const iframeObserver = new MutationObserver(applyNoScrollToIframes);
+		const iframeObserver = new MutationObserver(() => {
+			if (applyNoScrollToIframes()) {
+				iframeObserver.disconnect();
+			}
+		});
 		iframeObserver.observe(embedHost, { childList: true, subtree: true });
 
 		embedViewport.append(embedHost);
@@ -384,11 +401,12 @@ export async function openDaumPostcode(): Promise<DaumPostcodeResult | null> {
 			}, 320);
 		});
 
-		const bgHex = readHex6CssVar('--surface-dim', '#191919');
-		const surfaceHex = readHex6CssVar('--surface', '#1b1b1b');
-		const fgHex = readHex6CssVar('--fg', '#f0f0f0');
-		const whiteHex = readHex6CssVar('--white', '#ffffff');
-		const lineHex = readHex6CssVar('--line', '#3b3b3b');
+		const rootStyle = getComputedStyle(document.documentElement);
+		const bgHex = readHex6CssVar(rootStyle, '--surface-dim', '#191919');
+		const surfaceHex = readHex6CssVar(rootStyle, '--surface', '#1b1b1b');
+		const fgHex = readHex6CssVar(rootStyle, '--fg', '#f0f0f0');
+		const whiteHex = readHex6CssVar(rootStyle, '--white', '#ffffff');
+		const lineHex = readHex6CssVar(rootStyle, '--line', '#3b3b3b');
 		const nativeScrollbarW = getNativeScrollbarWidth();
 
 		new Postcode({

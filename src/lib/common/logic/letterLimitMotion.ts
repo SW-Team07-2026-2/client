@@ -154,37 +154,43 @@ export function createLetterLimitMotion(targets: LetterLimitMotionTargets) {
 
 	function stepAll(dt: number) {
 		tuneForReducedMotion();
-		const pile = targets.getPileEl();
-		const viewportHeight = pile ? pile.getBoundingClientRect().height : 900;
-		const vanishY = viewportHeight + 60;
+		const hasLetters = letters.length > 0;
+		const vanishY = hasLetters
+			? (typeof window !== 'undefined' ? window.innerHeight : 900) + 60
+			: 960;
 		const sub = 4;
 		const subDt = dt / sub;
 
 		for (let k = 0; k < sub; k++) {
-			for (const s of springs) {
-				stepSpring(s, subDt);
+			for (let i = 0; i < springs.length; i++) {
+				stepSpring(springs[i], subDt);
 			}
-			for (const l of letters) {
-				l.age += subDt;
-				l.vy += 1900 * subDt;
-				l.x += l.vx * subDt;
-				l.y += l.vy * subDt;
-				l.r += l.vr * subDt;
+			if (hasLetters) {
+				for (let i = 0; i < letters.length; i++) {
+					const l = letters[i];
+					l.age += subDt;
+					l.vy += 1900 * subDt;
+					l.x += l.vx * subDt;
+					l.y += l.vy * subDt;
+					l.r += l.vr * subDt;
 
-				// 낙하하면서 화면 하단 가까워질수록 자연스럽게 옅어짐
-				if (l.age > 0.45) {
-					l.opacity = clamp(1 - (l.age - 0.45) / 0.85, 0, 1);
+					// 낙하하면서 화면 하단 가까워질수록 자연스럽게 옅어짐
+					if (l.age > 0.45) {
+						l.opacity = clamp(1 - (l.age - 0.45) / 0.85, 0, 1);
+					}
 				}
 			}
 		}
 
-		letters = letters.filter((l) => {
-			if (l.y > vanishY || l.opacity <= 0.01) {
-				l.el.remove();
-				return false;
-			}
-			return true;
-		});
+		if (hasLetters) {
+			letters = letters.filter((l) => {
+				if (l.y > vanishY || l.opacity <= 0.01) {
+					l.el.remove();
+					return false;
+				}
+				return true;
+			});
+		}
 	}
 
 	function render() {

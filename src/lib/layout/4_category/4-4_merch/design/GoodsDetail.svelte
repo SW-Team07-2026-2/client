@@ -41,12 +41,14 @@
 		backLabel?: string;
 		onClose: () => void;
 		onGoToArtist: () => void;
+		onPrefetchArtist?: () => void;
 		onSelectOption: (optionId: number) => void;
 		onStepQty: (delta: number) => void;
 		onAddToCart: () => void;
 		onGoToCart: () => void;
 		onShareLink: () => void;
 		onSelectSimilarGoods?: (payload: GoodsSelectPayload) => void;
+		onPrefetchSimilarGoods?: (goods: CatalogGoods) => void;
 		isSimilarGoodsCartLoading?: (goodsId: number) => boolean;
 		isSimilarGoodsCartCompleted?: (goodsId: number) => boolean;
 		onQuickAddSimilarGoods?: (goods: CatalogGoods) => void;
@@ -77,12 +79,14 @@
 		backLabel = '목록으로',
 		onClose,
 		onGoToArtist,
+		onPrefetchArtist,
 		onSelectOption,
 		onStepQty,
 		onAddToCart,
 		onGoToCart,
 		onShareLink,
 		onSelectSimilarGoods,
+		onPrefetchSimilarGoods,
 		isSimilarGoodsCartLoading,
 		isSimilarGoodsCartCompleted,
 		onQuickAddSimilarGoods
@@ -168,6 +172,7 @@
 	onBack={onClose}
 	onShare={onShareLink}
 	{onGoToArtist}
+	{onPrefetchArtist}
 >
 	{#snippet skeleton()}
 		<GoodsDetailSkeleton />
@@ -239,6 +244,7 @@
 				isGoodsCartCompleted={isSimilarGoodsCartCompleted}
 				onQuickAddToCart={onQuickAddSimilarGoods}
 				onSelectGoods={onSelectSimilarGoods}
+				onPrefetchGoods={onPrefetchSimilarGoods}
 			/>
 		{/if}
 	{/snippet}

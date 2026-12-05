@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import {
 		resolveConcertPosterUrl,
 		type CatalogConcert
@@ -18,6 +19,7 @@
 	interface Props {
 		concert: CatalogConcert;
 		interactive?: boolean;
+		eager?: boolean;
 		onSelect?: (payload: ConcertSelectPayload) => void;
 	}
 
@@ -27,7 +29,7 @@
 		saturationBoost: 1.45
 	};
 
-	let { concert, interactive = true, onSelect }: Props = $props();
+	let { concert, interactive = true, eager = false, onSelect }: Props = $props();
 
 	let imgError = $state(false);
 	let imgLoaded = $state(false);
@@ -35,6 +37,8 @@
 	let imgEl = $state<HTMLImageElement | null>(null);
 	let hovered = $state(false);
 	let focused = $state(false);
+	let waveMounted = $state(false);
+	let waveUnmountTimer: ReturnType<typeof setTimeout> | undefined;
 	let waveColor = $state('var(--white)');
 
 	const posterUrl = $derived(resolveConcertPosterUrl(concert));
@@ -93,6 +97,33 @@
 		}
 	});
 
+	function handleWaveIdle() {
+		if (!isActive) {
+			clearTimeout(waveUnmountTimer);
+			waveUnmountTimer = undefined;
+			waveMounted = false;
+		}
+	}
+
+	// 좌우 유체 물결 캔버스는 hover/focus 시에만 지연 마운트하고 감쇠 완료(onIdle) 후 언마운트
+	$effect(() => {
+		if (isActive) {
+			clearTimeout(waveUnmountTimer);
+			waveUnmountTimer = undefined;
+			waveMounted = true;
+		} else if (waveMounted) {
+			clearTimeout(waveUnmountTimer);
+			waveUnmountTimer = setTimeout(() => {
+				waveUnmountTimer = undefined;
+				if (!isActive) waveMounted = false;
+			}, 900);
+		}
+	});
+
+	onDestroy(() => {
+		clearTimeout(waveUnmountTimer);
+	});
+
 	function handleImgLoad() {
 		imgLoaded = true;
 		syncExtractedWaveColor();
@@ -114,10 +145,14 @@
 
 	function handleSelect() {
 		if (!interactive) return;
-		if (imgEl && posterUrl) {
-			extractImageAverageColor(imgEl, posterUrl, DETAIL_GLOW_COLOR_OPTIONS);
-		}
+		const el = imgEl;
+		const url = posterUrl;
 		onSelect?.({ concert });
+		if (el && url) {
+			queueMicrotask(() => {
+				extractImageAverageColor(el, url, DETAIL_GLOW_COLOR_OPTIONS);
+			});
+		}
 	}
 </script>
 
@@ -160,25 +195,30 @@
 		onclick={handleSelect}
 	>
 		<div class="poster-stage">
-			<!-- 포스터 좌/우 뒤쪽 안으로 3px 들어간 추출색 유체 물결 -->
-			<div class="poster-side-wave is-left" aria-hidden="true">
-				<FdLine
-					active={isActive}
-					direction="left"
-					thickness={0}
-					baseHeight={8}
-					setting={sideWaveSetting}
-				/>
-			</div>
-			<div class="poster-side-wave is-right" aria-hidden="true">
-				<FdLine
-					active={isActive}
-					direction="right"
-					thickness={0}
-					baseHeight={8}
-					setting={sideWaveSetting}
-				/>
-			</div>
+			<!-- 포스터 좌/우 뒤쪽 안으로 3px 들어간 추출색 유체 물결 (활성 시에만 지연 마운트) -->
+			{#if waveMounted}
+				<div class="poster-side-wave is-left" aria-hidden="true">
+					<FdLine
+						active={isActive}
+						animateOnMount={true}
+						onIdle={handleWaveIdle}
+						direction="left"
+						thickness={0}
+						baseHeight={8}
+						setting={sideWaveSetting}
+					/>
+				</div>
+				<div class="poster-side-wave is-right" aria-hidden="true">
+					<FdLine
+						active={isActive}
+						animateOnMount={true}
+						direction="right"
+						thickness={0}
+						baseHeight={8}
+						setting={sideWaveSetting}
+					/>
+				</div>
+			{/if}
 
 			<div class="poster-frame">
 				{#if posterUrl && !imgError}
@@ -190,8 +230,8 @@
 							src={posterUrl}
 							alt={concert.title}
 							crossorigin={imgCrossOrigin}
-							loading="eager"
-							decoding="auto"
+							loading={eager ? 'eager' : 'lazy'}
+							decoding="async"
 							onload={handleImgLoad}
 							onerror={handleImgError}
 						/>
@@ -332,6 +372,8 @@
 	.status-badge.is-onsale {
 		background: var(--white-2);
 		color: var(--bg);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 
 	.status-badge.is-closed {

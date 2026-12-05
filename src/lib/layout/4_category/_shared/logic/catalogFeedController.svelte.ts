@@ -3,6 +3,8 @@ import {
 	CATALOG_DEFAULT_PAGE_SIZE,
 	CATALOG_TRANSITION_TIMING,
 	fetchCatalogPage,
+	peekCatalogPageCached,
+	prefetchCatalogPage,
 	resolveCatalogErrorMessage,
 	type CatalogCategoryKey,
 	type CatalogFeedMode,
@@ -10,10 +12,12 @@ import {
 } from '#lib/common/catalog/catalogFeed';
 import {
 	cloneContentFilterState,
+	createDefaultFilterState,
 	type ContentFilterState
 } from '#lib/common/type/filterOptions';
 import { prefersReducedMotion } from '#lib/common/type/spring';
 import { buildCatalogRequestKey } from '#lib/common/logic';
+import { prewarmFdImages } from '#lib/common/design/fluid/FdImage.svelte';
 
 export type CatalogViewStage =
 	| 'idle'
@@ -45,6 +49,48 @@ export interface CatalogFeedControllerOptions<TItem, TDto> {
 	consumeInitialSnapshot?: (requestKey: string) => CatalogSnapshotSeed<TItem> | null;
 	/** 페이지 로드 완료 후 카테고리별 후처리 훅 (예: 이미지 프리워밍) */
 	onPageLoaded?: (result: CatalogPageResult<TItem>, isFirstPage: boolean) => void;
+	/** 다음 페이지 유휴 프리페치 시 이미지도 함께 워밍할 URL 추출기 */
+	extractImageUrls?: (items: readonly TItem[]) => Array<string | null | undefined>;
+}
+
+const SIBLING_CATEGORIES: readonly CatalogCategoryKey[] = ['artist', 'concert', 'album', 'goods'];
+let siblingWarmupTriggeredKey = '';
+
+function scheduleSiblingCategoryWarmup(currentCategory: CatalogCategoryKey, feedMode: CatalogFeedMode): void {
+	if (typeof window === 'undefined' || !auth.isLoggedIn) return;
+	const mode: CatalogFeedMode = feedMode === 'popular' ? 'popular' : 'recommend';
+	const sessionKey = `${auth.user?.userId ?? 'in'}:${mode}`;
+	if (siblingWarmupTriggeredKey === sessionKey) return;
+	siblingWarmupTriggeredKey = sessionKey;
+
+	const targets = SIBLING_CATEGORIES.filter((cat) => cat !== currentCategory);
+	const defaultFilter = createDefaultFilterState();
+	let cursor = 0;
+
+	const warmNext = () => {
+		if (cursor >= targets.length) return;
+		const cat = targets[cursor++];
+		const run = () => {
+			void prefetchCatalogPage({
+				category: cat,
+				feedMode: mode,
+				page: 0,
+				pageSize: CATALOG_DEFAULT_PAGE_SIZE,
+				filterState: defaultFilter
+			}).finally(() => {
+				if (cursor < targets.length) {
+					setTimeout(warmNext, 500);
+				}
+			});
+		};
+		if (typeof window.requestIdleCallback === 'function') {
+			window.requestIdleCallback(run, { timeout: 2500 });
+		} else {
+			setTimeout(run, 400);
+		}
+	};
+
+	setTimeout(warmNext, 900);
 }
 
 function waitMs(ms: number): Promise<void> {
@@ -92,7 +138,7 @@ function mergeUniqueItems<T>(existing: readonly T[], incoming: readonly T[]): {
  * - 비활성(Keep-Alive 백그라운드) 상태에서는 즉시 API를 호출하지 않고, 활성화 시점에 변경분이 있으면 동기화합니다.
  */
 export class CatalogFeedController<TItem, TDto = unknown> {
-	items = $state<TItem[]>([]);
+	items = $state.raw<TItem[]>([]);
 	page = $state(0);
 	hasNext = $state(false);
 	degraded = $state(false);
@@ -107,8 +153,11 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 	private readonly pageSize: number;
 	private lastCompletedKey = '';
 	private lastRequestedKey = '';
+	private lastRefreshTick = 0;
 	private requestToken = 0;
 	private latestParams: CatalogQueryParams | null = null;
+	private nextPagePrefetchTimer: ReturnType<typeof setTimeout> | undefined;
+	private nextPagePrefetchIdleId = 0;
 
 	constructor(options: CatalogFeedControllerOptions<TItem, TDto>) {
 		this.opts = options;
@@ -156,6 +205,10 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		const key = this.buildKey(this.latestParams);
 		if (key === this.lastCompletedKey || key === this.lastRequestedKey) return;
 
+		const isExplicitRefresh =
+			this.hasLoadedOnce && this.latestParams.refreshTick !== this.lastRefreshTick;
+		this.lastRefreshTick = this.latestParams.refreshTick;
+
 		// 최초 진입 시 스플래시 프리페치 스냅샷이 있으면 네트워크 요청 없이 즉시 복원
 		if (!this.hasLoadedOnce && this.opts.consumeInitialSnapshot) {
 			const snapshot = this.opts.consumeInitialSnapshot(key);
@@ -171,11 +224,13 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 				this.contentRevision += 1;
 				this.lastCompletedKey = key;
 				this.lastRequestedKey = key;
+				this.scheduleNextPagePrefetch(this.latestParams, this.page, this.hasNext, false);
+				scheduleSiblingCategoryWarmup(this.opts.category, this.latestParams.feedMode);
 				return;
 			}
 		}
 
-		void this.fetchFirstPage(this.latestParams, key);
+		void this.fetchFirstPage(this.latestParams, key, isExplicitRefresh);
 	};
 
 	/** 오류 발생 시 현재 조건으로 1페이지 재시도 */
@@ -184,7 +239,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		this.lastCompletedKey = '';
 		this.lastRequestedKey = '';
 		const key = this.buildKey(this.latestParams);
-		void this.fetchFirstPage(this.latestParams, key);
+		void this.fetchFirstPage(this.latestParams, key, true);
 	};
 
 	/** 무한 스크롤 다음 페이지 로드 */
@@ -221,6 +276,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 			this.hasNext = addedCount > 0 && res.hasNext;
 			this.degraded = res.degraded;
 			this.opts.onPageLoaded?.(res, false);
+			this.scheduleNextPagePrefetch(this.latestParams, res.page, this.hasNext, res.degraded);
 		} catch (err) {
 			if (token !== this.requestToken) return;
 			// 이미 1페이지 이상 로드된 상태에서 추가 페이지 로드(예: 429)가 실패하면 기존 목록을 지우지 않고 유지
@@ -249,7 +305,68 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 		});
 	}
 
-	private async fetchFirstPage(params: CatalogQueryParams, key: string): Promise<void> {
+	private cancelNextPagePrefetch(): void {
+		if (this.nextPagePrefetchTimer !== undefined) {
+			clearTimeout(this.nextPagePrefetchTimer);
+			this.nextPagePrefetchTimer = undefined;
+		}
+		if (
+			this.nextPagePrefetchIdleId &&
+			typeof window !== 'undefined' &&
+			typeof window.cancelIdleCallback === 'function'
+		) {
+			window.cancelIdleCallback(this.nextPagePrefetchIdleId);
+		}
+		this.nextPagePrefetchIdleId = 0;
+	}
+
+	private scheduleNextPagePrefetch(
+		params: CatalogQueryParams,
+		currentPage: number,
+		hasNext: boolean,
+		degraded: boolean
+	): void {
+		this.cancelNextPagePrefetch();
+		if (typeof window === 'undefined' || !hasNext || degraded) return;
+		const token = this.requestToken;
+		const nextPage = currentPage + 1;
+
+		const runPrefetch = () => {
+			this.nextPagePrefetchIdleId = 0;
+			if (token !== this.requestToken) return;
+			void prefetchCatalogPage<TItem, TDto>({
+				category: this.opts.category,
+				feedMode: params.feedMode,
+				page: nextPage,
+				pageSize: this.pageSize,
+				query: params.query,
+				filterState: params.filterState,
+				mapItem: this.opts.mapItem
+			}).then((res) => {
+				if (!res || token !== this.requestToken) return;
+				if (this.opts.extractImageUrls && res.items.length > 0) {
+					prewarmFdImages(this.opts.extractImageUrls(res.items), 8);
+				}
+			});
+		};
+
+		this.nextPagePrefetchTimer = setTimeout(() => {
+			this.nextPagePrefetchTimer = undefined;
+			if (token !== this.requestToken) return;
+			if (typeof window.requestIdleCallback === 'function') {
+				this.nextPagePrefetchIdleId = window.requestIdleCallback(runPrefetch, { timeout: 1800 });
+			} else {
+				runPrefetch();
+			}
+		}, 420);
+	}
+
+	private async fetchFirstPage(
+		params: CatalogQueryParams,
+		key: string,
+		forceRefresh = false
+	): Promise<void> {
+		this.cancelNextPagePrefetch();
 		const token = ++this.requestToken;
 		this.lastRequestedKey = key;
 		this.isLoading = true;
@@ -261,18 +378,58 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 
 		this.errorMessage = null;
 
-		// 네트워크 요청은 기존 콘텐츠 퇴장 애니메이션과 병렬로 즉시 시작
-		const fetchPromise: Promise<
-			{ ok: true; res: CatalogPageResult<TItem> } | { ok: false; err: unknown }
-		> = fetchCatalogPage<TItem, TDto>({
+		const fetchOpts = {
 			category: this.opts.category,
 			feedMode: params.feedMode,
 			page: 0,
 			pageSize: this.pageSize,
 			query: params.query,
 			filterState: params.filterState,
-			mapItem: this.opts.mapItem
-		}).then(
+			mapItem: this.opts.mapItem,
+			forceRefresh
+		};
+
+		// 동기 RAM 캐시 히트 시 불필요한 310ms 스켈레톤 단계를 건너뛰어 즉각 전환 (SWR 지원)
+		const cachedHit = !forceRefresh ? peekCatalogPageCached<TItem, TDto>(fetchOpts) : null;
+		if (cachedHit) {
+			if (hadVisibleContent && !reduced) {
+				this.stage = 'exiting-content';
+				await waitMs(CATALOG_TRANSITION_TIMING.contentExitMs);
+				if (token !== this.requestToken) return;
+			}
+
+			const res = cachedHit.result;
+			this.items = mergeUniqueItems([], res.items).merged;
+			this.page = res.page;
+			this.hasNext = res.hasNext;
+			this.degraded = res.degraded;
+			this.hasLoadedOnce = true;
+			this.lastCompletedKey = key;
+			this.isLoading = false;
+			this.stage = 'content';
+			this.contentRevision += 1;
+			this.opts.onPageLoaded?.(res, true);
+			this.scheduleNextPagePrefetch(params, res.page, res.hasNext, res.degraded);
+			scheduleSiblingCategoryWarmup(this.opts.category, params.feedMode);
+
+			if (cachedHit.isStale) {
+				void fetchCatalogPage<TItem, TDto>({ ...fetchOpts, forceRefresh: true })
+					.then((fresh) => {
+						if (token !== this.requestToken || this.page !== 0) return;
+						this.items = mergeUniqueItems([], fresh.items).merged;
+						this.hasNext = fresh.hasNext;
+						this.degraded = fresh.degraded;
+						this.opts.onPageLoaded?.(fresh, true);
+					})
+					.catch(() => {});
+			}
+			return;
+		}
+
+		// 네트워크 요청은 기존 콘텐츠 퇴장 애니메이션과 병렬로 즉시 시작
+		const fetchPromise: Promise<
+			{ ok: true; res: CatalogPageResult<TItem> } | { ok: false; err: unknown }
+		> = fetchCatalogPage<TItem, TDto>(fetchOpts).then(
 			(res) => ({ ok: true as const, res }),
 			(err) => ({ ok: false as const, err })
 		);
@@ -291,7 +448,7 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 
 		// 2) 퇴장 후에도 아직 응답이 안 왔거나 초기 진입이면 스켈레톤 표시
 		let skeletonEnteredAt = 0;
-		if (!settled || !hadVisibleContent) {
+		if (!settled) {
 			this.stage = 'skeleton';
 			skeletonEnteredAt = performance.now();
 		} else if (wasShowingSkeleton) {
@@ -323,6 +480,8 @@ export class CatalogFeedController<TItem, TDto = unknown> {
 			this.hasLoadedOnce = true;
 			this.lastCompletedKey = key;
 			this.opts.onPageLoaded?.(outcome.res, true);
+			this.scheduleNextPagePrefetch(params, outcome.res.page, outcome.res.hasNext, outcome.res.degraded);
+			scheduleSiblingCategoryWarmup(this.opts.category, params.feedMode);
 		} else {
 			this.errorMessage = resolveCatalogErrorMessage(outcome.err, this.opts.entityLabel);
 			this.hasLoadedOnce = true;

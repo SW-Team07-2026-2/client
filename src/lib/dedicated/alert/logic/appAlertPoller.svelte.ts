@@ -6,9 +6,26 @@ import { MEMBER_API } from '#lib/config/endpoints';
 import { alertBadge, markAlertAsRead, resolveAlertHref, type AlertItem } from './alert.svelte';
 
 const POLL_INTERVAL_MS = 60_000;
+const FOCUS_POLL_COOLDOWN_MS = 20_000;
 const LAST_SEEN_STORAGE_KEY = 'indig_app_last_seen_alert_id';
 const ALERT_CHANNEL_ID = 'indig_alerts';
 const MAX_POPUPS_PER_TICK = 3;
+
+let nativePermissionEnsured = false;
+
+async function ensureNativeNotificationPermission(): Promise<void> {
+	if (nativePermissionEnsured) return;
+	nativePermissionEnsured = true;
+	try {
+		const { LocalNotifications } = await import('@capacitor/local-notifications');
+		const perm = await LocalNotifications.checkPermissions();
+		if (perm.display === 'prompt' || perm.display === 'prompt-with-rationale') {
+			await LocalNotifications.requestPermissions();
+		}
+	} catch {
+		nativePermissionEnsured = false;
+	}
+}
 
 interface AlertListResponse {
 	items?: AlertItem[] | null;
@@ -34,42 +51,46 @@ function writeLastSeenId(id: number): void {
  * - 네이티브 앱 백그라운드/종료 시에는 Android WorkManager(AlertPollWorker)가 15분 간격으로 별도 동작
  */
 export function useAppAlertPoller(): void {
-	// 앱 최초 실행 시(로그인 여부와 무관하게) 알림 권한이 미결정 상태면 즉시 요청
+	// 앱 최초 실행 시(로그인 여부와 무관하게) 알림 권한이 미결정 상태면 즉시 요청 (1회 중복 방지)
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 		if (!isNativeApp.current) return;
-
-		void (async () => {
-			try {
-				const { LocalNotifications } = await import('@capacitor/local-notifications');
-				const perm = await LocalNotifications.checkPermissions();
-				if (perm.display === 'prompt' || perm.display === 'prompt-with-rationale') {
-					await LocalNotifications.requestPermissions();
-				}
-			} catch {
-				// 로컬 알림 권한 요청 실패 시 무시
-			}
-		})();
+		void ensureNativeNotificationPermission();
 	});
 
 	$effect(() => {
 		if (typeof window === 'undefined') return;
-		if (!auth.isLoggedIn) return;
+		if (!auth.isLoggedIn || !auth.isVerified) return;
 
 		const isNative = isNativeApp.current;
 		let disposed = false;
 		let inflight = false;
+		let lastPollAt = 0;
+		let timer: ReturnType<typeof setTimeout> | null = null;
 		let actionHandle: { remove: () => Promise<void> } | null = null;
+
+		const clearTimer = () => {
+			if (timer !== null) {
+				clearTimeout(timer);
+				timer = null;
+			}
+		};
+
+		const scheduleNext = (delayMs = POLL_INTERVAL_MS) => {
+			clearTimer();
+			if (disposed || document.visibilityState !== 'visible') return;
+			timer = setTimeout(() => {
+				timer = null;
+				void pollOnce();
+			}, delayMs);
+		};
 
 		const setupNotificationListener = async () => {
 			if (!isNative) return;
 			try {
-				const { LocalNotifications } = await import('@capacitor/local-notifications');
-				const perm = await LocalNotifications.checkPermissions();
-				if (perm.display === 'prompt') {
-					await LocalNotifications.requestPermissions();
-				}
+				await ensureNativeNotificationPermission();
 				if (disposed) return;
+				const { LocalNotifications } = await import('@capacitor/local-notifications');
 
 				actionHandle = await LocalNotifications.addListener(
 					'localNotificationActionPerformed',
@@ -96,6 +117,7 @@ export function useAppAlertPoller(): void {
 		const pollOnce = async () => {
 			if (disposed || inflight || document.visibilityState !== 'visible') return;
 			inflight = true;
+			lastPollAt = Date.now();
 			try {
 				// 일반 웹 브라우저: 배지 수만 조용히 갱신 (팝업 없음)
 				if (!isNative) {
@@ -153,28 +175,38 @@ export function useAppAlertPoller(): void {
 				// 폴링 실패 시 다음 주기에 재시도
 			} finally {
 				inflight = false;
+				if (!disposed && document.visibilityState === 'visible') {
+					scheduleNext(POLL_INTERVAL_MS);
+				}
 			}
 		};
 
 		void setupNotificationListener();
 		if (isNative) {
 			void pollOnce();
+		} else {
+			scheduleNext(POLL_INTERVAL_MS);
 		}
 
-		const timer = window.setInterval(() => {
-			void pollOnce();
-		}, POLL_INTERVAL_MS);
-
 		const onVisibilityChange = () => {
+			if (document.visibilityState === 'hidden') {
+				clearTimer();
+				return;
+			}
 			if (document.visibilityState === 'visible') {
-				void pollOnce();
+				const elapsed = Date.now() - lastPollAt;
+				if (elapsed >= FOCUS_POLL_COOLDOWN_MS) {
+					void pollOnce();
+				} else {
+					scheduleNext(Math.max(1000, POLL_INTERVAL_MS - elapsed));
+				}
 			}
 		};
 		document.addEventListener('visibilitychange', onVisibilityChange);
 
 		return () => {
 			disposed = true;
-			window.clearInterval(timer);
+			clearTimer();
 			document.removeEventListener('visibilitychange', onVisibilityChange);
 			if (actionHandle) {
 				void actionHandle.remove();

@@ -104,17 +104,23 @@
 	let revealed = $state(initialIntroDone);
 	let introSettled = $state(initialIntroDone);
 	let scrolled = $state(false);
+	let scrollSentinelEl = $state<HTMLDivElement | null>(null);
 	let hasSwitchedStep = $state(false);
 	let prevStep = untrack(() => step);
 
+	// 1px 최상단 센티널 IntersectionObserver로 매 스크롤 프레임 메인스레드 리스너 대체
 	$effect(() => {
-		if (typeof window === 'undefined') return;
-		const onScroll = () => {
-			scrolled = window.scrollY > 0;
-		};
-		onScroll();
-		window.addEventListener('scroll', onScroll, { passive: true });
-		return () => window.removeEventListener('scroll', onScroll);
+		const el = scrollSentinelEl;
+		if (!el || typeof IntersectionObserver === 'undefined') return;
+		const io = new IntersectionObserver(
+			(entries) => {
+				const entry = entries[0];
+				if (entry) scrolled = !entry.isIntersecting;
+			},
+			{ threshold: 0 }
+		);
+		io.observe(el);
+		return () => io.disconnect();
 	});
 
 	$effect(() => {
@@ -165,6 +171,7 @@
 
 <!-- 웰컴 온보딩 진입점(Shell): 스플래시 종료 감지 + 900px 반응형 분기 + 아티스트/약관 수평 슬라이드 전환 -->
 <main class="welcome-page" class:is-intro={!revealed}>
+	<div bind:this={scrollSentinelEl} class="welcome-scroll-sentinel" aria-hidden="true"></div>
 	{#if isCompact}
 		<MbWelcomeHeroHeader
 			{step}
@@ -296,12 +303,20 @@
 		overflow-x: clip;
 	}
 
+	.welcome-scroll-sentinel {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 1px;
+		height: 1px;
+		pointer-events: none;
+	}
+
 	.welcome-step-pane {
 		grid-column: 1;
 		grid-row: 1;
 		width: 100%;
 		min-width: 0;
-		will-change: transform, opacity;
 	}
 
 	@keyframes welcome-grid-reveal {

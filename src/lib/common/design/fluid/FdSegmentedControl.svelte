@@ -431,6 +431,8 @@
 		}
 	}
 
+	let indicatorEl: HTMLDivElement | undefined = $state(undefined);
+
 	function applyRubberRect() {
 		const l = Math.min(L.x, R.x);
 		const r = Math.max(L.x, R.x);
@@ -456,11 +458,21 @@
 			ix = l + (rawW - iw) / 2;
 		}
 
+		const nextW = Math.max(0, iw);
+		const nextH = Math.max(0, ih);
+		if (indicatorRect.ready && indicatorEl) {
+			// rAF 중에는 Svelte 반응형 상태 재할당 없이 GPU 컴포지터 transform/크기를 직접 반영
+			indicatorEl.style.transform = `translate3d(${(ix - indicatorInset).toFixed(2)}px, ${(iy - indicatorInset).toFixed(2)}px, 0)`;
+			indicatorEl.style.width = `${(nextW + indicatorInset * 2).toFixed(2)}px`;
+			indicatorEl.style.height = `${(nextH + indicatorInset * 2).toFixed(2)}px`;
+			return;
+		}
+
 		indicatorRect = {
 			x: ix,
 			y: iy,
-			width: Math.max(0, iw),
-			height: Math.max(0, ih),
+			width: nextW,
+			height: nextH,
 			ready: true
 		};
 	}
@@ -811,10 +823,10 @@
 >
 	{#if indicatorRect.ready && indicatorRect.width > 0 && indicatorRect.height > 0}
 		<div
+			bind:this={indicatorEl}
 			class="fd-seg-indicator"
 			aria-hidden="true"
-			style:left="{indicatorRect.x - indicatorInset}px"
-			style:top="{indicatorRect.y - indicatorInset}px"
+			style:transform="translate3d({indicatorRect.x - indicatorInset}px, {indicatorRect.y - indicatorInset}px, 0)"
 			style:width="{indicatorRect.width + indicatorInset * 2}px"
 			style:height="{indicatorRect.height + indicatorInset * 2}px"
 		>
@@ -979,11 +991,9 @@
 		z-index: 0;
 		pointer-events: none;
 		transition:
-			left 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-			top 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+			transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
 			width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
 			height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-		will-change: left, top, width, height;
 	}
 
 	.fd-seg-control.is-rubber-dock .fd-seg-indicator {
@@ -1044,6 +1054,9 @@
 
 	.fd-seg-label {
 		display: inline-block;
+	}
+
+	.fd-seg-merge-slot .fd-seg-label {
 		will-change: transform, opacity, filter;
 	}
 

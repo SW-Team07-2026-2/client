@@ -41,9 +41,13 @@
 		onShareLink: () => void;
 		onAccentColorExtracted?: (color: string) => void;
 		onSelectConcert?: (payload: ConcertSelectPayload) => void;
+		onPrefetchConcert?: (concert: CatalogConcert) => void;
 		onSelectAlbum?: (payload: AlbumSelectPayload) => void;
+		onPrefetchAlbum?: (group: AlbumCardGroup) => void;
 		onSelectGoods?: (payload: GoodsSelectPayload) => void;
+		onPrefetchGoods?: (goods: CatalogGoods) => void;
 		onSelectArtist?: (payload: ArtistSelectPayload) => void;
+		onPrefetchArtist?: (artist: CatalogArtist) => void;
 		isGoodsCartLoading?: (goodsId: number) => boolean;
 		isGoodsCartCompleted?: (goodsId: number) => boolean;
 		onQuickAddGoodsToCart?: (goods: CatalogGoods) => void;
@@ -78,9 +82,13 @@
 		onShareLink,
 		onAccentColorExtracted,
 		onSelectConcert,
+		onPrefetchConcert,
 		onSelectAlbum,
+		onPrefetchAlbum,
 		onSelectGoods,
+		onPrefetchGoods,
 		onSelectArtist,
+		onPrefetchArtist,
 		isGoodsCartLoading,
 		isGoodsCartCompleted,
 		onQuickAddGoodsToCart,
@@ -203,6 +211,7 @@
 				hasMore={hasMoreConcerts}
 				onMore={onMoreConcerts}
 				onSelectConcert={onSelectConcert}
+				onPrefetchConcert={onPrefetchConcert}
 			/>
 		{/if}
 		{#if onSelectAlbum}
@@ -214,6 +223,7 @@
 				hasMore={hasMoreAlbums}
 				onMore={onMoreAlbums}
 				onSelectAlbum={onSelectAlbum}
+				onPrefetchAlbum={onPrefetchAlbum}
 			/>
 		{/if}
 		{#if onSelectGoods}
@@ -228,6 +238,7 @@
 				{isGoodsCartCompleted}
 				onQuickAddToCart={onQuickAddGoodsToCart}
 				onSelectGoods={onSelectGoods}
+				onPrefetchGoods={onPrefetchGoods}
 			/>
 		{/if}
 		{#if onSelectArtist}
@@ -240,6 +251,7 @@
 				isArtistFollowPending={isSimilarArtistFollowPending}
 				onFollowToggle={onToggleSimilarArtistFollow}
 				onSelectArtist={onSelectArtist}
+				onPrefetchArtist={onPrefetchArtist}
 			/>
 		{/if}
 	{/snippet}

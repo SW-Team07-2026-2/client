@@ -23,6 +23,6 @@
 	isLoading={ctrl.isLoading}
 	errorMessage={ctrl.errorMessage}
 	onSelect={ctrl.selectTerm}
-	onRetry={() => void ctrl.load()}
+	onRetry={() => void ctrl.load(true)}
 	onBack={() => goBackOrFallback('/')}
 />

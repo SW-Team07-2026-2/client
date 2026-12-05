@@ -15,7 +15,7 @@ import {
 	PAYMENT_SUCCESS_ROUTE_PATH
 } from '#lib/config/routes';
 import { loadCheckoutDraft, saveCheckoutDraft } from './checkoutDraft';
-import { closeDaumPostcode, openDaumPostcode } from './daumPostcode';
+import { closeDaumPostcode, openDaumPostcode, preloadDaumPostcodeSdk } from './daumPostcode';
 import {
 	cleanupTossPaymentOverlays,
 	loadTossPaymentsSdk,
@@ -86,32 +86,28 @@ export class CheckoutPageController {
 		return Boolean(TOSS_CLIENT_KEY);
 	}
 
-	get totalPrice(): number {
-		return this.items.reduce((sum, item) => sum + item.price * item.qty, 0);
-	}
+	readonly totalPrice = $derived<number>(
+		this.items.reduce((sum, item) => sum + item.price * item.qty, 0)
+	);
 
-	get totalQty(): number {
-		return this.items.reduce((sum, item) => sum + item.qty, 0);
-	}
+	readonly totalQty = $derived<number>(this.items.reduce((sum, item) => sum + item.qty, 0));
 
-	get orderName(): string {
+	readonly orderName = $derived.by<string>(() => {
 		if (this.items.length === 0) return 'INDIG 주문';
 		const first = this.items[0].productName;
 		if (this.items.length === 1) return first;
 		return `${first} 외 ${this.items.length - 1}건`;
-	}
+	});
 
-	get canSubmit(): boolean {
-		return (
-			!this.isLoading &&
+	readonly canSubmit = $derived<boolean>(
+		!this.isLoading &&
 			!this.submitting &&
 			this.items.length > 0 &&
 			this.totalPrice > 0 &&
 			this.widgetReady
-		);
-	}
+	);
 
-	load = async (): Promise<void> => {
+	load = async (onItemsReady?: () => void): Promise<void> => {
 		if (!auth.isLoggedIn) {
 			this.isLoading = false;
 			this.errorMessage = '로그인 후 결제를 진행할 수 있습니다.';
@@ -121,29 +117,42 @@ export class CheckoutPageController {
 		const token = ++this.loadToken;
 		this.isLoading = true;
 		this.errorMessage = null;
+		// 토스 SDK · 다음 우편번호 SDK를 배송지 조회와 병렬로 즉시 선행 로드
+		void loadTossPaymentsSdk().catch(() => {});
+		preloadDaumPostcodeSdk();
 
 		try {
 			const draft = loadCheckoutDraft();
 			if (draft && draft.items.length > 0) {
 				this.items = draft.items;
-			} else {
-				// 직접 /checkout으로 접근한 경우 현재 장바구니에서 구매 가능한 항목 로드
-				const cart = await api<CartViewResponse>(CART_API.root);
-				if (token !== this.loadToken) return;
-				const available = (cart?.items ?? []).filter((i) => !i.soldOut);
-				this.items = available.map((item) => ({
-					optionId: item.optionId,
-					productId: item.productId,
-					productType: item.productType,
-					productName: item.productName,
-					optionName: item.optionName,
-					thumbnailUrl: item.thumbnailUrl ?? null,
-					price: item.price,
-					qty: item.qty
-				}));
+				this.isLoading = false;
+				// 주문 항목이 즉시 확정되었으므로 위젯 마운트와 배송지 조회를 병렬 진행
+				onItemsReady?.();
+				await this.fetchAddresses(token);
+				return;
 			}
 
-			await this.fetchAddresses(token);
+			// 직접 /checkout으로 접근한 경우 장바구니와 배송지를 병렬 조회
+			const [cart] = await Promise.all([
+				api<CartViewResponse>(CART_API.root),
+				this.fetchAddresses(token)
+			]);
+			if (token !== this.loadToken) return;
+			const available = (cart?.items ?? []).filter((i) => !i.soldOut);
+			this.items = available.map((item) => ({
+				optionId: item.optionId,
+				productId: item.productId,
+				productType: item.productType,
+				productName: item.productName,
+				optionName: item.optionName,
+				thumbnailUrl: item.thumbnailUrl ?? null,
+				price: item.price,
+				qty: item.qty
+			}));
+			this.isLoading = false;
+			if (this.items.length > 0) {
+				onItemsReady?.();
+			}
 		} catch (err) {
 			if (token !== this.loadToken) return;
 			console.error('Failed to initialize checkout:', err);

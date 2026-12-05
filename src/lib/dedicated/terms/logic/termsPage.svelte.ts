@@ -32,25 +32,65 @@ interface TermsByCodeResponse {
 	required?: boolean;
 }
 
+/** 세션 내 약관 목록 메모리 캐시 (재진입 시 0ms 즉시 표시) */
+let cachedTermsItems: TermsItem[] | null = null;
+let inFlightTermsLoad: Promise<TermsItem[]> | null = null;
+
+async function fetchMergedTerms(force = false): Promise<TermsItem[]> {
+	if (!force && cachedTermsItems) return cachedTermsItems;
+	if (!force && inFlightTermsLoad) return inFlightTermsLoad;
+
+	const promise = (async () => {
+		const [list, privacyPolicy] = await Promise.all([
+			fetchTermsList(),
+			api<TermsByCodeResponse>(MEMBER_API.termsByCode('PRIVACY_POLICY')).catch(() => null)
+		]);
+		const merged = [...list];
+		if (
+			privacyPolicy &&
+			typeof privacyPolicy.content === 'string' &&
+			!merged.some((t) => t.code === 'PRIVACY_POLICY')
+		) {
+			merged.push({
+				termsId: typeof privacyPolicy.termsId === 'number' ? privacyPolicy.termsId : -1,
+				code: 'PRIVACY_POLICY',
+				version: privacyPolicy.version?.trim() || '',
+				title: privacyPolicy.title?.trim() || '개인정보 처리방침',
+				content: privacyPolicy.content,
+				required: Boolean(privacyPolicy.required)
+			});
+		}
+		cachedTermsItems = merged;
+		return merged;
+	})().finally(() => {
+		if (inFlightTermsLoad === promise) {
+			inFlightTermsLoad = null;
+		}
+	});
+
+	inFlightTermsLoad = promise;
+	return promise;
+}
+
 /**
  * 약관 전문 열람 페이지 컨트롤러 (비로그인 공개: GET /api/members/terms + /api/members/terms/PRIVACY_POLICY)
  * - 약관 전문 및 법정 개인정보 처리방침 로드, URL(`?code=`) 기준 활성 탭 동기화
  */
 export class TermsPageController {
-	terms = $state<TermsItem[]>([]);
-	isLoading = $state(true);
+	terms = $state<TermsItem[]>(cachedTermsItems ?? []);
+	isLoading = $state(cachedTermsItems === null);
 	errorMessage = $state<string | null>(null);
 	requestedCode = $state<string | null>(null);
 
-	get sortedTerms(): TermsItem[] {
+	readonly sortedTerms = $derived.by<TermsItem[]>(() => {
 		const rank = (code: TermsCode) => {
 			const idx = TERMS_TAB_ORDER.indexOf(code);
 			return idx === -1 ? TERMS_TAB_ORDER.length : idx;
 		};
 		return [...this.terms].sort((a, b) => rank(a.code) - rank(b.code));
-	}
+	});
 
-	get activeTerm(): TermsItem | null {
+	readonly activeTerm = $derived.by<TermsItem | null>(() => {
 		const list = this.sortedTerms;
 		if (list.length === 0) return null;
 		const requested = this.requestedCode?.toUpperCase();
@@ -59,36 +99,23 @@ export class TermsPageController {
 			list.find((t) => t.code === DEFAULT_TERMS_CODE) ??
 			list[0]
 		);
-	}
+	});
 
 	setRequestedCode = (code: string | null): void => {
 		this.requestedCode = code;
 	};
 
-	load = async (): Promise<void> => {
+	load = async (force = false): Promise<void> => {
+		if (!force && cachedTermsItems) {
+			this.terms = cachedTermsItems;
+			this.isLoading = false;
+			this.errorMessage = null;
+			return;
+		}
 		this.isLoading = true;
 		this.errorMessage = null;
 		try {
-			const [list, privacyPolicy] = await Promise.all([
-				fetchTermsList(),
-				api<TermsByCodeResponse>(MEMBER_API.termsByCode('PRIVACY_POLICY')).catch(() => null)
-			]);
-			const merged = [...list];
-			if (
-				privacyPolicy &&
-				typeof privacyPolicy.content === 'string' &&
-				!merged.some((t) => t.code === 'PRIVACY_POLICY')
-			) {
-				merged.push({
-					termsId: typeof privacyPolicy.termsId === 'number' ? privacyPolicy.termsId : -1,
-					code: 'PRIVACY_POLICY',
-					version: privacyPolicy.version?.trim() || '',
-					title: privacyPolicy.title?.trim() || '개인정보 처리방침',
-					content: privacyPolicy.content,
-					required: Boolean(privacyPolicy.required)
-				});
-			}
-			this.terms = merged;
+			this.terms = await fetchMergedTerms(force);
 		} catch (err) {
 			console.error('Failed to load terms:', err);
 			this.errorMessage = '약관 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';

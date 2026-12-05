@@ -86,6 +86,9 @@ export function isSignupFlowActive(): boolean {
 
 const STORAGE_KEY_USER = 'indig_user';
 const MUTATING_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+const NORMALIZED_BASE_API_URL = BASE_API_URL.replace(/\/+$/, '');
+const NORMALIZED_AI_API_URL = AI_API_URL.replace(/\/+$/, '');
+const AUTH_VERIFIED_TTL_MS = 15_000;
 
 class AuthStore {
 	user = $state<User | null>(null);
@@ -95,19 +98,26 @@ class AuthStore {
 	isVerified = $state<boolean>(false);
 	isLoggedIn = $derived(Boolean(this.user));
 	private refreshPromise: Promise<'OK' | 'UNAUTHORIZED' | 'UNAVAILABLE'> | null = null;
+	private checkAuthPromise: Promise<boolean> | null = null;
+	private lastVerifiedAt = 0;
+	private lastSavedUserJson = '';
 
 	get apiBaseUrl(): string {
-		return BASE_API_URL.replace(/\/+$/, '');
+		return NORMALIZED_BASE_API_URL;
 	}
 
 	get aiApiBaseUrl(): string {
-		return AI_API_URL.replace(/\/+$/, '');
+		return NORMALIZED_AI_API_URL;
 	}
 
 	constructor() {
 		if (typeof window !== 'undefined') {
 			this.captureXsrfFromUrl();
 			this.restoreFromStorage();
+			// 기존 로그인 세션이 localStorage에 있으면 앱 부팅과 동시에 인증 검증을 병렬 선행 시작
+			if (this.user) {
+				void this.checkAuth();
+			}
 		}
 	}
 
@@ -139,8 +149,8 @@ class AuthStore {
 				: typeof body?.xsrfToken === 'string'
 					? body.xsrfToken
 					: null;
-		const resolved = headerXsrf || bodyXsrf || this.readXsrfCookie();
-		if (resolved) {
+		const resolved = headerXsrf || bodyXsrf || (!this.xsrfToken ? this.readXsrfCookie() : null);
+		if (resolved && resolved !== this.xsrfToken) {
 			this.xsrfToken = resolved;
 		}
 	}
@@ -169,6 +179,7 @@ class AuthStore {
 				this.xsrfToken = cookieXsrf;
 			}
 			if (savedUser) {
+				this.lastSavedUserJson = savedUser;
 				this.user = JSON.parse(savedUser);
 				this.token = 'cookie_session';
 				if (this.user?.xsrfToken && !this.xsrfToken) {
@@ -185,6 +196,8 @@ class AuthStore {
 		this.token = null;
 		this.user = null;
 		this.isVerified = false;
+		this.lastVerifiedAt = 0;
+		this.lastSavedUserJson = '';
 		const cookieXsrf = this.readXsrfCookie();
 		if (clearXsrf) {
 			this.xsrfToken = cookieXsrf;
@@ -229,10 +242,15 @@ class AuthStore {
 			this.xsrfToken = resolvedXsrf;
 		}
 		this.isVerified = true;
+		this.lastVerifiedAt = Date.now();
 		clearSignupFlow();
 
 		if (typeof window !== 'undefined') {
-			localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(userData));
+			const serialized = JSON.stringify(userData);
+			if (serialized !== this.lastSavedUserJson) {
+				this.lastSavedUserJson = serialized;
+				localStorage.setItem(STORAGE_KEY_USER, serialized);
+			}
 		}
 
 		return userData;
@@ -309,63 +327,86 @@ class AuthStore {
 
 	/**
 	 * G3 ✅ 로그인 상태 · 내 정보 · CSRF 토큰 조회 (GET /api/auth/me)
+	 * - single-flight 병합 + 검증 후 15초 메모리 캐시로 초기 부팅·라우트 전환 시 중복 호출 차단
 	 * - 비로그인 401은 정상 분기
 	 * - 401 수신 시 기존 세션/쿠키 흔적이 있으면 G5(/api/auth/refresh) 1회 시도 후 재요청
 	 */
-	async checkAuth(allowRefresh: boolean = true): Promise<boolean> {
-		try {
-			const res = await fetch(`${this.apiBaseUrl}/api/auth/me`, {
-				method: 'GET',
-				credentials: 'include'
-			});
+	async checkAuth(allowRefresh: boolean = true, force: boolean = false): Promise<boolean> {
+		if (
+			!force &&
+			this.isVerified &&
+			this.user &&
+			Date.now() - this.lastVerifiedAt < AUTH_VERIFIED_TTL_MS
+		) {
+			return true;
+		}
+		if (!force && this.checkAuthPromise) {
+			return this.checkAuthPromise;
+		}
 
-			const body = await res.json().catch(() => null);
-			this.captureXsrfFromResponse(res, body);
+		const run = async (): Promise<boolean> => {
+			try {
+				const res = await fetch(`${this.apiBaseUrl}/api/auth/me`, {
+					method: 'GET',
+					credentials: 'include'
+				});
 
-			if (res.ok) {
-				if (!body || (typeof body.isSuccess === 'boolean' && !body.isSuccess)) {
+				const body = await res.json().catch(() => null);
+				this.captureXsrfFromResponse(res, body);
+
+				if (res.ok) {
+					if (!body || (typeof body.isSuccess === 'boolean' && !body.isSuccess)) {
+						this.clearAuth();
+						return false;
+					}
+
+					const rawUser = body.result ?? body;
+					if (!rawUser || (!rawUser.userId && !rawUser.id)) {
+						this.clearAuth();
+						return false;
+					}
+
+					this.applyAuthMe(rawUser);
+					return true;
+				}
+
+				// 401: AT 만료 가능성 -> 기존 로그인 흔적이나 XSRF 쿠키가 있으면 G5 refresh 1회 시도
+				if (res.status === 401) {
+					const hasSessionHint = Boolean(this.user || this.getXsrfToken());
+					if (allowRefresh && hasSessionHint) {
+						const refreshResult = await this.refresh();
+						if (refreshResult === 'OK') {
+							return this.checkAuth(false, true);
+						}
+						if (refreshResult === 'UNAVAILABLE') {
+							return Boolean(this.user);
+						}
+					}
 					this.clearAuth();
 					return false;
 				}
 
-				const rawUser = body.result ?? body;
-				if (!rawUser || (!rawUser.userId && !rawUser.id)) {
-					this.clearAuth();
-					return false;
+				// 503: 서버 일시 장애 시 쿠키 유지 (명세서 §0-6)
+				if (res.status === 503 && this.user && this.isVerified) {
+					return true;
 				}
 
-				this.applyAuthMe(rawUser);
-				return true;
-			}
-
-			// 401: AT 만료 가능성 -> 기존 로그인 흔적이나 XSRF 쿠키가 있으면 G5 refresh 1회 시도
-			if (res.status === 401) {
-				const hasSessionHint = Boolean(this.user || this.getXsrfToken());
-				if (allowRefresh && hasSessionHint) {
-					const refreshResult = await this.refresh();
-					if (refreshResult === 'OK') {
-						return this.checkAuth(false);
-					}
-					if (refreshResult === 'UNAVAILABLE') {
-						return Boolean(this.user);
-					}
-				}
+				this.clearAuth();
+				return false;
+			} catch (err) {
+				console.warn('checkAuth failed or server unreachable:', err);
 				this.clearAuth();
 				return false;
 			}
+		};
 
-			// 503: 서버 일시 장애 시 쿠키 유지 (명세서 §0-6)
-			if (res.status === 503 && this.user && this.isVerified) {
-				return true;
+		const promise = run().finally(() => {
+			if (this.checkAuthPromise === promise) {
+				this.checkAuthPromise = null;
 			}
-
-			this.clearAuth();
-			return false;
-		} catch (err) {
-			console.warn('checkAuth failed or server unreachable:', err);
-			this.clearAuth();
-			return false;
-		}
+		});
+		this.checkAuthPromise = promise;
+		return promise;
 	}
 
 	/**
@@ -401,7 +442,7 @@ class AuthStore {
 				nickname: result.nickname ?? null
 			});
 		}
-		await this.checkAuth(false);
+		await this.checkAuth(false, true);
 		return result;
 	}
 
@@ -518,7 +559,7 @@ export async function api<T = unknown>(
 		typeof body.code === 'string' &&
 		body.code.startsWith('CSRF_')
 	) {
-		const authed = await auth.checkAuth(false);
+		const authed = await auth.checkAuth(false, true);
 		if (authed || auth.getXsrfToken()) {
 			return api<T>(path, init, true);
 		}

@@ -1,10 +1,12 @@
-import { api } from '#lib/auth/auth.svelte';
+import { SvelteMap } from 'svelte/reactivity';
+import { api, auth } from '#lib/auth/auth.svelte';
 import {
 	mapPhysicalItem,
 	resolveAlbumMediaKind,
 	type CatalogAlbum,
 	type PhysicalItemDto
 } from '#lib/common/catalog/albums';
+import { fetchDetailWithPrefetch } from '../../_shared/logic/detailPrefetch';
 
 export interface AlbumMediaItem {
 	id: number;
@@ -31,10 +33,15 @@ interface AlbumDetailResponseDto {
 	physicalAlbums?: PhysicalItemDto[] | null;
 }
 
+interface CollectionListPageDto {
+	items?: Array<{ id?: number; optionId?: number }> | null;
+}
+
 const COVER_FETCH_CONCURRENCY = 2;
 const COVER_FETCH_PACING_MS = 120;
 const RATE_LIMIT_COOLDOWN_MS = 5000;
 const MAX_FAN_MEDIA_ITEMS = 4;
+const COLLECTIONS_CACHE_TTL_MS = 60_000;
 
 function buildAlbumMetaEntry(dto: {
 	title?: string | null;
@@ -64,15 +71,22 @@ function buildAlbumMetaEntry(dto: {
 /**
  * 앨범 목록 <-> 상세 간 앨범 데이터 캐시 및
  * albumId별 실제 앨범 메타(제목·커버) + 소속 피지컬 상품(LP/CD/카세트) 조회 캐시 스토어.
+ * - SvelteMap으로 albumId 단위 세밀 반응성을 유지하고, 커버 워커 응답을 detailPrefetch와 공유합니다.
  */
 class AlbumDetailStateStore {
 	private cache = new Map<number, CatalogAlbum>();
-	private albumMetaCache = $state<Record<number, AlbumMetaCacheEntry>>({});
+	private albumMetaCache = new SvelteMap<number, AlbumMetaCacheEntry>();
 	private inFlightAlbumIds = new Set<number>();
 	private pendingQueue: number[] = [];
 	private activeWorkers = 0;
 	private rateLimitedUntil = 0;
 	private visitedAlbumDetail = false;
+
+	private collectionsCacheKey = '';
+	private collectionsCacheAt = 0;
+	private collectionsMap: Record<number, number> = {};
+	private collectionsInFlight: { key: string; promise: Promise<Record<number, number>> } | null =
+		null;
 
 	/**
 	 * 페이지 새로고침 전 세션 동안 앨범 상세 페이지 최초 진입 여부 1회 소비.
@@ -93,18 +107,13 @@ class AlbumDetailStateStore {
 			typeof albId === 'number' &&
 			Number.isFinite(albId) &&
 			album.albumMeta &&
-			!Object.prototype.hasOwnProperty.call(this.albumMetaCache, albId)
+			!this.albumMetaCache.has(albId)
 		) {
-			this.albumMetaCache = {
-				...this.albumMetaCache,
-				[albId]: buildAlbumMetaEntry(album.albumMeta)
-			};
+			this.albumMetaCache.set(albId, buildAlbumMetaEntry(album.albumMeta));
 		}
 	}
 
-	cacheAlbums(albums: CatalogAlbum[]): void {
-		const metaBatch: Record<number, AlbumMetaCacheEntry> = {};
-		let hasNewMeta = false;
+	cacheAlbums(albums: readonly CatalogAlbum[]): void {
 		for (const album of albums) {
 			const prev = this.cache.get(album.id);
 			this.cache.set(album.id, { ...prev, ...album });
@@ -113,15 +122,10 @@ class AlbumDetailStateStore {
 				typeof albId === 'number' &&
 				Number.isFinite(albId) &&
 				album.albumMeta &&
-				!Object.prototype.hasOwnProperty.call(this.albumMetaCache, albId) &&
-				!Object.prototype.hasOwnProperty.call(metaBatch, albId)
+				!this.albumMetaCache.has(albId)
 			) {
-				metaBatch[albId] = buildAlbumMetaEntry(album.albumMeta);
-				hasNewMeta = true;
+				this.albumMetaCache.set(albId, buildAlbumMetaEntry(album.albumMeta));
 			}
-		}
-		if (hasNewMeta) {
-			this.albumMetaCache = { ...this.albumMetaCache, ...metaBatch };
 		}
 	}
 
@@ -132,7 +136,7 @@ class AlbumDetailStateStore {
 	/** GET /api/catalog/albums/{albumId}에서 조회해 둔 앨범 메타(커버·제목·피지컬 목록) 반환 */
 	getAlbumMeta(albumId?: number | null): AlbumMetaCacheEntry | null {
 		if (typeof albumId !== 'number' || !Number.isFinite(albumId)) return null;
-		return this.albumMetaCache[albumId] ?? null;
+		return this.albumMetaCache.get(albumId) ?? null;
 	}
 
 	/**
@@ -146,7 +150,7 @@ class AlbumDetailStateStore {
 		let added = false;
 		for (const rawId of albumIds) {
 			if (typeof rawId !== 'number' || !Number.isFinite(rawId)) continue;
-			if (Object.prototype.hasOwnProperty.call(this.albumMetaCache, rawId)) continue;
+			if (this.albumMetaCache.has(rawId)) continue;
 			if (this.inFlightAlbumIds.has(rawId)) continue;
 			if (this.pendingQueue.includes(rawId)) continue;
 			this.pendingQueue.push(rawId);
@@ -170,20 +174,16 @@ class AlbumDetailStateStore {
 				}
 				const albumId = this.pendingQueue.shift();
 				if (albumId === undefined) break;
-				if (
-					Object.prototype.hasOwnProperty.call(this.albumMetaCache, albumId) ||
-					this.inFlightAlbumIds.has(albumId)
-				) {
+				if (this.albumMetaCache.has(albumId) || this.inFlightAlbumIds.has(albumId)) {
 					continue;
 				}
 
 				this.inFlightAlbumIds.add(albumId);
 				try {
-					const dto = await api<AlbumDetailResponseDto>(`/api/catalog/albums/${albumId}`);
-					this.albumMetaCache = {
-						...this.albumMetaCache,
-						[albumId]: buildAlbumMetaEntry(dto ?? {})
-					};
+					const dto = await fetchDetailWithPrefetch<AlbumDetailResponseDto>(
+						`/api/catalog/albums/${albumId}`
+					);
+					this.albumMetaCache.set(albumId, buildAlbumMetaEntry(dto ?? {}));
 				} catch (err) {
 					const status = (err as { status?: number } | null)?.status;
 					if (status === 429) {
@@ -192,10 +192,12 @@ class AlbumDetailStateStore {
 						this.pendingQueue.length = 0;
 						break;
 					}
-					this.albumMetaCache = {
-						...this.albumMetaCache,
-						[albumId]: { title: null, type: null, coverUrl: null, mediaItems: [] }
-					};
+					this.albumMetaCache.set(albumId, {
+						title: null,
+						type: null,
+						coverUrl: null,
+						mediaItems: []
+					});
 				} finally {
 					this.inFlightAlbumIds.delete(albumId);
 				}
@@ -214,6 +216,62 @@ class AlbumDetailStateStore {
 
 	notifyCollectionChanged(): void {
 		this.collectionRevision += 1;
+	}
+
+	/** 현재 사용자의 보유 음반(optionId -> collectionId) 캐시 조회 */
+	async loadCollectionsByOption(forceFresh = false): Promise<Record<number, number>> {
+		if (!auth.isLoggedIn) return {};
+		const key = `${auth.user?.userId ?? 'in'}`;
+		const now = Date.now();
+		if (
+			!forceFresh &&
+			this.collectionsCacheKey === key &&
+			now - this.collectionsCacheAt < COLLECTIONS_CACHE_TTL_MS
+		) {
+			return { ...this.collectionsMap };
+		}
+		if (!forceFresh && this.collectionsInFlight?.key === key) {
+			return this.collectionsInFlight.promise.then((m) => ({ ...m }));
+		}
+
+		const promise = api<CollectionListPageDto>('/api/members/collections?size=50')
+			.then((page) => {
+				const map: Record<number, number> = {};
+				const items = Array.isArray(page?.items) ? page.items : [];
+				for (const item of items) {
+					if (typeof item.optionId === 'number' && typeof item.id === 'number') {
+						map[item.optionId] = item.id;
+					}
+				}
+				this.collectionsCacheKey = key;
+				this.collectionsCacheAt = Date.now();
+				this.collectionsMap = map;
+				return map;
+			})
+			.finally(() => {
+				if (this.collectionsInFlight?.promise === promise) {
+					this.collectionsInFlight = null;
+				}
+			});
+
+		this.collectionsInFlight = { key, promise };
+		return promise.then((m) => ({ ...m }));
+	}
+
+	/** 상세 페이지에서 보유 음반 등록/해제 시 전역 캐시를 즉시 동기화 */
+	setOptionCollection(optionId: number, collectionId: number | null): void {
+		if (!auth.isLoggedIn) return;
+		const key = `${auth.user?.userId ?? 'in'}`;
+		if (this.collectionsCacheKey !== key) {
+			this.collectionsCacheKey = key;
+			this.collectionsMap = {};
+		}
+		if (collectionId === null) {
+			delete this.collectionsMap[optionId];
+		} else {
+			this.collectionsMap[optionId] = collectionId;
+		}
+		this.collectionsCacheAt = Date.now();
 	}
 }
 

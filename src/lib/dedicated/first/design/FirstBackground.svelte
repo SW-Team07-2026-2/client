@@ -49,6 +49,7 @@
 		glitch?: number;
 		intro?: boolean;
 		lightMode?: boolean;
+		paused?: boolean;
 		dpr?: number;
 		className?: string;
 		class?: string;
@@ -829,6 +830,7 @@ void main() {
 		glitch = 0,
 		intro = true,
 		lightMode = false,
+		paused = false,
 		dpr = undefined,
 		className = '',
 		class: cls = '',
@@ -843,6 +845,7 @@ void main() {
 
 	const settings = $derived({
 		color,
+		colorRgb: toRgb(color),
 		lineCount: clamp(lineCount, 2, 80),
 		lineWidth: Math.max(0.2, lineWidth),
 		majorLines,
@@ -870,6 +873,7 @@ void main() {
 		glitch: clamp(glitch, 0, 1),
 		intro,
 		lightMode,
+		paused,
 		dpr
 	});
 
@@ -898,12 +902,12 @@ void main() {
 		const floatTargets = !!gl.getExtension('EXT_color_buffer_float');
 		const terrain = link(gl, terrainVertex(floatTargets), terrainFragment(floatTargets));
 		const fieldProgram = floatTargets ? link(gl, FULLSCREEN, FIELD) : null;
-		const sculptProgram = floatTargets ? link(gl, FULLSCREEN, SCULPT) : null;
+		let sculptProgram: Program | null = null;
 		const downProgram = link(gl, FULLSCREEN, DOWNSAMPLE);
 		const blurProgram = link(gl, FULLSCREEN, BLUR);
 		const compositeProgram = link(gl, FULLSCREEN, COMPOSITE);
-		const markerProgram = link(gl, MARKER_VERTEX, MARKER_FRAGMENT);
-		if (!terrain || !downProgram || !blurProgram || !compositeProgram || !markerProgram) return;
+		let markerProgram: Program | null = null;
+		if (!terrain || !downProgram || !blurProgram || !compositeProgram) return;
 
 		const onContextLost = (event: Event) => event.preventDefault();
 		const onContextRestored = () => {
@@ -963,17 +967,35 @@ void main() {
 
 		const source = createTarget();
 		const levels = Array.from({ length: BLOOM_LEVELS }, () => [createTarget(), createTarget()]);
-		const sculpt = sculptProgram
-			? [0, 1].map(() => {
-					const texture = createTexture(SCULPT_SIZE, SCULPT_SIZE, gl.RG16F, gl.REPEAT);
-					const framebuffer = gl.createFramebuffer();
-					gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-					gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-					gl.clearColor(0, 0, 0, 0);
-					gl.clear(gl.COLOR_BUFFER_BIT);
-					return { texture, framebuffer };
-				})
-			: null;
+		let sculpt: Array<{ texture: WebGLTexture | null; framebuffer: WebGLFramebuffer | null }> | null =
+			null;
+		let sculptAttempted = false;
+		let markerAttempted = false;
+
+		const ensureSculpt = () => {
+			if (!floatTargets || sculptAttempted) return Boolean(sculpt && sculptProgram);
+			sculptAttempted = true;
+			sculptProgram = link(gl, FULLSCREEN, SCULPT);
+			if (!sculptProgram) return false;
+			sculpt = [0, 1].map(() => {
+				const texture = createTexture(SCULPT_SIZE, SCULPT_SIZE, gl.RG16F, gl.REPEAT);
+				const framebuffer = gl.createFramebuffer();
+				gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+				gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+				gl.clearColor(0, 0, 0, 0);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+				return { texture, framebuffer };
+			});
+			return true;
+		};
+
+		const ensureMarkerProgram = () => {
+			if (markerAttempted) return markerProgram;
+			markerAttempted = true;
+			markerProgram = link(gl, MARKER_VERTEX, MARKER_FRAGMENT);
+			return markerProgram;
+		};
+
 		const blank = createTexture(1, 1, gl.RGBA8, gl.REPEAT);
 		const field: {
 			texture: WebGLTexture | null;
@@ -1076,9 +1098,13 @@ void main() {
 		const rayDirection = (cam: Frame, nx: number, ny: number) => {
 			const aspect = view.width / view.height;
 			const t = lens(aspect);
-			const d = [0, 1, 2].map((i) => cam.f[i] + cam.r[i] * nx * t * aspect + cam.u[i] * ny * t);
-			const length = Math.hypot(d[0], d[1], d[2]);
-			return d.map((v) => v / length);
+			const rx = nx * t * aspect;
+			const uy = ny * t;
+			const dx = cam.f[0] + cam.r[0] * rx + cam.u[0] * uy;
+			const dy = cam.f[1] + cam.r[1] * rx + cam.u[1] * uy;
+			const dz = cam.f[2] + cam.r[2] * rx + cam.u[2] * uy;
+			const invLen = 1 / Math.hypot(dx, dy, dz);
+			return [dx * invLen, dy * invLen, dz * invLen];
 		};
 
 		const along = (cam: Frame, d: number[]) => d[0] * cam.f[0] + d[1] * cam.f[1] + d[2] * cam.f[2];
@@ -1220,11 +1246,13 @@ void main() {
 				view.cell = cell;
 			}
 
-			const colorRgb = toRgb(s.color);
+			const colorRgb = s.colorRgb;
 			const height = state.elevation * HEIGHT * state.rise;
 			const layout = grid(box, view.cell);
 			const near = nearRange(cam, s);
 			const dots = s.markers >= 0 ? grid(box, MARKER_SPACING) : null;
+			const activeMarkerProg = dots ? ensureMarkerProgram() : null;
+			const sculptActive = Boolean(sculpt && state.sculptLife > 0);
 			const touch = state.hit && s.mouseInteraction ? state.presence : 0;
 			const heatStrength = touch * (0.35 + 0.5 * s.mouseStrength);
 			const focusScale = s.depthOfField * view.height * 0.016;
@@ -1249,9 +1277,9 @@ void main() {
 				gl.viewport(0, 0, width, height2);
 				gl.useProgram(fieldProgram.program);
 				const f = fieldProgram.uniforms;
-				bind(0, sculpt ? sculpt[sculptIndex].texture : blank);
+				bind(0, sculptActive && sculpt ? sculpt[sculptIndex].texture : blank);
 				gl.uniform1i(f.uSculpt, 0);
-				gl.uniform1f(f.uSculptOn, sculpt ? 1 : 0);
+				gl.uniform1f(f.uSculptOn, sculptActive ? 1 : 0);
 				gl.uniform1f(f.uFrequency, FREQUENCY / state.scale);
 				gl.uniform2f(f.uMorph, state.morph * 0.37, state.morph * 0.23);
 				gl.uniform4fv(f.uPulses, pulseData);
@@ -1315,12 +1343,12 @@ void main() {
 					2 * (Math.ceil(layout.columns / stride) + 1),
 					Math.ceil(layout.rows / stride)
 				);
-				if (dots) {
-					gl.useProgram(markerProgram.program);
-					const m = markerProgram.uniforms;
-					bind(2, sculpt ? sculpt[sculptIndex].texture : blank);
+				if (dots && activeMarkerProg) {
+					gl.useProgram(activeMarkerProg.program);
+					const m = activeMarkerProg.uniforms;
+					bind(2, sculptActive && sculpt ? sculpt[sculptIndex].texture : blank);
 					gl.uniform1i(m.uSculpt, 2);
-					gl.uniform1f(m.uSculptOn, sculpt ? 1 : 0);
+					gl.uniform1f(m.uSculptOn, sculptActive ? 1 : 0);
 					gl.uniform1f(m.uFrequency, FREQUENCY / state.scale);
 					gl.uniform2f(m.uMorph, state.morph * 0.37, state.morph * 0.23);
 					gl.uniform4fv(m.uPulses, pulseData);
@@ -1421,11 +1449,11 @@ void main() {
 		};
 
 		const updateSculpt = (s: typeof settings, dt: number) => {
-			if (!sculpt || !sculptProgram) return false;
 			const brush =
 				s.mouseInteraction && s.hoverEffect === 'lift' && state.presence > 0.001 ? state.hit : null;
 			const burst = state.burst;
 			if (!brush && !burst && state.sculptLife <= 0) return false;
+			if (!ensureSculpt() || !sculpt || !sculptProgram) return false;
 			const from = state.brushFrom || brush;
 			const read = sculpt[sculptIndex];
 			const write = sculpt[1 - sculptIndex];
@@ -1465,23 +1493,35 @@ void main() {
 		};
 
 		let sizedDpr = settingsRef.current.dpr;
+		const bounds = { left: 0, top: 0, width: 1, height: 1 };
+
+		const syncBounds = () => {
+			const rect = container.getBoundingClientRect();
+			bounds.left = rect.left;
+			bounds.top = rect.top;
+			bounds.width = rect.width;
+			bounds.height = rect.height;
+		};
 
 		const resize = () => {
 			const s = settingsRef.current;
 			sizedDpr = s.dpr;
+			syncBounds();
 			view.width = Math.max(1, container.clientWidth);
 			view.height = Math.max(1, container.clientHeight);
 			view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
 			canvas.width = Math.max(1, Math.round(view.width * view.ratio));
 			canvas.height = Math.max(1, Math.round(view.height * view.ratio));
-			render();
-			wake();
+			if (!s.paused) {
+				render();
+				wake();
+			}
 		};
 
 		const frame = (now: number) => {
 			raf = 0;
-			if (!visible || document.hidden) return;
 			const s = settingsRef.current;
+			if (!visible || document.hidden || s.paused) return;
 			if (s.dpr !== sizedDpr) resize();
 			const dt = last ? clamp((now - last) / 1000, 0, 1 / 20) : 1 / 60;
 			last = now;
@@ -1597,17 +1637,16 @@ void main() {
 
 		function wake() {
 			quiet = 0;
-			if (!raf && visible && !document.hidden) {
+			if (!raf && visible && !document.hidden && !settingsRef.current.paused) {
 				last = 0;
 				raf = requestAnimationFrame(frame);
 			}
 		}
 
 		const locate = (event: PointerEvent) => {
-			const rect = container.getBoundingClientRect();
-			const x = event.clientX - rect.left;
-			const y = event.clientY - rect.top;
-			return { x, y, inside: x >= 0 && y >= 0 && x <= rect.width && y <= rect.height };
+			const x = event.clientX - bounds.left;
+			const y = event.clientY - bounds.top;
+			return { x, y, inside: x >= 0 && y >= 0 && x <= bounds.width && y <= bounds.height };
 		};
 
 		const onPointerMove = (event: PointerEvent) => {
@@ -1636,7 +1675,7 @@ void main() {
 			if (!s.mouseInteraction || (s.clickEffect !== 'pulse' && s.clickEffect !== 'peak')) return;
 			const hit = pick(camera(), s, (x / view.width) * 2 - 1, 1 - (y / view.height) * 2);
 			if (!hit) return;
-			if (s.clickEffect === 'peak' && sculpt) {
+			if (s.clickEffect === 'peak' && ensureSculpt()) {
 				state.burst = { x: hit.x, z: hit.z, age: 0 };
 			} else if (s.clickEffect === 'pulse') {
 				if (pulses.length >= MAX_PULSES) pulses.shift();

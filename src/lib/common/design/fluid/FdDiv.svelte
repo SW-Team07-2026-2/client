@@ -2,6 +2,15 @@
 	import { untrack, type Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import { FluidSetting, computeFluidWave, isPointerBlocked } from '#lib/common/type/fluid';
+	import { prefersReducedMotion } from '#lib/common/type/spring';
+	import {
+		isDocumentHidden,
+		isPointerBlockedWithBarrier,
+		observeFluidVisibility,
+		registerFluidPointer,
+		subscribeDocumentVisibility,
+		subscribeDprChange
+	} from './fluidCoordinator';
 
 	interface Props extends HTMLAttributes<HTMLDivElement> {
 		/** 내부에 렌더링할 콘텐츠 */
@@ -83,7 +92,7 @@
 			pressed = false;
 			return;
 		}
-		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		if (prefersReducedMotion()) return;
 		return untrack(() => initEngine());
 	});
 
@@ -147,17 +156,21 @@
 		let dpr = 1;
 		let n = 0;
 
-		let rx: Float32Array;
-		let ry: Float32Array;
-		let nx: Float32Array;
-		let ny: Float32Array;
-		let dx: Float32Array;
-		let dy: Float32Array;
-		let b: Float32Array;
-		let bv: Float32Array;
-		let tg: Float32Array;
-		let xs: Float32Array;
-		let ys: Float32Array;
+		const MAX_N = 360;
+		const rx = new Float32Array(MAX_N);
+		const ry = new Float32Array(MAX_N);
+		const nx = new Float32Array(MAX_N);
+		const ny = new Float32Array(MAX_N);
+		const dx = new Float32Array(MAX_N);
+		const dy = new Float32Array(MAX_N);
+		const b = new Float32Array(MAX_N);
+		const bv = new Float32Array(MAX_N);
+		const tg = new Float32Array(MAX_N);
+		const xs = new Float32Array(MAX_N);
+		const ys = new Float32Array(MAX_N);
+
+		let visibleInViewport = true;
+		let docHidden = isDocumentHidden();
 
 		/* ───────── 포인터 & 스프링 상태 ───────── */
 		let lx = 0;
@@ -200,6 +213,10 @@
 		let prevBase = cBase;
 		let cHover = cfg.hoverColor ?? cBase;
 		let prevHover = cHover;
+		let cBaseTranslucent = hasTranslucentAlpha(cBase);
+		let prevBaseTranslucent = cBaseTranslucent;
+		let cHoverTranslucent = hasTranslucentAlpha(cHover);
+		let prevHoverTranslucent = cHoverTranslucent;
 		let cPress = cfg.pressColor;
 		let cWave = cfg.waveColor ?? cHover;
 		let prevWave = cWave;
@@ -259,6 +276,10 @@
 
 			cBase = nextBase;
 			cHover = nextHover;
+			cBaseTranslucent = hasTranslucentAlpha(cBase);
+			prevBaseTranslucent = hasTranslucentAlpha(prevBase);
+			cHoverTranslucent = hasTranslucentAlpha(cHover);
+			prevHoverTranslucent = hasTranslucentAlpha(prevHover);
 			cPress = nextPress;
 			cWave = nextWave;
 			cHoverWave = nextHoverWave;
@@ -401,31 +422,24 @@
 
 			const r = Math.min(cfg.radius, bw / 2, bh / 2);
 			const approx = 2 * (bw - 2 * r) + 2 * (bh - 2 * r) + 2 * Math.PI * r;
-			const nextN = Math.min(360, Math.max(48, Math.round(approx / 5)));
+			const nextN = Math.min(MAX_N, Math.max(48, Math.round(approx / 5)));
 
 			if (nextN !== n) {
 				const oldN = n;
-				const oldB = b;
-				const oldBv = bv;
-				n = nextN;
-				rx = new Float32Array(n);
-				ry = new Float32Array(n);
-				nx = new Float32Array(n);
-				ny = new Float32Array(n);
-				dx = new Float32Array(n);
-				dy = new Float32Array(n);
-				b = new Float32Array(n);
-				bv = new Float32Array(n);
-				tg = new Float32Array(n);
-				xs = new Float32Array(n);
-				ys = new Float32Array(n);
-				if (oldN > 0 && oldB && oldBv) {
-					for (let i = 0; i < n; i++) {
-						const src = Math.min(oldN - 1, Math.floor((i / n) * oldN));
-						b[i] = oldB[src];
-						bv[i] = oldBv[src];
+				if (oldN > 0) {
+					// 기존 돌출 상태 보간 복사 (임시 배열 할당 없이 in-place 리샘플)
+					const snapB = b.slice(0, oldN);
+					const snapBv = bv.slice(0, oldN);
+					for (let i = 0; i < nextN; i++) {
+						const src = Math.min(oldN - 1, Math.floor((i / nextN) * oldN));
+						b[i] = snapB[src];
+						bv[i] = snapBv[src];
 					}
+				} else {
+					b.fill(0, 0, nextN);
+					bv.fill(0, 0, nextN);
 				}
+				n = nextN;
 			}
 			if (!ready && !cfg.pauseWhenIdle) {
 				ws.x = 1;
@@ -435,7 +449,7 @@
 				curSpin = cfg.spin;
 			}
 			build();
-			if (hasPointer) {
+			if (hasPointer && visibleInViewport && !docHidden) {
 				const topEl = document.elementFromPoint(lastClientX, lastClientY);
 				if (isPointerBlocked(topEl, wrap)) {
 					hasPointer = false;
@@ -448,7 +462,9 @@
 					syncPointerCoords(lastClientX, lastClientY);
 				}
 			}
-			readColors(false);
+			if (!ready) {
+				readColors(false);
+			}
 			draw();
 			ready = true;
 			if (!cfg.pauseWhenIdle || inside || pressed || ampT > 0 || ws.x > 0.001 || hs.x > 0.001) {
@@ -758,10 +774,9 @@
 			// 반투명 본체 색상일 때만 뒤쪽 물결이 내부에 비치지 않도록 클리어
 			// (불투명 본체에 destination-out을 쓰면 안티앨리어싱 픽셀에 1px 검은 틈새/계단현상이 생김)
 			const needsBodyCutout =
-				hasTranslucentAlpha(cBase) ||
-				(hv > 0.003 && hasTranslucentAlpha(cHover)) ||
-				(cv < 0.997 &&
-					(hasTranslucentAlpha(prevBase) || (hv > 0.003 && hasTranslucentAlpha(prevHover))));
+				cBaseTranslucent ||
+				(hv > 0.003 && cHoverTranslucent) ||
+				(cv < 0.997 && (prevBaseTranslucent || (hv > 0.003 && prevHoverTranslucent)));
 			if (wv > 0.01 && L > 0 && needsBodyCutout) {
 				c.save();
 				c.globalCompositeOperation = 'destination-out';
@@ -818,18 +833,36 @@
 		}
 
 		/* ───────── 루프 제어 ───────── */
+		function shouldKeepRunning(): boolean {
+			return (
+				!cfg.pauseWhenIdle ||
+				inside ||
+				pressed ||
+				ampT > 0 ||
+				ws.x > 0.002 ||
+				hs.x > 0.002 ||
+				ps.x > 0.002 ||
+				cs.x < 0.998 ||
+				bs.x > 0.01
+			);
+		}
+
 		function tick(now: number) {
 			raf = 0;
+			if (!visibleInViewport || docHidden) return;
 			const dt = Math.min((now - last) / 1000, 1 / 30) || 1 / 60;
 			last = now;
 			const moving = update(dt);
 			draw();
-			if (moving) raf = requestAnimationFrame(tick);
+			if (moving && visibleInViewport && !docHidden) raf = requestAnimationFrame(tick);
 		}
 
-		function wake(animateColorChange = false) {
+		function wake(animateColorChange = false, shouldReadColors = animateColorChange) {
 			if (!n) return;
-			readColors(animateColorChange);
+			if (shouldReadColors) {
+				readColors(animateColorChange);
+			}
+			if (!visibleInViewport || docHidden) return;
 			if (raf) return;
 			last = performance.now();
 			raf = requestAnimationFrame(tick);
@@ -934,11 +967,11 @@
 			wake();
 		};
 
-		const onMove = (e: PointerEvent) => {
+		const onMove = (e: PointerEvent, barrier: Element | null) => {
 			if (e.pointerType === 'touch') return;
 			if (!cfg.hoverReactive && !cfg.bulgeReactive) return;
 
-			if (isPointerBlocked(e.target, wrap)) {
+			if (isPointerBlockedWithBarrier(e.target, wrap, barrier)) {
 				clearPointer();
 				return;
 			}
@@ -957,16 +990,56 @@
 
 		box.addEventListener('pointerdown', onDown);
 		box.addEventListener('pointercancel', onCancel);
-		window.addEventListener('pointerup', onUp);
-		window.addEventListener('pointermove', onMove, { passive: true });
-		document.documentElement.addEventListener('pointerleave', onDocLeave);
+
+		const stopPointer = registerFluidPointer({
+			wrapEl: () => wrap,
+			isVisible: () => visibleInViewport && !docHidden,
+			wantsMove: () => cfg.hoverReactive || cfg.bulgeReactive,
+			onMove,
+			onUp,
+			onLeave: onDocLeave
+		});
+
+		const stopVisibility = observeFluidVisibility(wrap, (visible) => {
+			visibleInViewport = visible;
+			if (!visible) {
+				if (raf) {
+					cancelAnimationFrame(raf);
+					raf = 0;
+				}
+				return;
+			}
+			if (n === 0) {
+				layout();
+				return;
+			}
+			if (!docHidden && shouldKeepRunning()) {
+				wake();
+			}
+		});
+
+		const stopDocVisibility = subscribeDocumentVisibility((hidden) => {
+			docHidden = hidden;
+			if (hidden) {
+				if (raf) {
+					cancelAnimationFrame(raf);
+					raf = 0;
+				}
+			} else if (visibleInViewport && shouldKeepRunning()) {
+				wake();
+			}
+		});
 
 		readColors(false);
 		relayout = layout;
 		syncSetting = () => {
 			// Svelte가 DOM style 프로퍼티를 갱신한 직후 색상을 읽어 부드럽게 크로스페이드
 			queueMicrotask(() => {
-				wake(true);
+				if (!box) return;
+				readColors(true);
+				if (visibleInViewport && !docHidden) {
+					wake(false, false);
+				}
 			});
 		};
 		layout();
@@ -974,34 +1047,20 @@
 		const ro = new ResizeObserver(layout);
 		ro.observe(box);
 
-		window.addEventListener('resize', layout);
-
-		let removeDprListener: (() => void) | null = null;
-		function watchDpr() {
-			removeDprListener?.();
-			const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dpr)`);
-			const handler = () => {
-				layout();
-				watchDpr();
-			};
-			mq.addEventListener('change', handler);
-			removeDprListener = () => mq.removeEventListener('change', handler);
-		}
-		watchDpr();
+		const removeDprListener = subscribeDprChange(() => layout());
 
 		return () => {
 			clearTimeout(touchResetTimer);
 			cancelAnimationFrame(raf);
 			ro.disconnect();
-			removeDprListener?.();
-			window.removeEventListener('resize', layout);
+			stopPointer();
+			stopVisibility();
+			stopDocVisibility();
+			removeDprListener();
 			relayout = undefined;
 			syncSetting = undefined;
 			box.removeEventListener('pointerdown', onDown);
 			box.removeEventListener('pointercancel', onCancel);
-			window.removeEventListener('pointerup', onUp);
-			window.removeEventListener('pointermove', onMove);
-			document.documentElement.removeEventListener('pointerleave', onDocLeave);
 			ctx.setTransform(1, 0, 0, 1, 0, 0);
 			ctx.clearRect(0, 0, canvas.width, canvas.height);
 			ready = false;

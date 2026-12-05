@@ -569,7 +569,12 @@
 			transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
+	.morph-status-svg:not(.is-loading) .spinner-rotator {
+		animation: none;
+	}
+
 	.morph-status-svg:not(.is-loading) .spinner-arc {
+		animation: none;
 		stroke-dasharray: 0 100;
 		opacity: 0;
 		transform: scale(0.72) rotate(90deg);

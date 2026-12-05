@@ -12,6 +12,8 @@
 		checked?: boolean;
 		/** true 시 클릭 시 내부 checked를 자동 반전하지 않고 onchange 콜백만 호출 (제어형 사용 시) */
 		preventAutoToggle?: boolean;
+		/** true면 활성 상태에서도 유휴 웨이브 루프를 일시 정지 (닫힌 패널/드로어 CPU 절약) */
+		paused?: boolean;
 		/** 체크 상태 변경 콜백 */
 		onchange?: (checked: boolean) => void;
 
@@ -53,6 +55,7 @@
 		disabled = false,
 		checked = $bindable(false),
 		preventAutoToggle = false,
+		paused = false,
 		onchange,
 		onclick,
 		setting,
@@ -166,7 +169,9 @@
 	);
 
 	const currentSetting = $derived(
-		(checked ? activeCfg : baseCfg).with({ inset: sharedInset })
+		(checked ? activeCfg : baseCfg).with(
+			paused ? { inset: sharedInset, pauseWhenIdle: true } : { inset: sharedInset }
+		)
 	);
 
 	let btn: HTMLButtonElement;

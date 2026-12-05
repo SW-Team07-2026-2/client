@@ -1,5 +1,7 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
+import { invalidateCatalogFeedCache } from '#lib/common/catalog/catalogFeed';
 import {
 	mapArtistItem,
 	resolveArtistImageUrl,
@@ -41,8 +43,8 @@ export interface ArtistSelectPayload {
  */
 export class ArtistCategoryController {
 	readonly feed: CatalogFeedController<CatalogArtist, ArtistItemDto>;
-	followedIds = $state<Set<number>>(new Set());
-	pendingFollowIds = $state<Set<number>>(new Set());
+	followedIds = new SvelteSet<number>();
+	pendingFollowIds = new SvelteSet<number>();
 
 	private lastSyncedAuthKey = '';
 
@@ -52,20 +54,19 @@ export class ArtistCategoryController {
 			entityLabel: '아티스트',
 			mapItem: mapArtistItem,
 			consumeInitialSnapshot: (requestKey) => this.consumeSnapshot(requestKey),
+			extractImageUrls: (items) => items.map(resolveArtistImageUrl),
 			onPageLoaded: (res, isFirstPage) => {
-				artistDetailState.cacheArtists(this.feed.items);
+				artistDetailState.cacheArtists(res.items);
 
 				// 팔로우 탭 응답으로 받은 아티스트는 팔로우 상태에 즉시 반영
 				if (catalogFeed.resolvedFeedMode === 'follow' && res.items.length > 0) {
-					const synced = new Set(this.followedIds);
 					for (const item of res.items) {
-						synced.add(item.id);
+						this.followedIds.add(item.id);
 					}
-					this.followedIds = synced;
 				}
 
-				if (isFirstPage && !res.degraded && res.items.length > 0) {
-					prewarmFdImages(res.items.map(resolveArtistImageUrl), 8);
+				if (!res.degraded && res.items.length > 0) {
+					prewarmFdImages(res.items.map(resolveArtistImageUrl), isFirstPage ? 8 : 6);
 				}
 			}
 		});
@@ -133,10 +134,11 @@ export class ArtistCategoryController {
 		this.lastSyncedAuthKey = authKey;
 
 		if (!auth.isLoggedIn) {
-			this.followedIds = new Set();
+			this.followedIds.clear();
+			artistDetailState.clearSyncedFollows();
 			return;
 		}
-		void this.fetchMyFollows();
+		void this.fetchMyFollows(authKey);
 	};
 
 	isFollowing = (artistId: number): boolean => {
@@ -158,9 +160,7 @@ export class ArtistCategoryController {
 			return;
 		}
 
-		const nextPending = new Set(this.pendingFollowIds);
-		nextPending.add(artist.id);
-		this.pendingFollowIds = nextPending;
+		this.pendingFollowIds.add(artist.id);
 		const startedAt = performance.now();
 
 		try {
@@ -182,21 +182,18 @@ export class ArtistCategoryController {
 				);
 			}
 
-			const updated = new Set(this.followedIds);
 			if (nextFollowing) {
-				updated.add(artist.id);
+				this.followedIds.add(artist.id);
 			} else {
-				updated.delete(artist.id);
+				this.followedIds.delete(artist.id);
 			}
-			this.followedIds = updated;
 			artistDetailState.setFollowing(artist.id, nextFollowing);
+			invalidateCatalogFeedCache({ feedMode: 'follow' });
 		} catch (err) {
 			console.error('Follow toggle failed:', err);
 			toast.error('팔로우 상태를 변경하지 못했습니다. 잠시 후 다시 시도해 주세요.');
 		} finally {
-			const donePending = new Set(this.pendingFollowIds);
-			donePending.delete(artist.id);
-			this.pendingFollowIds = donePending;
+			this.pendingFollowIds.delete(artist.id);
 		}
 	};
 
@@ -232,7 +229,7 @@ export class ArtistCategoryController {
 		};
 	}
 
-	private async fetchMyFollows(): Promise<void> {
+	private async fetchMyFollows(authKey: string): Promise<void> {
 		try {
 			const allFollowed = new Set<number>();
 			let cursor: string | null = null;
@@ -254,7 +251,10 @@ export class ArtistCategoryController {
 				guard++;
 			} while (cursor && guard < 5);
 
-			this.followedIds = allFollowed;
+			if (this.lastSyncedAuthKey !== authKey) return;
+			this.followedIds.clear();
+			for (const id of allFollowed) this.followedIds.add(id);
+			artistDetailState.syncAllFollows(authKey, allFollowed);
 		} catch (err) {
 			console.warn('Failed to sync followed artists:', err);
 		}

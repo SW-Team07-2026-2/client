@@ -26,6 +26,7 @@
 		alertHref: string;
 		loggingOut?: boolean;
 		onSelectSection: (id: MyPageSectionId) => void;
+		onPrefetchSection?: (id: MyPageSectionId) => void;
 		onLogout: () => void;
 	}
 
@@ -36,6 +37,7 @@
 		alertHref,
 		loggingOut = false,
 		onSelectSection,
+		onPrefetchSection,
 		onLogout
 	}: Props = $props();
 
@@ -214,8 +216,14 @@
 								class:is-active={isActive}
 								data-ai-target="mypage-menu-{item.id}"
 								aria-current={isActive ? 'page' : undefined}
-								onpointerenter={() => (hoveredId = item.id)}
-								onfocus={() => (hoveredId = item.id)}
+								onpointerenter={() => {
+									hoveredId = item.id;
+									onPrefetchSection?.(item.id);
+								}}
+								onfocus={() => {
+									hoveredId = item.id;
+									onPrefetchSection?.(item.id);
+								}}
 								onblur={() => {
 									if (hoveredId === item.id) hoveredId = null;
 								}}
@@ -366,7 +374,7 @@
 		pointer-events: none;
 		z-index: 0;
 		opacity: 0;
-		will-change: transform, width, height, opacity;
+		will-change: transform, opacity;
 	}
 
 	/* 사이드바 좌측 1px 테두리 선 위를 따라 이동하는 액티브 화이트 바 */
@@ -380,7 +388,7 @@
 		pointer-events: none;
 		z-index: 2;
 		opacity: 0;
-		will-change: transform, height, opacity;
+		will-change: transform, opacity;
 	}
 
 	.docs-group {

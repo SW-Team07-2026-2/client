@@ -4,6 +4,7 @@
 	import PayFlowView, { type PayFlowStep } from './design/PayFlowView.svelte';
 	import { CartPageController } from './logic/cartPage.svelte';
 	import { CheckoutPageController } from './logic/checkoutPage.svelte';
+	import { loadTossPaymentsSdk } from './logic/tossSdk';
 
 	interface Props {
 		step: PayFlowStep;
@@ -61,14 +62,16 @@
 				// 재진입 시 기존 화면을 즉시 보여주면서 백그라운드에서 최신 장바구니 동기화
 				void cartCtrl.load(true);
 			}
+			// 장바구니 진입 시 결제 단계 전환 지연 최소화를 위해 토스 SDK를 유휴 백그라운드 프리로드
+			void loadTossPaymentsSdk().catch(() => {});
 		} else if (nextStep === 'checkout') {
-			void (async () => {
-				await checkoutCtrl.load();
-				if (active && step === 'checkout' && checkoutCtrl.items.length > 0) {
-					await tick();
-					await checkoutCtrl.mountTossWidget(`#${PAYMENT_METHODS_ID}`, `#${AGREEMENT_ID}`);
-				}
-			})();
+			void checkoutCtrl.load(() => {
+				void tick().then(() => {
+					if (active && step === 'checkout' && checkoutCtrl.items.length > 0) {
+						void checkoutCtrl.mountTossWidget(`#${PAYMENT_METHODS_ID}`, `#${AGREEMENT_ID}`);
+					}
+				});
+			});
 		}
 	});
 

@@ -2,6 +2,17 @@ import type { RawSectionShape, SeatFloorDto, SeatNodeDto, SeatSectionDto } from 
 
 export const WORLD_SIZE = 2000;
 
+const KO_NUM_COLLATOR = new Intl.Collator('ko', { numeric: true });
+
+export interface SpatialSeatGrid {
+	minX: number;
+	minY: number;
+	cellSize: number;
+	cols: number;
+	rows: number;
+	cells: Map<number, WorldSeat[]>;
+}
+
 export interface WorldPoint {
 	x: number;
 	y: number;
@@ -20,6 +31,9 @@ export interface WorldSeat {
 	sectionName: string;
 	row: string | number;
 	number: number | string;
+	/** 사전 계산된 화면 표시 라벨 ('열-번') 및 길이 */
+	label: string;
+	labelLen: number;
 	price: number;
 	status: SeatNodeDto['status'];
 	x: number;
@@ -62,6 +76,8 @@ export interface WorldSectionBox {
 	};
 	polygon: WorldPoint[];
 	seats: WorldSeat[];
+	seatById: Map<number, WorldSeat>;
+	spatialGrid: SpatialSeatGrid;
 	rowAnchors: WorldRowAnchor[];
 	totalCount: number;
 	availableCount: number;
@@ -333,13 +349,13 @@ function buildFallbackSeats(floor: SeatFloorDto): RawWorldSeat[] {
 		}
 
 		const sortedRows = Array.from(rowMap.entries()).sort(([a], [b]) =>
-			a.localeCompare(b, 'ko', { numeric: true })
+			KO_NUM_COLLATOR.compare(a, b)
 		);
 
 		for (let rIdx = 0; rIdx < sortedRows.length; rIdx++) {
 			const [, rowSeats] = sortedRows[rIdx];
 			const sorted = [...rowSeats].sort((a, b) =>
-				String(a.number).localeCompare(String(b.number), 'ko', { numeric: true })
+				KO_NUM_COLLATOR.compare(String(a.number), String(b.number))
 			);
 			const rowWidth = (sorted.length - 1) * SEAT_STEP;
 			const startX = -rowWidth * 0.5;
@@ -441,7 +457,7 @@ function resolveSectionOrientation(
 
 		if (list.length < 2) continue;
 		const sorted = [...list].sort((a, b) =>
-			String(a.number).localeCompare(String(b.number), 'ko', { numeric: true })
+			KO_NUM_COLLATOR.compare(String(a.number), String(b.number))
 		);
 		const first = sorted[0];
 		const last = sorted[sorted.length - 1];
@@ -463,7 +479,7 @@ function resolveSectionOrientation(
 	let hasFrontDir = false;
 
 	if (rowCentroids.length >= 2) {
-		rowCentroids.sort((a, b) => a.key.localeCompare(b.key, 'ko', { numeric: true }));
+		rowCentroids.sort((a, b) => KO_NUM_COLLATOR.compare(a.key, b.key));
 		const front = rowCentroids[0];
 		const back = rowCentroids[rowCentroids.length - 1];
 		const dx = front.x - back.x;
@@ -566,6 +582,31 @@ function buildRowAnchors(
 		});
 	}
 	return anchors;
+}
+
+function buildSpatialSeatGrid(
+	seats: readonly WorldSeat[],
+	minX: number,
+	minY: number,
+	maxX: number,
+	maxY: number,
+	cellSize: number
+): SpatialSeatGrid {
+	const safeCell = Math.max(8, cellSize);
+	const cols = Math.max(1, Math.ceil((maxX - minX) / safeCell) + 1);
+	const rows = Math.max(1, Math.ceil((maxY - minY) / safeCell) + 1);
+	const cells = new Map<number, WorldSeat[]>();
+
+	for (const seat of seats) {
+		const c = Math.max(0, Math.min(cols - 1, Math.floor((seat.x - minX) / safeCell)));
+		const r = Math.max(0, Math.min(rows - 1, Math.floor((seat.y - minY) / safeCell)));
+		const key = r * cols + c;
+		const bucket = cells.get(key);
+		if (bucket) bucket.push(seat);
+		else cells.set(key, [seat]);
+	}
+
+	return { minX, minY, cellSize: safeCell, cols, rows, cells };
 }
 
 interface SectionDraft {
@@ -740,6 +781,7 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 		const sinV = Math.sin(viewRotationRad);
 
 		const secSeats: WorldSeat[] = [];
+		const seatById = new Map<number, WorldSeat>();
 		let hasUniformSeatAngle = true;
 
 		for (const s of draft.rawSeats) {
@@ -752,6 +794,7 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 
 			const localX = s.x * cosA + s.y * sinA;
 			const localY = -s.x * sinA + s.y * cosA;
+			const label = `${s.row}-${s.number}`;
 
 			const ws: WorldSeat = {
 				id: s.id,
@@ -760,6 +803,8 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 				sectionName: s.sectionName,
 				row: s.row,
 				number: s.number,
+				label,
+				labelLen: label.length,
 				price: s.price,
 				status: s.status,
 				x: s.x,
@@ -769,6 +814,7 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 				renderAngleRad
 			};
 			secSeats.push(ws);
+			seatById.set(ws.id, ws);
 			allSeats.push(ws);
 		}
 
@@ -821,6 +867,15 @@ export function buildFloorScene(floor: SeatFloorDto | null): WorldFloorScene | n
 			},
 			polygon: draft.polygon,
 			seats: secSeats,
+			seatById,
+			spatialGrid: buildSpatialSeatGrid(
+				secSeats,
+				draft.polyMinX - seatMargin,
+				draft.polyMinY - seatMargin,
+				draft.polyMaxX + seatMargin,
+				draft.polyMaxY + seatMargin,
+				Math.max(seatWidth * 2.5, 16)
+			),
 			rowAnchors: buildRowAnchors(secSeats, viewRotationRad, seatWidth * 1.05),
 			totalCount: secSeats.length,
 			availableCount: draft.availableCount
@@ -962,13 +1017,27 @@ export function hitTestSectionSeat(
 	let best: WorldSeat | null = null;
 	let bestDist2 = hitR2;
 
-	for (const seat of section.seats) {
-		const dx = wx - seat.x;
-		const dy = wy - seat.y;
-		const d2 = dx * dx + dy * dy;
-		if (d2 <= bestDist2) {
-			bestDist2 = d2;
-			best = seat;
+	const grid = section.spatialGrid;
+	const c0 = Math.max(0, Math.floor((wx - hitR - grid.minX) / grid.cellSize));
+	const c1 = Math.min(grid.cols - 1, Math.floor((wx + hitR - grid.minX) / grid.cellSize));
+	const r0 = Math.max(0, Math.floor((wy - hitR - grid.minY) / grid.cellSize));
+	const r1 = Math.min(grid.rows - 1, Math.floor((wy + hitR - grid.minY) / grid.cellSize));
+
+	for (let r = r0; r <= r1; r++) {
+		const rowOffset = r * grid.cols;
+		for (let c = c0; c <= c1; c++) {
+			const bucket = grid.cells.get(rowOffset + c);
+			if (!bucket) continue;
+			for (let i = 0; i < bucket.length; i++) {
+				const seat = bucket[i];
+				const dx = wx - seat.x;
+				const dy = wy - seat.y;
+				const d2 = dx * dx + dy * dy;
+				if (d2 <= bestDist2) {
+					bestDist2 = d2;
+					best = seat;
+				}
+			}
 		}
 	}
 

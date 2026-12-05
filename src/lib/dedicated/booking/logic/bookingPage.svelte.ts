@@ -172,26 +172,26 @@ export class BookingPageController {
 	private isConfirmingLeave = false;
 	private releasedOnLeave = false;
 
-	get selectedSession(): ConcertBookingSession | null {
+	readonly selectedSession = $derived.by<ConcertBookingSession | null>(() => {
 		if (!this.concert) return null;
 		if (this.selectedSessionId !== null) {
 			return this.concert.sessions.find((s) => s.id === this.selectedSessionId) ?? null;
 		}
 		return this.concert.sessions[0] ?? null;
-	}
+	});
 
 	get maxSeats(): number {
 		return this.seatMap?.maxSeatsPerUser ?? this.concert?.maxSeatsPerUser ?? 4;
 	}
 
-	get totalPrice(): number {
+	readonly totalPrice = $derived.by<number>(() => {
 		if (this.pendingBooking) return this.pendingBooking.amount;
 		return this.selectedSeats.reduce((sum, s) => sum + s.price, 0);
-	}
+	});
 
-	get selectedSeatIds(): ReadonlySet<number> {
-		return new Set(this.selectedSeats.map((s) => s.id));
-	}
+	readonly selectedSeatIds = $derived<ReadonlySet<number>>(
+		new Set(this.selectedSeats.map((s) => s.id))
+	);
 
 	private clearPollTimer(): void {
 		if (this.pollTimer !== null) {

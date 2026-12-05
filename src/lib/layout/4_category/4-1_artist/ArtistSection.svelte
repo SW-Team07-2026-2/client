@@ -3,7 +3,11 @@
 	import { isMobile } from '#lib/common/logic';
 	import type { MainSectionDescriptor } from '../../2_main_section/logic/sectionRegistry';
 	import CatalogFeedView from '../_shared/design/CatalogFeedView.svelte';
-	import { prefetchDetailApi, prefetchDetailImage } from '../_shared/logic/detailPrefetch';
+	import {
+		prefetchDetailApi,
+		prefetchDetailImage,
+		scheduleTouchPrefetch
+	} from '../_shared/logic/detailPrefetch';
 	import { ArtistCategoryController } from './logic/artistCategory.svelte';
 	import PcArtistItem from './design/PcArtistItem.svelte';
 	import MbArtistItem from './design/MbArtistItem.svelte';
@@ -43,7 +47,8 @@
 >
 	{#snippet content({ interactive })}
 		<div class="artist-grid" class:is-mobile={mobile} class:is-pc={!mobile}>
-			{#each controller.feed.items as artist (artist.id)}
+			{#each controller.feed.items as artist, idx (artist.id)}
+				{@const eager = idx < (mobile ? 6 : 8)}
 				<div
 					class="feed-card-slot"
 					role="presentation"
@@ -52,14 +57,18 @@
 						prefetchDetailApi(`/api/catalog/artists/${artist.id}`);
 						prefetchDetailImage(resolveArtistImageUrl(artist));
 					}}
-					ontouchstart={() => {
-						prefetchDetailApi(`/api/catalog/artists/${artist.id}`);
-						prefetchDetailImage(resolveArtistImageUrl(artist));
+					onpointerdown={(e) => {
+						if (e.pointerType === 'mouse') return;
+						scheduleTouchPrefetch(e, () => {
+							prefetchDetailApi(`/api/catalog/artists/${artist.id}`);
+							prefetchDetailImage(resolveArtistImageUrl(artist));
+						});
 					}}
 				>
 					{#if mobile}
 						<MbArtistItem
 							{artist}
+							{eager}
 							following={controller.isFollowing(artist.id)}
 							followLoading={controller.isFollowPending(artist.id)}
 							{interactive}
@@ -69,6 +78,7 @@
 					{:else}
 						<PcArtistItem
 							{artist}
+							{eager}
 							following={controller.isFollowing(artist.id)}
 							followLoading={controller.isFollowPending(artist.id)}
 							{interactive}
@@ -117,5 +127,14 @@
 
 	.feed-card-slot {
 		min-width: 0;
+	}
+
+	.artist-grid.is-pc .feed-card-slot {
+		contain: layout style;
+	}
+
+	.artist-grid.is-mobile .feed-card-slot {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 210px;
 	}
 </style>

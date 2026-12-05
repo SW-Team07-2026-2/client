@@ -103,6 +103,7 @@ export class AccountPartController {
 	loadingTermCodes = $state<Partial<Record<TermsCode, boolean>>>({});
 
 	private loaded = false;
+	private syncedCollectionRevision = 0;
 
 	get displayNickname(): string {
 		return this.profile?.nickname?.trim() || auth.user?.nickname?.trim() || '회원';
@@ -119,23 +120,37 @@ export class AccountPartController {
 		return p ? `${p} 계정` : '카카오 계정';
 	}
 
-	get marketingAgreement(): MemberAgreementItem | null {
-		return this.agreements.find((it) => it.code === 'MARKETING') ?? null;
-	}
+	readonly marketingAgreement = $derived<MemberAgreementItem | null>(
+		this.agreements.find((it) => it.code === 'MARKETING') ?? null
+	);
 
-	get policyAgreements(): MemberAgreementItem[] {
-		return this.agreements.filter((it) => it.code !== 'MARKETING');
-	}
+	readonly policyAgreements = $derived<MemberAgreementItem[]>(
+		this.agreements.filter((it) => it.code !== 'MARKETING')
+	);
 
 	get isNicknameDirty(): boolean {
 		return this.nicknameDraft.trim() !== this.displayNickname;
 	}
 
 	/** 최초 1회 또는 강제 새로고침 시 프로필과 약관 동의 이력을 병렬 로드 */
-	load = async (force = false): Promise<void> => {
+	load = async (force = false, collectionRevision?: number): Promise<void> => {
+		if (typeof collectionRevision === 'number') {
+			this.syncedCollectionRevision = collectionRevision;
+		}
 		if (this.loaded && !force) return;
 		this.loaded = true;
 		await Promise.allSettled([this.fetchProfile(), this.fetchAgreements()]);
+	};
+
+	/** 보유 음반 리비전 변경 시 약관 재조회 없이 프로필 카운트만 1회 갱신 */
+	syncCollectionRevision = (collectionRevision: number): void => {
+		if (!this.loaded) {
+			void this.load(false, collectionRevision);
+			return;
+		}
+		if (collectionRevision === this.syncedCollectionRevision) return;
+		this.syncedCollectionRevision = collectionRevision;
+		void this.fetchProfile();
 	};
 
 	fetchProfile = async (): Promise<void> => {

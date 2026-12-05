@@ -18,8 +18,8 @@ export class DetailStageController {
 	readonly mobile: boolean;
 	private prevDetailId: number | null = null;
 	private scrollLocked = false;
-	/** 모바일 상세 프레임 아이템별 독립 스크롤 위치 기억 (display: none 파킹 후 복원용) */
-	private scrollPositions = $state<Record<number, number>>({});
+	/** 모바일 상세 프레임 아이템별 독립 스크롤 위치 기억 (비반응형 Map: 스크롤 중 60Hz 리렌더 방지) */
+	private scrollPositions = new Map<number, number>();
 
 	constructor(category: CatalogCategoryKey, mobile: boolean) {
 		this.category = category;
@@ -28,14 +28,14 @@ export class DetailStageController {
 
 	getScrollTop = (itemId: number | null): number => {
 		if (itemId === null) return 0;
-		return this.scrollPositions[itemId] ?? 0;
+		return this.scrollPositions.get(itemId) ?? 0;
 	};
 
 	saveScrollTop = (itemId: number | null, scrollTop: number): void => {
 		if (itemId === null) return;
 		const normalized = Math.max(0, Math.round(scrollTop));
-		if (this.scrollPositions[itemId] !== normalized) {
-			this.scrollPositions[itemId] = normalized;
+		if (this.scrollPositions.get(itemId) !== normalized) {
+			this.scrollPositions.set(itemId, normalized);
 		}
 	};
 
@@ -77,11 +77,11 @@ export class DetailStageController {
 		if (prev === null && detailId !== null) {
 			detailOverlay.beginExpand(this.category, detailId, { animate });
 		} else if (prev !== null && detailId === null) {
-			delete this.scrollPositions[prev];
+			this.scrollPositions.delete(prev);
 			detailOverlay.beginClose(this.category, prev, { animate });
 		} else if (prev !== null && detailId !== null && prev !== detailId) {
 			// 같은 카테고리 상세 전환(A -> B): 새 아이템 스크롤을 0으로 초기화하고 스냅샷 하강 + 새 상세 상승 동시 전환
-			delete this.scrollPositions[detailId];
+			this.scrollPositions.delete(detailId);
 			detailOverlay.beginExpand(this.category, detailId, { animate });
 			if (!animate && typeof window !== 'undefined' && !this.scrollLocked) {
 				window.scrollTo({ top: 0, left: 0, behavior: 'auto' });

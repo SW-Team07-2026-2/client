@@ -24,34 +24,30 @@ export class CartPageController {
 
 	private loadToken = 0;
 
-	get availableItems(): CartLineItem[] {
-		return this.items.filter((item) => !item.soldOut);
-	}
+	readonly availableItems = $derived<CartLineItem[]>(
+		this.items.filter((item) => !item.soldOut)
+	);
 
-	get selectedItems(): CartLineItem[] {
-		return this.items.filter((item) => !item.soldOut && Boolean(this.selectedMap[item.optionId]));
-	}
+	readonly selectedItems = $derived<CartLineItem[]>(
+		this.items.filter((item) => !item.soldOut && Boolean(this.selectedMap[item.optionId]))
+	);
 
-	get selectedCount(): number {
-		return this.selectedItems.length;
-	}
+	readonly selectedCount = $derived<number>(this.selectedItems.length);
 
-	get selectedQtyTotal(): number {
-		return this.selectedItems.reduce((sum, item) => sum + item.qty, 0);
-	}
+	readonly selectedQtyTotal = $derived<number>(
+		this.selectedItems.reduce((sum, item) => sum + item.qty, 0)
+	);
 
-	get selectedTotalPrice(): number {
-		return this.selectedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-	}
+	readonly selectedTotalPrice = $derived<number>(
+		this.selectedItems.reduce((sum, item) => sum + item.price * item.qty, 0)
+	);
 
-	get isAllSelected(): boolean {
-		const avail = this.availableItems;
-		return avail.length > 0 && avail.every((item) => Boolean(this.selectedMap[item.optionId]));
-	}
+	readonly isAllSelected = $derived<boolean>(
+		this.availableItems.length > 0 &&
+			this.availableItems.every((item) => Boolean(this.selectedMap[item.optionId]))
+	);
 
-	get canCheckout(): boolean {
-		return this.selectedItems.length > 0 && !this.clearing;
-	}
+	readonly canCheckout = $derived<boolean>(this.selectedItems.length > 0 && !this.clearing);
 
 	maxQtyFor = (item: CartLineItem): number => {
 		if (item.soldOut) return 1;

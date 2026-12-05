@@ -163,11 +163,27 @@
 		getPileEl: () => pileEl
 	});
 
+	let lastTextareaHeight = 0;
+	let lastTextareaValLen = 0;
+
 	function autoResizeTextarea() {
 		if (isSingleLine || !inputEl || !(inputEl instanceof HTMLTextAreaElement)) return;
+		const curLen = value.length;
+		// 1줄 입력 상태에서 길이가 늘어나기만 하고 넘치지 않으면 height='auto' 강제 리플로우 생략
+		if (
+			lastTextareaHeight === TEXTAREA_MIN_HEIGHT &&
+			curLen >= lastTextareaValLen &&
+			!value.includes('\n') &&
+			inputEl.scrollHeight <= TEXTAREA_MIN_HEIGHT
+		) {
+			lastTextareaValLen = curLen;
+			return;
+		}
 		inputEl.style.height = 'auto';
 		const nextH = Math.min(TEXTAREA_MAX_HEIGHT, Math.max(TEXTAREA_MIN_HEIGHT, inputEl.scrollHeight));
 		inputEl.style.height = `${nextH}px`;
+		lastTextareaHeight = nextH;
+		lastTextareaValLen = curLen;
 	}
 
 	onMount(() => {

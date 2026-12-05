@@ -2,7 +2,11 @@
 	import { isMobile } from '#lib/common/logic';
 	import type { MainSectionDescriptor } from '../../2_main_section/logic/sectionRegistry';
 	import CatalogFeedView from '../_shared/design/CatalogFeedView.svelte';
-	import { prefetchDetailApi, prefetchDetailImage } from '../_shared/logic/detailPrefetch';
+	import {
+		prefetchDetailApi,
+		prefetchDetailImage,
+		scheduleTouchPrefetch
+	} from '../_shared/logic/detailPrefetch';
 	import { ConcertCategoryController } from './logic/concertCategory.svelte';
 	import MbConcertItem from './design/MbConcertItem.svelte';
 	import MbConcertSkeleton from './design/MbConcertSkeleton.svelte';
@@ -39,7 +43,8 @@
 	>
 		{#snippet content({ interactive })}
 			<div class="concert-grid" class:is-mobile={mobile} class:is-pc={!mobile}>
-				{#each controller.feed.items as concert (concert.id)}
+				{#each controller.feed.items as concert, idx (concert.id)}
+					{@const eager = idx < (mobile ? 6 : 8)}
 					<div
 						class="feed-card-slot"
 						role="presentation"
@@ -48,15 +53,18 @@
 							prefetchDetailApi(`/api/concerts/${concert.id}`);
 							prefetchDetailImage(concert.posterUrl);
 						}}
-						ontouchstart={() => {
-							prefetchDetailApi(`/api/concerts/${concert.id}`);
-							prefetchDetailImage(concert.posterUrl);
+						onpointerdown={(e) => {
+							if (e.pointerType === 'mouse') return;
+							scheduleTouchPrefetch(e, () => {
+								prefetchDetailApi(`/api/concerts/${concert.id}`);
+								prefetchDetailImage(concert.posterUrl);
+							});
 						}}
 					>
 						{#if mobile}
-							<MbConcertItem {concert} {interactive} onSelect={controller.selectConcert} />
+							<MbConcertItem {concert} {eager} {interactive} onSelect={controller.selectConcert} />
 						{:else}
-							<PcConcertItem {concert} {interactive} onSelect={controller.selectConcert} />
+							<PcConcertItem {concert} {eager} {interactive} onSelect={controller.selectConcert} />
 						{/if}
 					</div>
 				{/each}
@@ -104,5 +112,14 @@
 
 	.feed-card-slot {
 		min-width: 0;
+	}
+
+	.concert-grid.is-pc .feed-card-slot {
+		contain: layout style;
+	}
+
+	.concert-grid.is-mobile .feed-card-slot {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 310px;
 	}
 </style>

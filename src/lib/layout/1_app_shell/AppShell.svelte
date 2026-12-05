@@ -113,9 +113,13 @@
 		ctrl.syncAfterNavigate(nav.type === 'popstate');
 	});
 
+	$effect(() => {
+		const isMb = mobile;
+		return untrack(() => ctrl.attachWindowListeners(isMb));
+	});
+
 	onMount(() => {
 		ctrl.clearStaleOverlayHistoryState();
-		return ctrl.attachWindowListeners();
 	});
 
 	function handleMobileBotActorClick(pane: MobileShellPane) {
