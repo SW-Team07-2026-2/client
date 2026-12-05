@@ -18,7 +18,9 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
@@ -32,6 +34,7 @@ public class MainActivity extends BridgeActivity {
 
     private static final int REQUEST_POST_NOTIFICATIONS = 1001;
     private static final String ALERT_WORK_NAME = "indig_alert_periodic_poll";
+    private static final String ALERT_ONETIME_WORK_NAME = "indig_alert_followup_poll";
     private static final String PREFS_NAME = "indig_alert_prefs";
     private static final String KEY_PERMISSION_REQUESTED = "notification_permission_requested";
     private String pendingAlertUrl = null;
@@ -78,7 +81,13 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         CookieManager.getInstance().flush();
-        AlertPollWorker.seedBaselineInBackground(getApplicationContext());
+        AlertPollWorker.snapshotCookiesAndSeedBaseline(getApplicationContext());
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        scheduleFollowupBackgroundPoll();
     }
 
     private void configureWebView() {
@@ -196,8 +205,29 @@ public class MainActivity extends BridgeActivity {
 
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             ALERT_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            ExistingPeriodicWorkPolicy.KEEP,
             request
+        );
+    }
+
+    /**
+     * 앱이 백그라운드로 내려가거나 닫힐 때 15분 뒤 1회성 후속 폴링을 별도 예약하여
+     * PeriodicWorkRequest의 flex 지연 없이 첫 백그라운드 알림이 제때 도달하도록 보강합니다.
+     */
+    private void scheduleFollowupBackgroundPoll() {
+        Constraints constraints = new Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build();
+
+        OneTimeWorkRequest followup = new OneTimeWorkRequest.Builder(AlertPollWorker.class)
+            .setInitialDelay(15, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .build();
+
+        WorkManager.getInstance(getApplicationContext()).enqueueUniqueWork(
+            ALERT_ONETIME_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            followup
         );
     }
 
