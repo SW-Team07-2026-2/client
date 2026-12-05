@@ -44,12 +44,19 @@ function resolveCatalogCategoryFromPath(
 
 class CatalogFeedStore {
 	feedMode = $state<string>('recommend');
+	lastStandardFeedMode = $state<'recommend' | 'popular'>('recommend');
 	searchQuery = $state('');
 	debouncedQuery = $state('');
 	filterState = $state<ContentFilterState>(createDefaultFilterState());
 	activeCategory = $state<CatalogCategoryKey | null>(null);
 	headerCategory = $state<CatalogCategoryKey | null>(null);
 	refreshTick = $state(0);
+	private categoryQueries = $state<Record<CatalogCategoryKey, string>>({
+		artist: '',
+		concert: '',
+		album: '',
+		goods: ''
+	});
 	private categoryRoutes = $state<Record<CatalogCategoryKey, string>>({
 		artist: CATEGORY_BASE_ROUTES.artist,
 		concert: CATEGORY_BASE_ROUTES.concert,
@@ -60,6 +67,17 @@ class CatalogFeedStore {
 	private debounceTimer: ReturnType<typeof setTimeout> | undefined;
 	private artistSnapshot: ArtistFeedSnapshot | null = null;
 
+	getCategorySearchQuery(category: CatalogCategoryKey): string {
+		return this.categoryQueries[category] ?? '';
+	}
+
+	syncActiveCategoryQuery(category: CatalogCategoryKey, value: string): void {
+		this.clearPendingDebounce();
+		this.categoryQueries[category] = value;
+		this.searchQuery = value;
+		this.debouncedQuery = value;
+	}
+
 	rememberCategoryRoute(pathname?: string | null): void {
 		const normalized = normalizePathname(pathname);
 		const cat = resolveCatalogCategoryFromPath(normalized);
@@ -69,10 +87,12 @@ class CatalogFeedStore {
 		}
 	}
 
-	buildListHrefWithParams(basePath: string): string {
+	buildListHrefWithParams(basePath: string, category?: CatalogCategoryKey | null): string {
 		const normalizedBase = normalizePathname(basePath);
+		const targetCat = category ?? resolveCatalogCategoryFromPath(normalizedBase) ?? this.activeCategory;
 		const search = new URLSearchParams();
-		const trimmedQ = this.searchQuery.trim();
+		const rawQ = targetCat ? (this.categoryQueries[targetCat] ?? '') : this.searchQuery;
+		const trimmedQ = rawQ.trim();
 		if (trimmedQ) {
 			search.set('q', trimmedQ);
 		}
@@ -81,6 +101,8 @@ class CatalogFeedStore {
 			search.set('mode', mode === 'follow' ? 'follow' : 'all');
 		} else if (mode === 'popular' || mode === 'follow') {
 			search.set('mode', mode);
+		} else if (mode === 'all' && this.lastStandardFeedMode === 'popular') {
+			search.set('mode', 'popular');
 		}
 		const qs = search.toString();
 		return qs ? `${normalizedBase}?${qs}` : normalizedBase;
@@ -91,13 +113,15 @@ class CatalogFeedStore {
 		const targetCat = resolveCatalogCategoryFromPath(normalizedBase);
 		if (!targetCat) return normalizedBase;
 		const currentCat = resolveCatalogCategoryFromPath(currentPathname);
-		// 이미 같은 카테고리(예: 상세 페이지)에 있는 상태에서 해당 탭을 누르면 현재 검색/옵션을 유지한 채 목록으로 복귀
+		// 이미 같은 카테고리(예: 상세 페이지)에 있는 상태에서 해당 탭을 누르면 해당 카테고리의 검색/옵션을 유지한 채 목록으로 복귀
 		if (currentCat === targetCat) {
-			return this.buildListHrefWithParams(normalizedBase);
+			return this.buildListHrefWithParams(normalizedBase, targetCat);
 		}
 		const remembered = this.categoryRoutes[targetCat] || normalizedBase;
-		// 상세 페이지가 아닌 목록 경로로 전환할 때는 현재 검색어(q)·옵션(mode) 파라미터를 유지
-		return remembered === normalizedBase ? this.buildListHrefWithParams(remembered) : remembered;
+		// 상세 페이지가 아닌 목록 경로로 전환할 때는 대상 카테고리에 저장된 검색어(q)·옵션(mode) 파라미터를 적용
+		return remembered === normalizedBase
+			? this.buildListHrefWithParams(remembered, targetCat)
+			: remembered;
 	}
 
 	get resolvedFeedMode(): CatalogFeedMode {
@@ -108,8 +132,13 @@ class CatalogFeedStore {
 		return 'recommend';
 	}
 
-	syncSearchQuery(value: string): void {
+	syncSearchQuery(value: string, category?: CatalogCategoryKey | null): void {
 		clearTimeout(this.debounceTimer);
+		const targetCat = category ?? this.activeCategory;
+		if (targetCat) {
+			this.categoryQueries[targetCat] = value;
+		}
+		this.searchQuery = value;
 		const trimmed = value.trim();
 		if (!trimmed) {
 			if (this.debouncedQuery !== '') {
@@ -119,14 +148,22 @@ class CatalogFeedStore {
 		}
 		if (trimmed === this.debouncedQuery.trim()) return;
 		this.debounceTimer = setTimeout(() => {
-			this.debouncedQuery = value;
+			if (!targetCat || this.activeCategory === targetCat) {
+				this.debouncedQuery = value;
+			}
 		}, SEARCH_DEBOUNCE_MS);
 	}
 
-	commitSearch(value?: string | number): void {
+	commitSearch(value?: string | number, category?: CatalogCategoryKey | null): void {
 		clearTimeout(this.debounceTimer);
+		const targetCat = category ?? this.activeCategory;
 		if (typeof value === 'string') {
 			this.searchQuery = value;
+			if (targetCat) {
+				this.categoryQueries[targetCat] = value;
+			}
+		} else if (targetCat) {
+			this.categoryQueries[targetCat] = this.searchQuery;
 		}
 		this.debouncedQuery = this.searchQuery;
 	}

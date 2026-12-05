@@ -125,7 +125,7 @@
 		});
 	});
 
-	// 목록 페이지 URL 쿼리 파라미터(q, mode) -> 검색어·피드 모드 즉시 동기화
+	// 목록 페이지 URL 쿼리 파라미터(q, mode) -> 현재 카테고리 검색어·피드 모드 즉시 동기화
 	$effect.pre(() => {
 		const isListRoute = isFilterableCategory(activeSectionKey) && !isDetailRoute;
 		if (!isListRoute) {
@@ -135,7 +135,7 @@
 		const currentUrlKey = `${page.url.pathname}${page.url.search}${page.url.hash}`;
 		if (currentUrlKey === lastSyncedListUrl) return;
 		lastSyncedListUrl = currentUrlKey;
-		contentCtrl.applyUrlParams(page.url.searchParams);
+		contentCtrl.applyUrlParams(page.url.searchParams, activeSectionKey);
 	});
 
 	// 목록 페이지 검색어·피드 모드 변경 -> URL 쿼리 파라미터(q, mode) replaceState 동기화
@@ -144,12 +144,12 @@
 		const isListRoute = isFilterableCategory(activeSectionKey) && !isDetailRoute;
 		if (!isListRoute) return;
 
-		void contentCtrl.searchQuery;
+		void contentCtrl.getSearchQuery(activeSectionKey);
 		void contentCtrl.feedMode;
 
 		const currentUrl = untrack(() => page.url);
 		const currentUrlKey = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
-		const nextUrlKey = untrack(() => contentCtrl.buildSyncedListUrl(currentUrl));
+		const nextUrlKey = untrack(() => contentCtrl.buildSyncedListUrl(currentUrl, activeSectionKey));
 		if (nextUrlKey === currentUrlKey) return;
 
 		lastSyncedListUrl = nextUrlKey;
@@ -203,14 +203,14 @@
 				{#if isFilterableCategory(section.key)}
 					{#if !isMobile.current}
 						<PcContentControl
-							searchQuery={contentCtrl.searchQuery}
+							searchQuery={contentCtrl.getSearchQuery(section.key)}
 							searchLabel="{section.label} 검색"
 							searchPlaceholder={section.searchPlaceholder}
 							filterOpen={contentCtrl.isFilterOpen(section.key)}
 							hasActiveFilters={contentCtrl.hasActiveFilters(section.key)}
 							feedMode={contentCtrl.feedMode}
-							onSearchChange={contentCtrl.setSearchQuery}
-							onSearchSubmit={contentCtrl.submitSearch}
+							onSearchChange={(val) => contentCtrl.setSearchQuery(val, section.key)}
+							onSearchSubmit={(val) => contentCtrl.submitSearch(val, section.key)}
 							onFilterToggle={() => contentCtrl.toggleFilter(section.key)}
 							onFilterReset={() => contentCtrl.resetCategoryFilter(section.key)}
 							onFeedChange={(val) => contentCtrl.setFeedMode(val)}
@@ -218,14 +218,14 @@
 						/>
 					{:else}
 						<MbContentHeader
-							searchQuery={contentCtrl.searchQuery}
+							searchQuery={contentCtrl.getSearchQuery(section.key)}
 							searchPlaceholder={section.searchPlaceholder}
 							filterOpen={contentCtrl.isFilterOpen(section.key)}
 							activeFilterCount={contentCtrl.getActiveFilterCount(section.key)}
 							feedMode={contentCtrl.feedMode}
 							hidden={mobileScrollVisibility.hidden}
-							onSearchChange={contentCtrl.setSearchQuery}
-							onSearchSubmit={contentCtrl.submitSearch}
+							onSearchChange={(val) => contentCtrl.setSearchQuery(val, section.key)}
+							onSearchSubmit={(val) => contentCtrl.submitSearch(val, section.key)}
 							onFilterToggle={() => contentCtrl.toggleFilter(section.key)}
 							onFeedChange={(val) => contentCtrl.setFeedMode(val)}
 						/>

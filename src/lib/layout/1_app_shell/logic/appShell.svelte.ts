@@ -177,7 +177,8 @@ export class AppShellController {
 
 	handleMobileActiveReselect = (selectedRoute: string): void => {
 		if (this.pathname !== selectedRoute && typeof window !== 'undefined' && window.scrollY <= 10) {
-			void goto(selectedRoute, { reset: false });
+			const targetHref = catalogFeed.getCategoryNavHref(selectedRoute, this.pathname);
+			void goto(targetHref, { reset: false });
 		} else {
 			smoothScrollToTop();
 		}
