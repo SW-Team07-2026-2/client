@@ -353,8 +353,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
-		content-visibility: auto;
-		contain-intrinsic-size: auto 180px;
 	}
 
 	.album-intro-text {
@@ -371,8 +369,6 @@
 		margin-top: 3.25rem;
 		padding-top: 2rem;
 		border-top: var(--thin-border);
-		content-visibility: auto;
-		contain-intrinsic-size: auto 420px;
 	}
 
 	.section-head {

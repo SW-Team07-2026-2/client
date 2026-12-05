@@ -251,6 +251,7 @@
 		align-items: stretch;
 		gap: var(--rail-gap, 1rem);
 		min-width: max-content;
+		will-change: transform;
 	}
 
 	.h-rail-item {
@@ -259,6 +260,7 @@
 		display: flex;
 		flex-direction: column;
 		transform-origin: center center;
+		will-change: transform, opacity;
 	}
 
 	/* PC용 좌우 네비게이션 버튼 (터치 전용 기기에서는 숨김 · border 없음 · 부드러운 페이드/스케일) */

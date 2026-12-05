@@ -15,6 +15,7 @@
 	} from '#lib/common/design/SpringDropdown.svelte';
 	import type { CatalogConcert } from '#lib/common/catalog/concerts';
 	import CategoryItemRail from '../../_shared/design/CategoryItemRail.svelte';
+	import DetailImageGallery from '../../_shared/design/DetailImageGallery.svelte';
 	import ProductDetailLayout, {
 		type DetailMetaItem
 	} from '../../_shared/design/ProductDetailLayout.svelte';
@@ -431,20 +432,7 @@
 		{/if}
 
 		{#if imageUrls.length > 0}
-			<section class="detail-section" aria-label="공연 상세 이미지">
-				<h2 class="section-title">상세 이미지</h2>
-				<div class="gallery-grid">
-					{#each imageUrls as url, idx (url + idx)}
-						<img
-							class="gallery-img"
-							src={url}
-							alt={`${title} 상세 이미지 ${idx + 1}`}
-							loading="lazy"
-							decoding="async"
-						/>
-					{/each}
-				</div>
-			</section>
+			<DetailImageGallery {imageUrls} itemName={title} ariaLabel="공연 상세 이미지" />
 		{/if}
 
 		{#if requirements || terms}
@@ -643,8 +631,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
-		content-visibility: auto;
-		contain-intrinsic-size: auto 320px;
 	}
 
 	.section-title {
@@ -660,19 +646,5 @@
 		font-size: 0.94rem;
 		line-height: 1.72;
 		word-break: keep-all;
-	}
-
-	.gallery-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-		gap: 0.9rem;
-	}
-
-	.gallery-img {
-		width: 100%;
-		border-radius: 16px;
-		object-fit: cover;
-		display: block;
-		background: var(--surface);
 	}
 </style>

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
 	import {
 		resolveConcertPosterUrl,
 		type CatalogConcert
@@ -37,8 +36,6 @@
 	let imgEl = $state<HTMLImageElement | null>(null);
 	let hovered = $state(false);
 	let focused = $state(false);
-	let waveMounted = $state(false);
-	let waveUnmountTimer: ReturnType<typeof setTimeout> | undefined;
 	let waveColor = $state('var(--white)');
 
 	const posterUrl = $derived(resolveConcertPosterUrl(concert));
@@ -95,33 +92,6 @@
 			hovered = false;
 			focused = false;
 		}
-	});
-
-	function handleWaveIdle() {
-		if (!isActive) {
-			clearTimeout(waveUnmountTimer);
-			waveUnmountTimer = undefined;
-			waveMounted = false;
-		}
-	}
-
-	// 좌우 유체 물결 캔버스는 hover/focus 시에만 지연 마운트하고 감쇠 완료(onIdle) 후 언마운트
-	$effect(() => {
-		if (isActive) {
-			clearTimeout(waveUnmountTimer);
-			waveUnmountTimer = undefined;
-			waveMounted = true;
-		} else if (waveMounted) {
-			clearTimeout(waveUnmountTimer);
-			waveUnmountTimer = setTimeout(() => {
-				waveUnmountTimer = undefined;
-				if (!isActive) waveMounted = false;
-			}, 900);
-		}
-	});
-
-	onDestroy(() => {
-		clearTimeout(waveUnmountTimer);
 	});
 
 	function handleImgLoad() {
@@ -195,30 +165,25 @@
 		onclick={handleSelect}
 	>
 		<div class="poster-stage">
-			<!-- 포스터 좌/우 뒤쪽 안으로 3px 들어간 추출색 유체 물결 (활성 시에만 지연 마운트) -->
-			{#if waveMounted}
-				<div class="poster-side-wave is-left" aria-hidden="true">
-					<FdLine
-						active={isActive}
-						animateOnMount={true}
-						onIdle={handleWaveIdle}
-						direction="left"
-						thickness={0}
-						baseHeight={8}
-						setting={sideWaveSetting}
-					/>
-				</div>
-				<div class="poster-side-wave is-right" aria-hidden="true">
-					<FdLine
-						active={isActive}
-						animateOnMount={true}
-						direction="right"
-						thickness={0}
-						baseHeight={8}
-						setting={sideWaveSetting}
-					/>
-				</div>
-			{/if}
+			<!-- 포스터 좌/우 뒤쪽 안으로 3px 들어간 추출색 유체 물결 (상시 마운트 · 유휴 시 rAF 0, hover 시 GPU 레이어 재할당/깜빡임 방지) -->
+			<div class="poster-side-wave is-left" aria-hidden="true">
+				<FdLine
+					active={isActive}
+					direction="left"
+					thickness={0}
+					baseHeight={8}
+					setting={sideWaveSetting}
+				/>
+			</div>
+			<div class="poster-side-wave is-right" aria-hidden="true">
+				<FdLine
+					active={isActive}
+					direction="right"
+					thickness={0}
+					baseHeight={8}
+					setting={sideWaveSetting}
+				/>
+			</div>
 
 			<div class="poster-frame">
 				{#if posterUrl && !imgError}

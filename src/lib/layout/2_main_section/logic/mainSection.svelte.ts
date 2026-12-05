@@ -493,6 +493,7 @@ export class MainSectionController {
 		if (fromKey && toKey === fromKey && fromDetailId === null && toDetailId !== null) {
 			this.scrollMemory.saveListScrollY(fromKey, this.preNavScrollY);
 			this.scrollMemory.saveDetailScrollY(toPath, 0);
+			this.stageMinHeight = '';
 			this.pendingTargetScrollY = null;
 			return;
 		}
@@ -500,9 +501,21 @@ export class MainSectionController {
 		// 2) 같은 카테고리 내 상세 -> 목록 복귀 (보존된 목록 스크롤이 현재 window.scrollY와 다르면 복원)
 		if (fromKey && toKey === fromKey && fromDetailId !== null && toDetailId === null) {
 			this.scrollMemory.saveDetailScrollY(fromPath, 0);
+			this.stageMinHeight = '';
 			const savedListY = this.scrollMemory.getListScrollY(fromKey);
 			this.pendingTargetScrollY =
 				Math.abs(this.preNavScrollY - savedListY) > 1 ? savedListY : null;
+			return;
+		}
+
+		// 2-1) 같은 카테고리 내 상세 A -> 상세 B 전환 (세로 전환은 DetailFrame이 전담, 이전 상세 높이 기반 stageMinHeight 미적용)
+		if (fromKey && toKey === fromKey && fromDetailId !== null && toDetailId !== null) {
+			if (!isMobile.current) {
+				this.scrollMemory.saveDetailScrollY(fromPath, this.preNavScrollY);
+			}
+			this.scrollMemory.saveDetailScrollY(toPath, 0);
+			this.stageMinHeight = '';
+			this.pendingTargetScrollY = null;
 			return;
 		}
 
