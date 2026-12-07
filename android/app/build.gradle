@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "kr.co.indig.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 17
-        versionName "1.7"
+        versionCode 18
+        versionName "1.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,10 +22,31 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // Android App Links(autoVerify)를 위해 고정 서명 키스토어 환경변수가 제공되면 자동 적용
+        indigFixed {
+            def ksPath = System.getenv("INDIG_KEYSTORE_FILE")
+            if (ksPath != null && !ksPath.isEmpty()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("INDIG_KEYSTORE_PASSWORD") ?: ""
+                keyAlias System.getenv("INDIG_KEY_ALIAS") ?: ""
+                keyPassword System.getenv("INDIG_KEY_PASSWORD") ?: (System.getenv("INDIG_KEYSTORE_PASSWORD") ?: "")
+            }
+        }
+    }
     buildTypes {
+        def hasFixedKeystore = System.getenv("INDIG_KEYSTORE_FILE") != null && !System.getenv("INDIG_KEYSTORE_FILE").isEmpty()
+        debug {
+            if (hasFixedKeystore) {
+                signingConfig signingConfigs.indigFixed
+            }
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasFixedKeystore) {
+                signingConfig signingConfigs.indigFixed
+            }
         }
     }
 }

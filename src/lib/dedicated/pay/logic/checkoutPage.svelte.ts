@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
-import { goBackOrFallback, toast } from '#lib/common/logic';
+import { goBackOrFallback, isNativeApp, toast } from '#lib/common/logic';
 import { trackGa } from '#lib/common/logic/analytics';
 import { CART_API, CATALOG_API, MEMBER_API } from '#lib/config/endpoints';
 import {
@@ -19,6 +19,7 @@ import { closeDaumPostcode, openDaumPostcode, preloadDaumPostcodeSdk } from './d
 import {
 	cleanupTossPaymentOverlays,
 	loadTossPaymentsSdk,
+	NATIVE_APP_SCHEME,
 	type TossPaymentWidgets
 } from './tossSdk';
 import type {
@@ -385,7 +386,8 @@ export class CheckoutPageController {
 				successUrl: `${origin}${PAYMENT_SUCCESS_ROUTE_PATH}${catalogOrderQs}`,
 				failUrl: `${origin}${PAYMENT_FAIL_ROUTE_PATH}${catalogOrderQs}`,
 				customerName: normalizedShipping.recipientName,
-				customerMobilePhone: normalizedShipping.phone.replace(/\D/g, '')
+				customerMobilePhone: normalizedShipping.phone.replace(/\D/g, ''),
+				...(isNativeApp.current ? { appScheme: NATIVE_APP_SCHEME } : {})
 			});
 		} catch (err) {
 			const code = (err as { code?: string })?.code;

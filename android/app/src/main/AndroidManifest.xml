@@ -14,10 +14,27 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
-            android:exported="true">
+            android:screenOrientation="portrait"
+            android:exported="true"
+            tools:ignore="LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 토스페이먼츠/간편결제/카드사 앱 결제 완료 후 인앱 복귀 딥링크 스킴 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="indig" />
+            </intent-filter>
+            <!-- Android App Links: 모바일에서 https://indig.co.kr 링크 탭 시 브라우저 대신 INDIG 앱으로 직접 실행 -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="indig.co.kr" />
+                <data android:scheme="https" android:host="www.indig.co.kr" />
             </intent-filter>
         </activity>
 
@@ -57,15 +74,80 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="market" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="ispmobile" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="payco" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="naversearchapp" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="shinhan-sr-ansimclick" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="kb-acp" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mpocket.online.ansimclick" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="hdcardappcardansimclick" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="lottesmartpay" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="cloudpay" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="nhallonepayansimclick" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="wooripay" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tauthlink" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="ktauthexternalcall" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="upluscorp" />
+        </intent>
         <package android:name="com.kakao.talk" />
         <package android:name="viva.republica.toss" />
         <package android:name="com.kakaopay.app" />
+        <package android:name="com.nhn.android.search" />
+        <package android:name="com.nhnent.payapp" />
+        <package android:name="com.samsung.android.spay" />
+        <package android:name="com.ssg.serviceapp.android.egiftcertificate" />
         <package android:name="kvp.jjy.MispAndroid320" />
         <package android:name="com.kbcard.cxh.appcard" />
+        <package android:name="com.kbstar.kbbank" />
         <package android:name="com.shcard.smartpay" />
+        <package android:name="com.shinhan.smartshinhan" />
+        <package android:name="com.shinhan.sbanking" />
         <package android:name="com.hyundaicard.appcard" />
+        <package android:name="com.hyundai.card" />
         <package android:name="kr.co.samsungcard.mpocket" />
         <package android:name="com.lcacApp" />
+        <package android:name="com.lotte.lottesmartpay" />
         <package android:name="nh.smart.nhallonepay" />
         <package android:name="com.wooricard.smartapp" />
         <package android:name="com.hanaskcard.paycla" />

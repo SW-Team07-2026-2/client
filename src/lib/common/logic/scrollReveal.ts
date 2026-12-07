@@ -25,6 +25,16 @@ interface PooledObserver {
 const rootIds = new WeakMap<Element, number>();
 let nextRootId = 1;
 const observerPool = new Map<string, PooledObserver>();
+let sectionTransitioning = false;
+
+/**
+ * 카테고리 좌우 슬라이드/스와이프 전환 중 여부를 scrollReveal에 알립니다.
+ * 전환 중에는 가로로 화면 밖에 있는 카드를 아래(below)로 숨기지 않아
+ * 카테고리 변경 시 아래에서 올라오는 불필요한 리빌 효과를 방지합니다.
+ */
+export function setScrollRevealSectionTransitioning(active: boolean): void {
+	sectionTransitioning = active;
+}
 
 function getPoolKey(root: Element | null, topMargin: number, bottomMargin: number, threshold: number): string {
 	let rootKey = 'viewport';
@@ -156,7 +166,28 @@ export function scrollReveal(node: HTMLElement, initialOptions: ScrollRevealOpti
 			const rect = entry.boundingClientRect;
 			// display: none(파킹된 Keep-Alive 탭 등) 상태에서는 불필요한 above/below 전이를 건너뜀
 			if (rect.width === 0 && rect.height === 0) return;
-			const rootTop = entry.rootBounds?.top ?? topMargin;
+
+			const bounds = entry.rootBounds;
+			const rootTop = bounds?.top ?? topMargin;
+			const rootBottom = bounds?.bottom ?? window.innerHeight - bottomMargin;
+			const rootLeft = bounds?.left ?? 0;
+			const rootRight = bounds?.right ?? window.innerWidth;
+
+			// 좌우 카테고리 전환/스와이프 프리뷰로 가로 축만 뷰포트 밖에 있는 경우:
+			// 세로 축으로는 화면 안에 있다면 visible을 유지하고, 전환 중 불필요한 below/above 전이 차단
+			const isHorizontallyOutside = rect.right <= rootLeft || rect.left >= rootRight;
+			if (isHorizontallyOutside) {
+				if (rect.bottom > rootTop && rect.top < rootBottom) {
+					setState('visible');
+				}
+				return;
+			}
+
+			if (sectionTransitioning) {
+				setState(rect.top < rootTop ? 'above' : 'below');
+				return;
+			}
+
 			setState(rect.top < rootTop ? 'above' : 'below');
 		});
 		pool.io.observe(node);

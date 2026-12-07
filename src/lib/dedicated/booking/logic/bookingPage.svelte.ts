@@ -1,7 +1,7 @@
 import { goto } from '$app/navigation';
 import { api, auth } from '#lib/auth/auth.svelte';
 import { alertDialog } from '#lib/common/logic/alertDialog.svelte';
-import { goBackOrFallback } from '#lib/common/logic';
+import { goBackOrFallback, isNativeApp } from '#lib/common/logic';
 import { trackGa } from '#lib/common/logic/analytics';
 import { toast } from '#lib/common/logic/toast.svelte';
 import { formatWon } from '#lib/common/utils/format';
@@ -16,6 +16,7 @@ import {
 import {
 	cleanupTossPaymentOverlays,
 	loadTossPaymentsSdk,
+	NATIVE_APP_SCHEME,
 	type TossPaymentWidgets
 } from '#lib/dedicated/pay/logic/tossSdk';
 import {
@@ -965,7 +966,8 @@ export class BookingPageController {
 				orderName,
 				successUrl,
 				failUrl,
-				customerName: auth.user?.nickname || undefined
+				customerName: auth.user?.nickname || undefined,
+				...(isNativeApp.current ? { appScheme: NATIVE_APP_SCHEME } : {})
 			});
 		} catch (err) {
 			const code = (err as { code?: string })?.code;

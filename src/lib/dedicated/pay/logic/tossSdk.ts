@@ -1,4 +1,7 @@
 import { TOSS_PAYMENTS_SDK_URL } from '#lib/config/pay';
+import { NATIVE_APP_SCHEME } from '#lib/config/site';
+
+export { NATIVE_APP_SCHEME };
 
 export interface TossPaymentWidgets {
 	setAmount: (amount: { currency: 'KRW'; value: number }) => Promise<void>;
@@ -17,6 +20,8 @@ export interface TossPaymentWidgets {
 		failUrl: string;
 		customerName?: string;
 		customerMobilePhone?: string;
+		appScheme?: string;
+		windowTarget?: 'iframe' | 'self';
 	}) => Promise<void>;
 }
 

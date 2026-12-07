@@ -2,13 +2,16 @@
 	import '#lib/config/layout.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
+	import { onDestroy } from 'svelte';
 	import { onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import AlertDialogViewport from '#lib/common/design/dialog/AlertDialogViewport.svelte';
+	import OpenInAppBanner from '#lib/common/design/OpenInAppBanner.svelte';
 	import QrDialogViewport from '#lib/common/design/dialog/QrDialogViewport.svelte';
 	import ToastViewport from '#lib/common/design/toast/ToastViewport.svelte';
 	import { isMobile, recordAppNavigation, useAnalytics, useNativeBackButton } from '#lib/common/logic';
-	import { isBookingRoute, isPaymentResultRoute, isTermsRoute } from '#lib/config/routes';
+	import { OpenInAppController } from '#lib/common/logic/openInApp.svelte';
+	import { isBookingRoute, isPayFlowRoute, isPaymentResultRoute, isTermsRoute } from '#lib/config/routes';
 	import { cleanupTossPaymentOverlays } from '#lib/dedicated/pay/logic/tossSdk';
 	import { useAppAlertPoller } from '#lib/dedicated/alert/logic/appAlertPoller.svelte';
 	import {
@@ -115,6 +118,19 @@
 	// 안드로이드 네이티브 앱 뒤로가기 처리 (메인 홈에서 앱 종료, 로그인/리다이렉트 역행 방지)
 	useNativeBackButton();
 
+	// 모바일 웹(비네이티브 Android) 전용 "INDIG 앱으로 열기" 배너 컨트롤러
+	const openInAppCtrl = new OpenInAppController();
+	const showOpenInAppBanner = $derived(openInAppCtrl.shouldShow(page.url.pathname, showSplash));
+	const openInAppHasBottomNav = $derived(
+		page.url.pathname !== '/' &&
+			!page.url.pathname.startsWith('/welcome') &&
+			!isPayFlowRoute(page.url.pathname)
+	);
+
+	onDestroy(() => {
+		openInAppCtrl.destroy();
+	});
+
 	// 로고 모핑이 필요한 진입/인트로 경로(/, /welcome) 간 전환 시에만 View Transition 활성화
 	const LOGO_TRANSITION_PATHS = new Set(['/', '/welcome']);
 
@@ -175,5 +191,12 @@
 <AlertDialogViewport />
 
 <QrDialogViewport />
+
+<OpenInAppBanner
+	visible={showOpenInAppBanner}
+	hasBottomNav={openInAppHasBottomNav}
+	onOpen={openInAppCtrl.openCurrentPage}
+	onDismiss={openInAppCtrl.dismiss}
+/>
 
 <ToastViewport swipeDirection={['down', 'left']} progressBar={true} />

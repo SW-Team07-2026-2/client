@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
-	import { detailOverlay, isMobile } from '#lib/common/logic';
+	import {
+		detailOverlay,
+		isMobile,
+		setScrollRevealSectionTransitioning
+	} from '#lib/common/logic';
 	import { ContentSection } from '../3_content_section';
 	import { syncDetailListFade } from '../3_content_section/logic/detailTransition';
 	import { setMainSectionContext } from './logic/context';
@@ -60,8 +64,43 @@
 	let pinnedControlEl = $state<HTMLDivElement | undefined>(undefined);
 	let pinnedHeaderHeight = 0;
 	let pinnedControlHeight = $state(60);
+	let revealSuppressed = $state(false);
+	let revealSuppressRaf1 = 0;
+	let revealSuppressRaf2 = 0;
 	let headerFadeAnim: Animation | null = null;
 	let controlFadeAnim: Animation | null = null;
+
+	const isSectionTransitioning = $derived(
+		ctrl.isSliding || ctrl.isSwiping || ctrl.exitingSection !== null
+	);
+
+	// 카테고리 좌우 슬라이드/스와이프 전환 직후 2프레임까지 scrollReveal 트랜지션을 억제해
+	// 탭 전환만으로 아래에서 올라오는 리빌 애니메이션이 실행되지 않도록 차단
+	$effect.pre(() => {
+		const transitioning = isSectionTransitioning;
+		setScrollRevealSectionTransitioning(transitioning);
+		if (revealSuppressRaf1) {
+			cancelAnimationFrame(revealSuppressRaf1);
+			revealSuppressRaf1 = 0;
+		}
+		if (revealSuppressRaf2) {
+			cancelAnimationFrame(revealSuppressRaf2);
+			revealSuppressRaf2 = 0;
+		}
+		if (transitioning) {
+			revealSuppressed = true;
+			return;
+		}
+		if (revealSuppressed && typeof window !== 'undefined') {
+			revealSuppressRaf1 = requestAnimationFrame(() => {
+				revealSuppressRaf1 = 0;
+				revealSuppressRaf2 = requestAnimationFrame(() => {
+					revealSuppressRaf2 = 0;
+					revealSuppressed = false;
+				});
+			});
+		}
+	});
 
 	const activeDescriptor = $derived(
 		ctrl.activeSection ? getMainSection(ctrl.activeSection) : null
@@ -214,6 +253,9 @@
 	});
 
 	onDestroy(() => {
+		if (revealSuppressRaf1) cancelAnimationFrame(revealSuppressRaf1);
+		if (revealSuppressRaf2) cancelAnimationFrame(revealSuppressRaf2);
+		setScrollRevealSectionTransitioning(false);
 		headerFadeAnim?.cancel();
 		controlFadeAnim?.cancel();
 		ctrl.cleanup();
@@ -227,7 +269,8 @@
 <!-- 2_main_section: 제자리 고정 영역(pinned) + 좌우 슬라이드 Keep-Alive 스테이지 -->
 <div
 	class="main-section-root"
-	class:is-sliding={ctrl.isSliding || ctrl.isSwiping || ctrl.exitingSection !== null}
+	class:is-sliding={isSectionTransitioning}
+	class:is-reveal-suppressed={revealSuppressed}
 	class:is-vertical-sliding={ctrl.isVerticalSliding}
 >
 	<!-- 1) 좌우 이동 시 제자리에 유지되는 상단 헤더 영역 (PC 다이나믹 타이틀 헤더) -->

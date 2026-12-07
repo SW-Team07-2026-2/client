@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import {
 		CATALOG_TRANSITION_TIMING,
 		type CatalogCategoryKey
@@ -43,6 +43,20 @@
 	}: Props = $props();
 
 	const stage = $derived(feed.stage);
+
+	// Keep-Alive 파킹(display: none -> block) 복귀 시 CSS animation이 재실행되어
+	// 카테고리 전환마다 목록이 아래에서 떠오르는 현상을 막기 위해, 활성 탭에서 실제 데이터가 갱신될 때만 입장 애니메이션 적용
+	let animateEnter = $state(false);
+	let lastAnimatedRevision = untrack(() => feed.contentRevision);
+
+	$effect(() => {
+		const rev = feed.contentRevision;
+		const isActive = active;
+		if (rev !== lastAnimatedRevision) {
+			lastAnimatedRevision = rev;
+			animateEnter = isActive;
+		}
+	});
 </script>
 
 <!-- 4_category 공용 피드 뷰: 기존 아이템 퇴장 -> 스켈레톤 -> 새 아이템 등장 + 오류/빈상태/무한스크롤 통합 -->
@@ -60,7 +74,11 @@
 		{#key feed.contentRevision}
 			<div
 				class="catalog-feed-stage catalog-feed-content"
+				class:is-entering={animateEnter && stage === 'content'}
 				class:is-exiting={stage === 'exiting-content'}
+				onanimationend={(e) => {
+					if (e.target === e.currentTarget && animateEnter) animateEnter = false;
+				}}
 			>
 				{@render content({ interactive: active && stage === 'content' })}
 			</div>
@@ -104,7 +122,7 @@
 		width: 100%;
 	}
 
-	.catalog-feed-content {
+	.catalog-feed-content.is-entering {
 		animation: catalog-feed-enter var(--content-enter-ms, 280ms) cubic-bezier(0.22, 1, 0.36, 1)
 			backwards;
 	}
@@ -167,7 +185,7 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.catalog-feed-content,
+		.catalog-feed-content.is-entering,
 		.catalog-feed-content.is-exiting,
 		.catalog-feed-skeleton,
 		.catalog-feed-skeleton.is-exiting {

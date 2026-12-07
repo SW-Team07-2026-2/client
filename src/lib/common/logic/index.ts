@@ -51,6 +51,7 @@ export {
 } from './detailNavigation';
 export {
 	scrollReveal,
+	setScrollRevealSectionTransitioning,
 	type ScrollRevealOptions,
 	type ScrollRevealState
 } from './scrollReveal';

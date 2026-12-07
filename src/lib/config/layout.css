@@ -97,7 +97,8 @@
 
 html,
 body {
-	overscroll-behavior-y: contain;
+	overscroll-behavior: none;
+	touch-action: pan-x pan-y;
 }
 
 body {
@@ -274,6 +275,14 @@ html.is-pc body {
 .mb-scroll-reveal[data-scroll-reveal='below'] {
 	opacity: 0;
 	transform: translate3d(0, 22px, 0) scale(0.96);
+}
+
+/* 카테고리 좌우 전환/스와이프 직후에는 scrollReveal 트랜지션을 억제해 순수 세로 스크롤 시에만 모션 표시 */
+.main-section-root.is-sliding .scroll-reveal,
+.main-section-root.is-sliding .mb-scroll-reveal,
+.main-section-root.is-reveal-suppressed .scroll-reveal,
+.main-section-root.is-reveal-suppressed .mb-scroll-reveal {
+	transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

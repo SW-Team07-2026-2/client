@@ -15,6 +15,11 @@ const config: CapacitorConfig = {
 			'accounts.kakao.com',
 			'logins.daum.net',
 			'*.tosspayments.com',
+			'*.toss.im',
+			'*.kakaopay.com',
+			'*.kakao.com',
+			'*.naver.com',
+			'*.payco.com',
 			't1.kakaocdn.net',
 			'postcode.map.daum.net'
 		]
