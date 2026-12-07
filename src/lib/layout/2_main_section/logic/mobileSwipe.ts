@@ -5,6 +5,7 @@ import type { SlideDirection } from './keepAliveSlide';
 export interface MobileSwipeCallbacks<T extends string = string> {
 	categories: readonly T[];
 	canStart: () => boolean;
+	onInterruptTransition?: () => void;
 	getActiveCategory: () => T | null;
 	getPaneEl: (cat: T) => HTMLElement | undefined;
 	getControlEl?: () => HTMLElement | undefined;
@@ -51,9 +52,9 @@ export function attachMobileSwipe<T extends string = string>(
 	stageEl: HTMLElement,
 	cb: MobileSwipeCallbacks<T>
 ): () => void {
-	const SWIPE_LOCK_THRESHOLD = 10;
-	const COMMIT_DISTANCE_RATIO = 0.28;
-	const COMMIT_VELOCITY_PX_MS = 0.35;
+	const SWIPE_LOCK_THRESHOLD = 8;
+	const COMMIT_DISTANCE_RATIO = 0.22;
+	const COMMIT_VELOCITY_PX_MS = 0.26;
 	const EDGE_RUBBER_MAX = 42;
 
 	let tracking = false;
@@ -124,9 +125,17 @@ export function attachMobileSwipe<T extends string = string>(
 		}
 	}
 
+	function cancelElementAnimations(el: HTMLElement) {
+		const anims = el.getAnimations();
+		if (anims.length > 0) {
+			for (const a of anims) a.cancel();
+		}
+	}
+
 	function applyDragTransforms() {
 		const activeEl = originCat ? cb.getPaneEl(originCat) : undefined;
 		if (activeEl) {
+			cancelElementAnimations(activeEl);
 			activeEl.style.willChange = 'transform';
 			activeEl.style.transform = `translate3d(${currentDragX.toFixed(1)}px, 0, 0)`;
 		}
@@ -135,12 +144,14 @@ export function attachMobileSwipe<T extends string = string>(
 			const pEl = cb.getPaneEl(targetCat);
 			const pTransform = `translate3d(calc(${previewDir * 100}% + ${currentDragX.toFixed(1)}px), 0, 0)`;
 			if (pEl) {
+				cancelElementAnimations(pEl);
 				pEl.style.willChange = 'transform';
 				pEl.style.transform = pTransform;
 			} else {
 				void tick().then(() => {
 					const mountedEl = cb.getPaneEl(targetCat);
 					if (mountedEl && tracking && previewCat === targetCat) {
+						cancelElementAnimations(mountedEl);
 						mountedEl.style.willChange = 'transform';
 						mountedEl.style.transform = `translate3d(calc(${previewDir * 100}% + ${currentDragX.toFixed(1)}px), 0, 0)`;
 					}
@@ -153,6 +164,7 @@ export function attachMobileSwipe<T extends string = string>(
 		if (controlRole === 'origin') {
 			const ctrlEl = cb.getControlEl?.();
 			if (ctrlEl) {
+				cancelElementAnimations(ctrlEl);
 				ctrlEl.style.willChange = 'transform';
 				ctrlEl.style.transform = `translate3d(${currentDragX.toFixed(1)}px, 0, 0)`;
 			}
@@ -161,12 +173,14 @@ export function attachMobileSwipe<T extends string = string>(
 			const cTransform = `translate3d(calc(${previewDir * 100}% + ${currentDragX.toFixed(1)}px), 0, 0)`;
 			const ctrlEl = cb.getControlEl?.();
 			if (ctrlEl) {
+				cancelElementAnimations(ctrlEl);
 				ctrlEl.style.willChange = 'transform';
 				ctrlEl.style.transform = cTransform;
 			} else {
 				void tick().then(() => {
 					const mountedCtrl = cb.getControlEl?.();
 					if (mountedCtrl && tracking && previewCat === targetCat) {
+						cancelElementAnimations(mountedCtrl);
 						mountedCtrl.style.willChange = 'transform';
 						mountedCtrl.style.transform = `translate3d(calc(${previewDir * 100}% + ${currentDragX.toFixed(1)}px), 0, 0)`;
 					}
@@ -194,6 +208,7 @@ export function attachMobileSwipe<T extends string = string>(
 
 	function onTouchStart(e: TouchEvent) {
 		if (e.touches.length !== 1 || !cb.canStart()) return;
+		cb.onInterruptTransition?.();
 		const activeCat = cb.getActiveCategory();
 		if (!activeCat) return;
 
@@ -305,18 +320,18 @@ export function attachMobileSwipe<T extends string = string>(
 
 		const commitByDistance = Math.abs(dx) >= stageW * COMMIT_DISTANCE_RATIO;
 		const commitByVelocity =
-			Math.abs(dx) >= 24 &&
+			Math.abs(dx) >= 16 &&
 			Math.abs(velocityX) >= COMMIT_VELOCITY_PX_MS &&
 			Math.sign(velocityX) === Math.sign(dx);
 
 		if (!cancelled && pCat && (commitByDistance || commitByVelocity)) {
-			const remainingRatio = Math.max(0.15, Math.min(1, 1 - Math.abs(dx) / stageW));
+			const remainingRatio = Math.max(0.12, Math.min(1, 1 - Math.abs(dx) / stageW));
 			cb.onCommit({
 				targetCat: pCat,
 				targetHref: cb.getPreviewHref(pCat),
 				dir: previewDir,
 				offsetPx: dx,
-				durationMs: Math.round(remainingRatio * 280) + 60,
+				durationMs: Math.round(remainingRatio * 180) + 40,
 				originCat: oCat
 			});
 			return;
@@ -336,7 +351,7 @@ export function attachMobileSwipe<T extends string = string>(
 					{ transform: `translate3d(${dx.toFixed(1)}px, 0, 0)` },
 					{ transform: 'translate3d(0, 0, 0)' }
 				],
-				{ duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
+				{ duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
 			);
 			activeEl.style.transform = '';
 			anims.push(anim);
@@ -349,7 +364,7 @@ export function attachMobileSwipe<T extends string = string>(
 					{ transform: `translate3d(calc(${previewDir * 100}% + ${dx.toFixed(1)}px), 0, 0)` },
 					{ transform: `translate3d(${previewDir * 100}%, 0, 0)` }
 				],
-				{ duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
+				{ duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
 			);
 			pEl.style.transform = '';
 			anims.push(anim);
@@ -363,7 +378,7 @@ export function attachMobileSwipe<T extends string = string>(
 					{ transform: `translate3d(${dx.toFixed(1)}px, 0, 0)` },
 					{ transform: 'translate3d(0, 0, 0)' }
 				],
-				{ duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
+				{ duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
 			);
 			ctrlEl.style.transform = '';
 			anims.push(anim);
@@ -373,7 +388,7 @@ export function attachMobileSwipe<T extends string = string>(
 					{ transform: `translate3d(calc(${previewDir * 100}% + ${dx.toFixed(1)}px), 0, 0)` },
 					{ transform: `translate3d(${previewDir * 100}%, 0, 0)` }
 				],
-				{ duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
+				{ duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
 			);
 			ctrlEl.style.transform = '';
 			anims.push(anim);

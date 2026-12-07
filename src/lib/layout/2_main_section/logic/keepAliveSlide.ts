@@ -85,6 +85,7 @@ function createSlideAnim(
 export function createKeepAliveSlideController() {
 	let activeToken = 0;
 	let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+	let activeFinishNow: (() => void) | null = null;
 
 	function finish(
 		token: number,
@@ -93,22 +94,27 @@ export function createKeepAliveSlideController() {
 		onFinish: () => void
 	) {
 		if (token !== activeToken) return;
+		activeToken += 1;
+		activeFinishNow = null;
 		clearTimeout(fallbackTimer);
 		onStateChange(false);
 		onFinish();
+		const settledToken = activeToken;
 		void tick().then(() => {
-			if (token !== activeToken) return;
+			if (settledToken !== activeToken) return;
 			for (const el of allEls) {
 				if (!el) continue;
-				el.getAnimations().forEach((a) => a.cancel());
-				el.style.transform = '';
-				el.style.willChange = '';
+				if (!el.style.transform) {
+					el.getAnimations().forEach((a) => a.cancel());
+					el.style.willChange = '';
+				}
 			}
 		});
 	}
 
 	function start(params: KeepAliveSlideParams) {
 		clearTimeout(fallbackTimer);
+		activeFinishNow = null;
 		const token = ++activeToken;
 		const {
 			elementsOut,
@@ -121,26 +127,63 @@ export function createKeepAliveSlideController() {
 			onFinish
 		} = params;
 
-		const allEls = [...elementsOut, ...elementsIn].filter((el): el is HTMLElement => Boolean(el));
+		const outEls = elementsOut.filter((el): el is HTMLElement => Boolean(el));
+		const inEls = elementsIn.filter((el): el is HTMLElement => Boolean(el));
+		const allEls = [...outEls, ...inEls];
 		if (prefersReducedMotion() || allEls.length === 0) {
 			finish(token, allEls, onStateChange, onFinish);
 			return;
 		}
 
 		onStateChange(true);
-		const anims = [
-			...elementsOut.map((el) =>
-				createSlideAnim(el, 'out', dir, axis, startOffsetPx, durationOverrideMs)
-			),
-			...elementsIn.map((el) =>
-				createSlideAnim(el, 'in', dir, axis, startOffsetPx, durationOverrideMs)
-			)
-		].filter((a): a is Animation => a !== null);
+		const outAnims = outEls
+			.map((el) => createSlideAnim(el, 'out', dir, axis, startOffsetPx, durationOverrideMs))
+			.filter((a): a is Animation => a !== null);
+		const inAnims = inEls
+			.map((el) => createSlideAnim(el, 'in', dir, axis, startOffsetPx, durationOverrideMs))
+			.filter((a): a is Animation => a !== null);
+		const anims = [...outAnims, ...inAnims];
 
 		if (anims.length === 0) {
 			finish(token, allEls, onStateChange, onFinish);
 			return;
 		}
+
+		// 연속 스와이프 시 진행 중인 전환을 즉시 정착시켜 다음 드래그가 바로 시작되도록 지원
+		activeFinishNow = () => {
+			if (token !== activeToken) return;
+			activeToken += 1;
+			activeFinishNow = null;
+			clearTimeout(fallbackTimer);
+
+			// 진입 완료된 현재 패널은 즉시 원위치(0)로 해제하여 새 드래그가 바로 transform 제어
+			for (const a of inAnims) a.cancel();
+			for (const el of inEls) {
+				el.style.transform = '';
+				el.style.willChange = '';
+			}
+			// 퇴장 중이던 이전 패널은 끝 위치(화면 밖)로 스냅해 1프레임 깜빡임 방지 후 tick에서 정리
+			for (const a of outAnims) {
+				try {
+					a.finish();
+				} catch {
+					a.cancel();
+				}
+			}
+
+			onStateChange(false);
+			onFinish();
+
+			void tick().then(() => {
+				for (const el of outEls) {
+					// 직후 반대 방향 스와이프로 다시 드래그 중인 패널은 건드리지 않음
+					if (!el.style.transform) {
+						el.getAnimations().forEach((a) => a.cancel());
+						el.style.willChange = '';
+					}
+				}
+			});
+		};
 
 		const fallbackMs =
 			(durationOverrideMs > 0
@@ -174,11 +217,16 @@ export function createKeepAliveSlideController() {
 			});
 	}
 
+	function finishNow() {
+		activeFinishNow?.();
+	}
+
 	function cancel(onStateChange?: (sliding: boolean) => void) {
 		activeToken += 1;
+		activeFinishNow = null;
 		clearTimeout(fallbackTimer);
 		onStateChange?.(false);
 	}
 
-	return { start, cancel };
+	return { start, finishNow, cancel };
 }

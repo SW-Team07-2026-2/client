@@ -92,6 +92,8 @@ export class MainSectionController {
 	private pendingPayFlowExitTop = 0;
 	private lastTrackedSection: MainSectionKey | null = null;
 	private swipeFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+	private committingSwipeTarget: MainSectionKey | null = null;
+	private slideStartSeq = 0;
 
 	constructor() {
 		if (typeof window !== 'undefined') {
@@ -261,6 +263,7 @@ export class MainSectionController {
 				const durationOverrideMs = this.pendingSwipeDurationMs;
 				this.pendingSwipeOffsetPx = 0;
 				this.pendingSwipeDurationMs = 0;
+				this.committingSwipeTarget = null;
 				clearTimeout(this.swipeFallbackTimer);
 
 				if (startOffsetPx !== 0) {
@@ -269,7 +272,9 @@ export class MainSectionController {
 					this.isSwiping = false;
 				}
 
+				const startSeq = ++this.slideStartSeq;
 				void tick().then(() => {
+					if (startSeq !== this.slideStartSeq) return;
 					// 새 페이지의 pinnedHeader가 DOM에 마운트된 뒤 실제 높이를 재측정해 퇴장 페이지 Y 오프셋 정확히 보정
 					if (!isMobile.current) {
 						const actualToHeaderLayoutH = !toIsDetail
@@ -446,6 +451,8 @@ export class MainSectionController {
 					});
 				});
 			} else {
+				this.committingSwipeTarget = null;
+				this.slideStartSeq += 1;
 				this.fallbackCurtain.clear();
 				this.exitingPayFlow = false;
 				this.payFlowExitTop = 0;
@@ -606,16 +613,44 @@ export class MainSectionController {
 		}
 	};
 
+	/** 진행 중인 좌우 카테고리 슬라이드를 즉시 정착시켜 연속 스와이프를 지연 없이 시작 */
+	private interruptHorizontalSlide(): void {
+		if (this.isVerticalSliding) return;
+		if (!this.isSliding && this.exitingSection === null) return;
+		this.slideStartSeq += 1;
+		this.slideController.finishNow();
+		if (this.exitingSection !== null || this.isSliding) {
+			this.isSliding = false;
+			this.exitingSection = null;
+			this.exitingDeltaY = 0;
+			this.stageMinHeight = '';
+			this.headerSection =
+				this.activeSection && !this.isDetailRoute ? this.activeSection : null;
+			this.headerOffsetY = 0;
+			this.controlSection =
+				this.activeSection &&
+				getMainSection(this.activeSection).supportsOptions &&
+				!this.isDetailRoute
+					? this.activeSection
+					: null;
+			this.controlOffsetY = 0;
+		}
+	}
+
 	/** 모바일 좌우 스와이프 제스처 바인딩 */
 	attachSwipe = (stageEl: HTMLElement, isBlocked?: () => boolean): (() => void) => {
 		return attachMobileSwipe<MainSectionKey>(stageEl, {
 			categories: MAIN_SECTION_KEYS,
 			canStart: () =>
 				isMobile.current &&
-				!this.isSliding &&
+				!this.isVerticalSliding &&
+				!this.committingSwipeTarget &&
 				!detailOverlay.hasAnyTransitioning() &&
 				parseMyPageSubRoute(this.pathname) === null &&
 				!(isBlocked?.() ?? false),
+			onInterruptTransition: () => {
+				this.interruptHorizontalSlide();
+			},
 			getActiveCategory: () => this.activeSection,
 			getPaneEl: (key) => this.paneEls[key],
 			getControlEl: () => this.pinnedControlEl,
@@ -659,9 +694,11 @@ export class MainSectionController {
 				this.routeDir = dir;
 				this.pendingSwipeOffsetPx = offsetPx;
 				this.pendingSwipeDurationMs = durationMs;
+				this.committingSwipeTarget = targetCat;
 
 				clearTimeout(this.swipeFallbackTimer);
 				this.swipeFallbackTimer = setTimeout(() => {
+					this.committingSwipeTarget = null;
 					this.pendingSwipeOffsetPx = 0;
 					this.pendingSwipeDurationMs = 0;
 					this.swipePreviewSection = null;
@@ -697,6 +734,8 @@ export class MainSectionController {
 
 	cleanup = (): void => {
 		clearTimeout(this.swipeFallbackTimer);
+		this.committingSwipeTarget = null;
+		this.slideStartSeq += 1;
 		this.idlePremount.cancelAll();
 		this.scrollMemory.cancelAnimation();
 		this.fallbackCurtain.clear();
