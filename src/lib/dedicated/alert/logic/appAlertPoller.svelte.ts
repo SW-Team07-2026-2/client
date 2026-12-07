@@ -163,6 +163,8 @@ export function useAppAlertPoller(): void {
 						title: 'INDIG 알림',
 						body: item.message || '새로운 알림이 도착했습니다.',
 						channelId: ALERT_CHANNEL_ID,
+						// 즉시 표시 알림은 정밀 예약 알람이 불필요하므로 false 지정 (Android 12+ '알람 및 리마인더' 설정창 강제 오픈 방지)
+						isExactNotification: false,
 						extra: {
 							alertId: item.id,
 							href: resolveAlertHref(item) ?? '/alert'

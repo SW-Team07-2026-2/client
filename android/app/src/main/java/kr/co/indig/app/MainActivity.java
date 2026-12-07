@@ -9,8 +9,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -27,6 +30,7 @@ import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 
 import java.net.URISyntaxException;
@@ -48,6 +52,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AppFileLogger.installCrashHandler(this);
+        AppFileLogger.i(
+            this,
+            "App",
+            "onCreate | sdk=" + Build.VERSION.SDK_INT + " model=" + Build.MANUFACTURER + " " + Build.MODEL
+        );
         EdgeToEdge.enable(
             this,
             SystemBarStyle.dark(Color.TRANSPARENT),
@@ -81,6 +91,7 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        AppFileLogger.i(this, "App", "onNewIntent | data=" + AppFileLogger.sanitizeUrl(intent != null && intent.getData() != null ? intent.getData().toString() : "null"));
         extractAlertUrl(intent);
         openPendingAlertUrlIfReady();
     }
@@ -91,12 +102,14 @@ public class MainActivity extends BridgeActivity {
         hasPausedOnce = true;
         CookieManager.getInstance().flush();
         AlertPollWorker.snapshotCookiesAndSeedBaseline(getApplicationContext());
+        AppFileLogger.i(this, "App", "onPause");
     }
 
     @Override
     public void onStop() {
         super.onStop();
         scheduleFollowupBackgroundPoll();
+        AppFileLogger.i(this, "App", "onStop (scheduled 15m followup poll)");
     }
 
     private void configureWebView() {
@@ -133,6 +146,58 @@ public class MainActivity extends BridgeActivity {
                 if (url == null) return false;
                 return interceptNavigation(view, url);
             }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request != null && error != null) {
+                    AppFileLogger.e(
+                        MainActivity.this,
+                        "WebViewError",
+                        "main=" + request.isForMainFrame()
+                            + " code=" + error.getErrorCode()
+                            + " desc=" + error.getDescription()
+                            + " url=" + AppFileLogger.sanitizeUrl(request.getUrl() != null ? request.getUrl().toString() : "")
+                    );
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                super.onReceivedHttpError(view, request, errorResponse);
+                if (request != null && errorResponse != null && errorResponse.getStatusCode() >= 400) {
+                    AppFileLogger.w(
+                        MainActivity.this,
+                        "WebViewHTTP",
+                        "status=" + errorResponse.getStatusCode()
+                            + " main=" + request.isForMainFrame()
+                            + " url=" + AppFileLogger.sanitizeUrl(request.getUrl() != null ? request.getUrl().toString() : "")
+                    );
+                }
+            }
+        });
+
+        webView.setWebChromeClient(new BridgeWebChromeClient(bridge) {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
+                if (consoleMessage != null && consoleMessage.message() != null) {
+                    ConsoleMessage.MessageLevel level = consoleMessage.messageLevel();
+                    if (level == ConsoleMessage.MessageLevel.ERROR) {
+                        AppFileLogger.e(
+                            MainActivity.this,
+                            "JS",
+                            consoleMessage.message() + " (" + AppFileLogger.sanitizeUrl(consoleMessage.sourceId()) + ":" + consoleMessage.lineNumber() + ")"
+                        );
+                    } else if (level == ConsoleMessage.MessageLevel.WARNING) {
+                        AppFileLogger.w(
+                            MainActivity.this,
+                            "JS",
+                            consoleMessage.message() + " (" + AppFileLogger.sanitizeUrl(consoleMessage.sourceId()) + ":" + consoleMessage.lineNumber() + ")"
+                        );
+                    }
+                }
+                return super.onConsoleMessage(consoleMessage);
+            }
         });
     }
 
@@ -154,6 +219,7 @@ public class MainActivity extends BridgeActivity {
      * 카카오톡 간편로그인, 토스페이먼츠 카드사/간편결제 앱(intent://, kakaotalk://, supertoss:// 등) 처리
      */
     private boolean handleExternalScheme(WebView view, String url) {
+        AppFileLogger.i(this, "Scheme", "intercept=" + AppFileLogger.sanitizeUrl(url));
         if (url.startsWith(APP_CUSTOM_SCHEME + "://")) {
             String resolved = resolveCustomSchemeToWebUrl(Uri.parse(url));
             if (resolved != null) {
@@ -172,16 +238,19 @@ public class MainActivity extends BridgeActivity {
 
                 String fallbackUrl = intent.getStringExtra("browser_fallback_url");
                 if (fallbackUrl != null && !fallbackUrl.isEmpty()) {
+                    AppFileLogger.i(this, "Scheme", "intent fallback=" + AppFileLogger.sanitizeUrl(fallbackUrl));
                     view.loadUrl(fallbackUrl);
                     return true;
                 }
 
                 String packageName = intent.getPackage();
                 if (packageName != null && !packageName.isEmpty()) {
+                    AppFileLogger.w(this, "Scheme", "app not installed, opening market pkg=" + packageName);
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + packageName)));
                     return true;
                 }
-            } catch (URISyntaxException | ActivityNotFoundException ignored) {
+            } catch (URISyntaxException | ActivityNotFoundException e) {
+                AppFileLogger.e(this, "Scheme", "intent launch failed: " + e.getMessage());
                 return true;
             }
             return true;
@@ -191,7 +260,8 @@ public class MainActivity extends BridgeActivity {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             startActivity(intent);
             return true;
-        } catch (ActivityNotFoundException ignored) {
+        } catch (ActivityNotFoundException e) {
+            AppFileLogger.w(this, "Scheme", "no handler for scheme: " + e.getMessage());
             return true;
         }
     }

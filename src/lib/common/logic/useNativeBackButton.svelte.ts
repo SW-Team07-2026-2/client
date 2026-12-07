@@ -30,8 +30,16 @@ export function useNativeBackButton(): void {
 				if (disposed) return;
 
 				handle = await App.addListener('backButton', () => {
-					// 1) 챗봇 · 알림 오버레이가 열려 있으면 뒤로가기로 패널 닫기
-					if (page.state.mobileOverlay) {
+					// 1) 다이얼로그 · 우편번호 모달 · 모바일 필터 · 챗봇/알림 오버레이 등 shallow routing 레이어가 열려 있으면 먼저 닫기
+					const hasOpenShallowLayer = Boolean(
+						page.state.alertDialogOpen ||
+							page.state.qrDialogOpen ||
+							page.state.postcodeModalOpen ||
+							page.state.mobileFilterOpen ||
+							page.state.mobileOverlay ||
+							page.state.botOpen
+					);
+					if (hasOpenShallowLayer) {
 						window.history.back();
 						return;
 					}

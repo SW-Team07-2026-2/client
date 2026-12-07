@@ -130,23 +130,29 @@ public class AlertPollWorker extends Worker {
             String cookieHeader = resolveCookie(prefs, NOTIFICATIONS_URL, KEY_NOTIF_COOKIE);
             if (cookieHeader == null || cookieHeader.trim().isEmpty()) {
                 Log.i(TAG, "Skip poll: no session cookie");
+                AppFileLogger.i(context, TAG, "Skip poll: no session cookie");
                 return Result.success();
             }
 
             HttpResponse response = fetchNotificationsStatic(context, cookieHeader);
             if (response.statusCode == 401) {
+                AppFileLogger.i(context, TAG, "Poll got 401, attempting refresh");
                 String refreshCookie = resolveCookie(prefs, REFRESH_URL, KEY_REFRESH_COOKIE);
                 if (refreshCookie == null || refreshCookie.trim().isEmpty()) {
                     refreshCookie = cookieHeader;
                 }
                 String updatedCookie = refreshSession(context, prefs, refreshCookie);
                 if (updatedCookie != null && !updatedCookie.trim().isEmpty()) {
+                    AppFileLogger.i(context, TAG, "Refresh succeeded, retrying notifications");
                     response = fetchNotificationsStatic(context, updatedCookie);
+                } else {
+                    AppFileLogger.w(context, TAG, "Refresh failed");
                 }
             }
 
             if (response.statusCode < 200 || response.statusCode >= 300 || response.body == null) {
                 Log.w(TAG, "Poll HTTP status=" + response.statusCode);
+                AppFileLogger.w(context, TAG, "Poll HTTP status=" + response.statusCode);
                 return Result.success();
             }
 
@@ -194,13 +200,16 @@ public class AlertPollWorker extends Worker {
                     showAlertNotification(unreadNewItems.get(i));
                 }
                 Log.i(TAG, "Displayed " + showCount + " background alert(s)");
+                AppFileLogger.i(context, TAG, "Displayed " + showCount + " background alert(s) (lastSeenId=" + maxId + ")");
             } else {
                 Log.i(TAG, "Poll OK: no new unread alerts (lastSeenId=" + maxId + ")");
+                AppFileLogger.i(context, TAG, "Poll OK: no new unread alerts (lastSeenId=" + maxId + ")");
             }
 
             return Result.success();
         } catch (Exception e) {
             Log.w(TAG, "Background alert poll failed: " + e.getMessage());
+            AppFileLogger.e(getApplicationContext(), TAG, "Background alert poll failed", e);
             return Result.success();
         }
     }

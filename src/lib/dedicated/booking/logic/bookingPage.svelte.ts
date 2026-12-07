@@ -967,15 +967,18 @@ export class BookingPageController {
 				successUrl,
 				failUrl,
 				customerName: auth.user?.nickname || undefined,
-				...(isNativeApp.current ? { appScheme: NATIVE_APP_SCHEME } : {})
+				...(isNativeApp.current ? { card: { appScheme: NATIVE_APP_SCHEME } } : {})
 			});
 		} catch (err) {
 			const code = (err as { code?: string })?.code;
+			const message = (err as { message?: string })?.message?.trim();
 			if (code === 'USER_CANCEL' || code === 'PAY_PROCESS_CANCELED') {
 				toast.info('결제를 취소했습니다.');
+			} else if (code === 'NEED_AGREEMENT_WITH_REQUIRED_TERMS') {
+				toast.info('필수 약관에 동의해 주세요.');
 			} else {
 				console.error('Ticket payment request failed:', err);
-				toast.error('결제 요청 중 오류가 발생했습니다.');
+				toast.error(message || '결제 요청 중 오류가 발생했습니다.');
 			}
 		} finally {
 			this.isRequestingPayment = false;

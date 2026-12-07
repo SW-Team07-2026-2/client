@@ -20,7 +20,9 @@ export interface TossPaymentWidgets {
 		failUrl: string;
 		customerName?: string;
 		customerMobilePhone?: string;
-		appScheme?: string;
+		card?: {
+			appScheme?: string;
+		};
 		windowTarget?: 'iframe' | 'self';
 	}) => Promise<void>;
 }
