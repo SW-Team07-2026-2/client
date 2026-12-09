@@ -137,7 +137,7 @@ function findDynamicTarget(targetId: string): HTMLElement | null {
 			seen.add(node);
 			visibleCards.push(node);
 		}
-		// 정확한 상세 경로 매칭 (예: card:/concert/123, card:/goods/45)
+		// 정확한 상세 경로 매칭 (예: card:/concert/123, card:/goods/45, card:/album/52)
 		if (rawCardQuery.startsWith('/')) {
 			const cleanPath = rawCardQuery.split('?')[0].replace(/\/+$/, '');
 			for (const card of visibleCards) {
@@ -145,6 +145,19 @@ function findDynamicTarget(targetId: string): HTMLElement | null {
 				const href = (card.getAttribute('href') ?? '').split('?')[0].replace(/\/+$/, '');
 				if (cardAttr === cleanPath || href === cleanPath) return card;
 			}
+			// 폴백: 앨범 카드는 대표 판본(routeId) 외에 소속 albumId 및 형제 판본 경로도 매칭 허용
+			const albumIdMatch = cleanPath.match(/^\/album\/(\d+)$/);
+			for (const card of visibleCards) {
+				const aliases = (card.getAttribute('data-ai-card-aliases') ?? '')
+					.split(',')
+					.map((s) => s.trim())
+					.filter(Boolean);
+				if (aliases.includes(cleanPath)) return card;
+				if (albumIdMatch && card.getAttribute('data-ai-album-id') === albumIdMatch[1]) {
+					return card;
+				}
+			}
+			return null;
 		}
 		const isSoldOutCard = (card: HTMLElement): boolean => {
 			if (card.matches(':disabled, [aria-disabled="true"]')) return true;

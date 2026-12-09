@@ -23,6 +23,16 @@
 
 	const coverUrl = $derived(group.frontCoverUrl);
 	const isSoldOut = $derived(group.isSoldOut);
+	const aiCardAliases = $derived(
+		Array.from(
+			new Set([
+				...(group.albumId != null ? [`/album/${group.albumId}`] : []),
+				...group.mediaItems.map((m) => `/album/${m.id}`)
+			])
+		)
+			.filter((path) => path !== `/album/${group.routeId}`)
+			.join(',')
+	);
 	const imgCrossOrigin = $derived<'anonymous' | undefined>(
 		!coverUrl || useCorsFallback ? undefined : resolveImageCrossOrigin(coverUrl)
 	);
@@ -76,6 +86,8 @@
 			pressed = false;
 		}}
 		data-ai-card={`/album/${group.routeId}`}
+		data-ai-album-id={group.albumId != null ? String(group.albumId) : undefined}
+		data-ai-card-aliases={aiCardAliases || undefined}
 		onclick={handleSelect}
 	>
 		<!-- 1:1 앨범 커버 -->
