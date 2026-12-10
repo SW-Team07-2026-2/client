@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { api } from '#lib/auth/auth.svelte';
-import { cartState, isMobile, type CartViewDto } from '#lib/common/logic';
+import { invalidateCatalogFeedCache } from '#lib/common/catalog/catalogFeed';
+import { cartState, catalogFeed, isMobile, type CartViewDto } from '#lib/common/logic';
 import { trackGa } from '#lib/common/logic/analytics';
 import { CART_API, CATALOG_API, CONCERT_API, PAYMENT_API } from '#lib/config/endpoints';
 import {
@@ -13,6 +14,9 @@ import {
 } from '#lib/config/routes';
 import { clearRememberedMyPageSection } from '#lib/layout/4_category/4-5_mypage/logic/myPageTree.svelte';
 import { concertDetailState } from '#lib/layout/4_category/4-2_concert/logic/concertDetailState.svelte';
+import { albumDetailState } from '#lib/layout/4_category/4-3_album/logic/albumDetailState.svelte';
+import { goodsDetailState } from '#lib/layout/4_category/4-4_merch/logic/goodsDetailState.svelte';
+import { invalidateDetailPrefetch } from '#lib/layout/4_category/_shared/logic/detailPrefetch';
 import {
 	clearBookingPaymentDraft,
 	loadBookingPaymentDraft,
@@ -176,11 +180,28 @@ export class PaymentResultController {
 	private catalogOrderId: number | null = null;
 	private confirmToken = 0;
 	private isLeaving = false;
+	private hasInvalidatedCatalog = false;
 	private pendingPollTimer: ReturnType<typeof setTimeout> | null = null;
 	private pendingPollDeadline = 0;
 
 	private static readonly PENDING_POLL_INTERVAL_MS = 3_000;
 	private static readonly PENDING_POLL_MAX_DURATION_MS = 120_000;
+
+	/**
+	 * 결제 승인 완료 후 Keep-Alive 목록·상세 메모리 캐시를 일괄 무효화합니다.
+	 * - 결제 전/승인 중 백그라운드 프리로드된 이전 재고·품절 응답을 폐기하고
+	 *   목록 탭 복귀 시 `CatalogFeedController`가 최신 데이터를 즉시 재조회하도록 합니다.
+	 */
+	private invalidateCatalogAfterPayment(): void {
+		if (this.hasInvalidatedCatalog) return;
+		this.hasInvalidatedCatalog = true;
+		invalidateCatalogFeedCache();
+		invalidateDetailPrefetch();
+		goodsDetailState.clearCache();
+		albumDetailState.clearCatalogCache();
+		concertDetailState.clearCache();
+		catalogFeed.triggerRefresh();
+	}
 
 	private clearPendingPollTimer(): void {
 		if (this.pendingPollTimer !== null) {
@@ -226,6 +247,7 @@ export class PaymentResultController {
 			(Number.isInteger(parsedBookingId) && parsedBookingId > 0);
 
 		this.isTicketFlow = isTicket;
+		this.hasInvalidatedCatalog = false;
 		this.retryableBookingId = null;
 		this.clearPendingPollTimer();
 		this.ticketBookingId =
@@ -416,6 +438,7 @@ export class PaymentResultController {
 				this.trackTicketPurchase();
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
+				this.invalidateCatalogAfterPayment();
 				if (this.ticketSeatLabels.length === 0 || !this.ticketVenueName) {
 					void this.hydrateTicketBookingDetail(bookingId, token);
 				}
@@ -470,6 +493,7 @@ export class PaymentResultController {
 				this.status = 'succeeded';
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
+				this.invalidateCatalogAfterPayment();
 				void this.hydrateTicketBookingDetail(bookingId, token);
 				return;
 			}
@@ -542,6 +566,7 @@ export class PaymentResultController {
 				this.trackTicketPurchase();
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
+				this.invalidateCatalogAfterPayment();
 				return;
 			}
 
@@ -615,8 +640,9 @@ export class PaymentResultController {
 				value: this.amount
 			});
 
-			// 결제 성공 시 체크아웃 초안 정리 + 서버 장바구니 최신 상태 동기화
+			// 결제 성공 시 체크아웃 초안 정리 + 서버 장바구니 최신 상태 동기화 + 카탈로그 캐시 무효화
 			clearCheckoutDraft();
+			this.invalidateCatalogAfterPayment();
 			void this.refreshCartState();
 			if (!this.checkoutSummary || !this.orderName) {
 				void this.hydrateCatalogOrderDetail(this.catalogOrderId, orderId, token);
@@ -629,6 +655,7 @@ export class PaymentResultController {
 			if (code === 'ALREADY_CONFIRMED') {
 				this.status = 'succeeded';
 				clearCheckoutDraft();
+				this.invalidateCatalogAfterPayment();
 				void this.refreshCartState();
 				void this.hydrateCatalogOrderDetail(this.catalogOrderId, orderId, token);
 				return;

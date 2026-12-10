@@ -51,6 +51,10 @@ class ConcertDetailStateStore {
 		return this.cache.get(id) ?? null;
 	}
 
+	clearCache(): void {
+		this.cache.clear();
+	}
+
 	/** 현재 사용자의 예매 요약 목록을 메모리 캐시 + single-flight로 조회 */
 	async loadMyBookings(forceFresh = false): Promise<MyBookingSummaryDto[]> {
 		if (!auth.isLoggedIn) return [];

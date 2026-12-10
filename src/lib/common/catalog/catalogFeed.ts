@@ -52,6 +52,7 @@ const CATALOG_STALE_TTL_MS = 300_000;
 
 const catalogPageCache = new Map<string, CachedCatalogPage>();
 const inFlightCatalogPages = new Map<string, Promise<CachedCatalogPage>>();
+let catalogCacheEpoch = 0;
 
 function resolveCatalogCacheScope(): string {
 	return auth.isLoggedIn ? `u:${auth.user?.userId ?? 'in'}` : 'anon';
@@ -76,7 +77,9 @@ export function invalidateCatalogFeedCache(filter?: {
 	feedMode?: CatalogFeedMode;
 }): void {
 	if (!filter || (!filter.category && !filter.feedMode)) {
+		catalogCacheEpoch += 1;
 		catalogPageCache.clear();
+		inFlightCatalogPages.clear();
 		return;
 	}
 	for (const [key, entry] of catalogPageCache) {
@@ -389,11 +392,15 @@ function fetchCatalogPageNetwork(
 	page: number,
 	safeSize: number,
 	category: CatalogCategoryKey | 'custom',
-	feedMode: CatalogFeedMode
+	feedMode: CatalogFeedMode,
+	forceRefresh = false
 ): Promise<CachedCatalogPage> {
-	const existingFlight = inFlightCatalogPages.get(cacheKey);
-	if (existingFlight) return existingFlight;
+	if (!forceRefresh) {
+		const existingFlight = inFlightCatalogPages.get(cacheKey);
+		if (existingFlight) return existingFlight;
+	}
 
+	const epoch = catalogCacheEpoch;
 	const promise = api<{
 		items?: Array<RecommendedItemEnvelope<unknown> | unknown>;
 		page?: number;
@@ -423,8 +430,8 @@ function fetchCatalogPageNetwork(
 				category,
 				feedMode
 			};
-			// 장애(degraded) 응답은 캐시하지 않아 다음 요청 시 즉시 복구되도록 유지
-			if (!degraded) {
+			// 장애(degraded) 응답이나 전역 무효화(epoch 변경) 이전 요청은 캐시하지 않음
+			if (!degraded && epoch === catalogCacheEpoch) {
 				touchCatalogCacheEntry(cacheKey, cached);
 			}
 			return cached;
@@ -514,7 +521,8 @@ export async function fetchCatalogPage<T, R = T>(
 		opts.page,
 		safeSize,
 		category,
-		feedMode
+		feedMode,
+		Boolean(opts.forceRefresh)
 	);
 	return materializeCatalogPage(entry, opts.mapItem);
 }

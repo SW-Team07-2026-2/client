@@ -139,6 +139,12 @@ class AlbumDetailStateStore {
 		return this.albumMetaCache.get(albumId) ?? null;
 	}
 
+	clearCatalogCache(): void {
+		this.cache.clear();
+		this.albumMetaCache.clear();
+		this.pendingQueue.length = 0;
+	}
+
 	/**
 	 * 목록에 등장한 고유 albumId들의 실제 앨범 커버와 소속 피지컬 상품 목록을
 	 * 전역 단일 큐(동시 2건 + 페이싱)로 안전하게 백그라운드 조회해 캐싱합니다.

@@ -20,6 +20,10 @@ class GoodsDetailStateStore {
 	getCachedGoods(goodsId: number): CatalogGoods | null {
 		return this.cache.get(goodsId) ?? null;
 	}
+
+	clearCache(): void {
+		this.cache.clear();
+	}
 }
 
 export const goodsDetailState = new GoodsDetailStateStore();
