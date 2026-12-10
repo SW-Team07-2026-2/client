@@ -3,7 +3,7 @@ import { api } from '#lib/auth/auth.svelte';
 import { invalidateCatalogFeedCache } from '#lib/common/catalog/catalogFeed';
 import { cartState, catalogFeed, isMobile, type CartViewDto } from '#lib/common/logic';
 import { trackGa } from '#lib/common/logic/analytics';
-import { CART_API, CATALOG_API, CONCERT_API, PAYMENT_API } from '#lib/config/endpoints';
+import { CART_API, CATALOG_API, CONCERT_API, PAYMENT_API, RECOMMENDER_API } from '#lib/config/endpoints';
 import {
 	buildBookingPayHref,
 	buildBookingSeatHref,
@@ -178,6 +178,11 @@ export class PaymentResultController {
 	private ticketSessionId: number | null = null;
 	private retryableBookingId: number | null = null;
 	private catalogOrderId: number | null = null;
+	private purchasedCatalogTargets: Array<{
+		targetType: 'GOODS' | 'PHYSICAL_ALBUM';
+		targetId: number;
+	}> = [];
+	private syncedRecommenderKeys = new Set<string>();
 	private confirmToken = 0;
 	private isLeaving = false;
 	private hasInvalidatedCatalog = false;
@@ -187,6 +192,15 @@ export class PaymentResultController {
 	private static readonly PENDING_POLL_INTERVAL_MS = 3_000;
 	private static readonly PENDING_POLL_MAX_DURATION_MS = 120_000;
 
+	private clearLocalCatalogCaches(): void {
+		invalidateCatalogFeedCache();
+		invalidateDetailPrefetch();
+		goodsDetailState.clearCache();
+		albumDetailState.clearCatalogCache();
+		concertDetailState.clearCache();
+		catalogFeed.triggerRefresh();
+	}
+
 	/**
 	 * 결제 승인 완료 후 Keep-Alive 목록·상세 메모리 캐시를 일괄 무효화합니다.
 	 * - 결제 전/승인 중 백그라운드 프리로드된 이전 재고·품절 응답을 폐기하고
@@ -195,12 +209,74 @@ export class PaymentResultController {
 	private invalidateCatalogAfterPayment(): void {
 		if (this.hasInvalidatedCatalog) return;
 		this.hasInvalidatedCatalog = true;
-		invalidateCatalogFeedCache();
-		invalidateDetailPrefetch();
-		goodsDetailState.clearCache();
-		albumDetailState.clearCatalogCache();
-		concertDetailState.clearCache();
-		catalogFeed.triggerRefresh();
+		this.clearLocalCatalogCaches();
+	}
+
+	/**
+	 * 결제·예매 승인 직후 AI 추천 서버에 PURCHASE / BOOKING 피드백을 전송해
+	 * 해당 상품·공연의 품절/예매 상태를 추천·인기 탭에 즉시 반영합니다.
+	 * (완료 후 로컬 목록 캐시를 한 번 더 갱신해 빠른 화면 복귀 시에도 최신 상태를 보장)
+	 */
+	private syncPurchasedItemsWithRecommender(
+		extraTargets?: Array<{
+			targetType: 'GOODS' | 'PHYSICAL_ALBUM' | 'CONCERT';
+			targetId: number;
+			metricType: 'PURCHASE' | 'BOOKING';
+		}>
+	): void {
+		const queue: Array<{
+			targetType: 'GOODS' | 'PHYSICAL_ALBUM' | 'CONCERT';
+			targetId: number;
+			metricType: 'PURCHASE' | 'BOOKING';
+		}> = [];
+
+		if (extraTargets && extraTargets.length > 0) {
+			queue.push(...extraTargets);
+		} else if (this.isTicketFlow) {
+			if (this.ticketConcertId !== null && this.ticketConcertId > 0) {
+				queue.push({
+					targetType: 'CONCERT',
+					targetId: this.ticketConcertId,
+					metricType: 'BOOKING'
+				});
+			}
+		} else {
+			for (const target of this.purchasedCatalogTargets) {
+				queue.push({
+					targetType: target.targetType,
+					targetId: target.targetId,
+					metricType: 'PURCHASE'
+				});
+			}
+		}
+
+		const uniqueToSend = queue.filter((item) => {
+			if (!Number.isInteger(item.targetId) || item.targetId <= 0) return false;
+			const key = `${item.metricType}:${item.targetType}:${item.targetId}`;
+			if (this.syncedRecommenderKeys.has(key)) return false;
+			this.syncedRecommenderKeys.add(key);
+			return true;
+		});
+
+		if (uniqueToSend.length === 0) return;
+
+		void Promise.allSettled(
+			uniqueToSend.map((item) =>
+				api(RECOMMENDER_API.feedback, {
+					method: 'POST',
+					body: JSON.stringify({
+						target_type: item.targetType,
+						target_id: item.targetId,
+						metric_type: item.metricType,
+						metric_value: 1
+					})
+				})
+			)
+		).then((results) => {
+			if (results.some((r) => r.status === 'fulfilled')) {
+				this.clearLocalCatalogCaches();
+			}
+		});
 	}
 
 	private clearPendingPollTimer(): void {
@@ -248,6 +324,8 @@ export class PaymentResultController {
 
 		this.isTicketFlow = isTicket;
 		this.hasInvalidatedCatalog = false;
+		this.purchasedCatalogTargets = [];
+		this.syncedRecommenderKeys.clear();
 		this.retryableBookingId = null;
 		this.clearPendingPollTimer();
 		this.ticketBookingId =
@@ -287,6 +365,17 @@ export class PaymentResultController {
 				this.orderName = draft.pendingOrder.orderName;
 			}
 			const items = draft?.items ?? [];
+			const seenProducts = new Set<number>();
+			for (const item of items) {
+				const pid = Number(item.productId);
+				if (!Number.isInteger(pid) || pid <= 0 || seenProducts.has(pid)) continue;
+				seenProducts.add(pid);
+				const targetType =
+					String(item.productType || '').toUpperCase() === 'PHYSICAL_ALBUM'
+						? 'PHYSICAL_ALBUM'
+						: 'GOODS';
+				this.purchasedCatalogTargets.push({ targetType, targetId: pid });
+			}
 			if (items.length === 1) {
 				const it = items[0];
 				this.checkoutSummary = it.optionName
@@ -439,8 +528,13 @@ export class PaymentResultController {
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
 				this.invalidateCatalogAfterPayment();
-				if (this.ticketSeatLabels.length === 0 || !this.ticketVenueName) {
-					void this.hydrateTicketBookingDetail(bookingId, token);
+				this.syncPurchasedItemsWithRecommender();
+				if (
+					this.ticketSeatLabels.length === 0 ||
+					!this.ticketVenueName ||
+					this.ticketConcertId === null
+				) {
+					void this.hydrateTicketBookingDetail(bookingId, token, this.ticketConcertId === null);
 				}
 				return;
 			}
@@ -567,6 +661,7 @@ export class PaymentResultController {
 				clearBookingPaymentDraft();
 				concertDetailState.bumpBookingRevision();
 				this.invalidateCatalogAfterPayment();
+				this.syncPurchasedItemsWithRecommender();
 				return;
 			}
 
@@ -640,12 +735,13 @@ export class PaymentResultController {
 				value: this.amount
 			});
 
-			// 결제 성공 시 체크아웃 초안 정리 + 서버 장바구니 최신 상태 동기화 + 카탈로그 캐시 무효화
+			// 결제 성공 시 체크아웃 초안 정리 + 서버 장바구니 최신 상태 동기화 + 카탈로그 캐시 무효화 + AI 서버 실시간 재고 반영
 			clearCheckoutDraft();
 			this.invalidateCatalogAfterPayment();
+			this.syncPurchasedItemsWithRecommender();
 			void this.refreshCartState();
-			if (!this.checkoutSummary || !this.orderName) {
-				void this.hydrateCatalogOrderDetail(this.catalogOrderId, orderId, token);
+			if (!this.checkoutSummary || !this.orderName || this.purchasedCatalogTargets.length === 0) {
+				void this.hydrateCatalogOrderDetail(this.catalogOrderId, orderId, token, true);
 			}
 		} catch (err) {
 			if (token !== this.confirmToken) return;
@@ -677,6 +773,13 @@ export class PaymentResultController {
 	}
 
 	private applyTicketBookingDetail(detail: BookingDetailDto, bookingId: number): void {
+		if (
+			this.ticketConcertId === null &&
+			typeof detail.concert?.id === 'number' &&
+			detail.concert.id > 0
+		) {
+			this.ticketConcertId = detail.concert.id;
+		}
 		if (detail.pgOrderId) {
 			this.orderRef = detail.pgOrderId;
 		}
@@ -713,11 +816,18 @@ export class PaymentResultController {
 		}
 	}
 
-	private async hydrateTicketBookingDetail(bookingId: number, token: number): Promise<void> {
+	private async hydrateTicketBookingDetail(
+		bookingId: number,
+		token: number,
+		syncRecommender = false
+	): Promise<void> {
 		try {
 			const detail = await api<BookingDetailDto>(CONCERT_API.booking(bookingId));
 			if (token !== this.confirmToken || !detail) return;
 			this.applyTicketBookingDetail(detail, bookingId);
+			if (syncRecommender && this.ticketConcertId !== null) {
+				this.syncPurchasedItemsWithRecommender();
+			}
 		} catch {
 			// 상세 보강 실패 시 기존 표시 정보 유지
 		}
@@ -726,7 +836,8 @@ export class PaymentResultController {
 	private async hydrateCatalogOrderDetail(
 		catalogOrderId: number | null,
 		pgOrderId: string,
-		token: number
+		token: number,
+		syncRecommender = false
 	): Promise<void> {
 		try {
 			if (catalogOrderId !== null) {
@@ -738,6 +849,26 @@ export class PaymentResultController {
 						this.amount = detail.totalPrice;
 					}
 					const items = Array.isArray(detail.items) ? detail.items : [];
+					if (syncRecommender && this.purchasedCatalogTargets.length === 0 && items.length > 0) {
+						const fallbackTargets: Array<{
+							targetType: 'GOODS';
+							targetId: number;
+							metricType: 'PURCHASE';
+						}> = [];
+						for (const it of items) {
+							const pid = Number(it.productId);
+							if (Number.isInteger(pid) && pid > 0) {
+								fallbackTargets.push({
+									targetType: 'GOODS',
+									targetId: pid,
+									metricType: 'PURCHASE'
+								});
+							}
+						}
+						if (fallbackTargets.length > 0) {
+							this.syncPurchasedItemsWithRecommender(fallbackTargets);
+						}
+					}
 					if (items.length === 1) {
 						const it = items[0];
 						const name = it.productName?.trim() || it.name?.trim() || `상품 #${it.productId ?? ''}`;

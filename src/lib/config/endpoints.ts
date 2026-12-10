@@ -86,5 +86,6 @@ export const RECOMMENDER_API = {
 	popular: (tab: RecommenderTab) => `/api/recommender/popular/${tab}`,
 	similar: (targetType: RecommenderTargetType, itemId: number | string) =>
 		`/api/recommender/similar/${targetType}/${itemId}`,
-	onboardingSimilar: '/api/recommender/onboarding/similar'
+	onboardingSimilar: '/api/recommender/onboarding/similar',
+	feedback: '/api/recommender/feedback'
 } as const;
